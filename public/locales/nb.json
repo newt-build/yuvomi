@@ -2269,6 +2269,8 @@
         "familyRoleRelative": "Slektning",
         "familyRoleOther": "Familiemedlem",
         "familyRoleAgent": "Agent",
+        "memberDisabledAgentLabel": "Forbered deaktivert agent",
+        "memberAgentDisabledBadge": "Deaktivert agent",
         "childStartHint": "Nye barnekontoer starter uten Budsjett, faste og innkjøpspriser, ser Husholdningshjelp (uten lønn) og Avfall bare for lesing, og kan bare lese det andre har laget i Kalender, Notater og Inventar - det samme gjelder rekkefølgen på oppgavene. Du kan endre dette senere under «Roller og tillatelser». Syklusen er også skjult; den kan vises i barnets personlige innstillinger.",
         "systemAdminLabel": "Systemadministrator",
         "systemAdminHint": "Systemadministratorer kan administrere applikasjonsinnstillinger, integrasjoner, API-tokener og familiekontoer.",

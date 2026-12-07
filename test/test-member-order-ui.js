@@ -113,6 +113,14 @@ test('the handle is a named button and never carries the draggable attribute', (
   assert.doesNotMatch(family.memberHtml(person(3, 'Anna'), 1), /settings-member__drag|settings-member--orderable/);
 });
 
+test('a provisioned agent is shown as a disabled agent, not as a former family member', () => {
+  const html = family.memberHtml({
+    ...person(9, 'Agent Nine'), family_role: 'agent', deactivated_at: '2026-12-07T00:00:00Z',
+  }, 1);
+  assert.match(html, /settings\.memberAgentDisabledBadge/);
+  assert.doesNotMatch(html, /settings\.memberFormerBadge/);
+});
+
 test('a member added locally lands in the alphabet of the unplaced, not at the end', () => {
   const users = [...USERS, person(7, 'Aaron')];
   assert.deepEqual(family.orderedMembers(users).map((u) => u.id), [2, 1, 7, 3, 4, 5, 6]);
@@ -153,6 +161,17 @@ test('wiring: drag and arrow keys share one persistence path, and the route take
   assert.match(source, /persistMemberOrder\(ctx\.container, ctx\.currentUser, ctx\.users, row\)/);
   assert.match(source, /api\.patch\('\/family\/members\/reorder', \{ order \}\)/);
   assert.match(source, /draggable: '\.settings-member--orderable'/);
+});
+
+test('disabled agent preparation is an explicit switch in the member creation form', () => {
+  const html = family.addMemberFormHtml();
+  assert.match(html, /id="new-member-disabled-agent"/);
+  assert.match(html, /settings\.memberDisabledAgentLabel/);
+  // Die Kontakt- und Passwortfelder bleiben fuer den Normalweg im Formular,
+  // der Agentenschalter blendet sie erst beim Einschalten aus.
+  assert.match(html, /id="new-member-password"/);
+  assert.match(html, /id="new-member-email"/);
+  assert.match(html, /id="new-system-admin"/);
 });
 
 // R20 (Kinder-Standards): wer ein Kind anlegt oder einlaedt, liest dabei, mit

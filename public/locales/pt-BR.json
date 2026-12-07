@@ -2159,6 +2159,8 @@
         "familyRoleRelative": "Parente",
         "familyRoleOther": "Membro da família",
         "familyRoleAgent": "Agente",
+        "memberDisabledAgentLabel": "Preparar agente desativado",
+        "memberAgentDisabledBadge": "Agente desativado",
         "childStartHint": "Contas infantis novas começam sem Orçamento, jejum e preços de compra, veem a Ajuda doméstica (sem salários) e o Lixo só para leitura e só leem o que outras pessoas criaram em Calendário, Notas e Inventário - assim como a ordem das tarefas. Você pode mudar isso depois em “Funções e permissões”. O ciclo também fica oculto; ele pode ser exibido nas configurações pessoais da criança.",
         "systemAdminLabel": "Administrador do sistema",
         "systemAdminHint": "Administradores do sistema podem gerenciar configurações, integrações, tokens de API e contas da família.",

@@ -2314,6 +2314,8 @@
         "familyRoleRelative": "Kerabat",
         "familyRoleOther": "Anggota keluarga",
         "familyRoleAgent": "Agen",
+        "memberDisabledAgentLabel": "Siapkan agen nonaktif",
+        "memberAgentDisabledBadge": "Agen nonaktif",
         "childStartHint": "Akun anak baru dimulai tanpa Anggaran, puasa, dan harga beli, melihat Asisten rumah tangga (tanpa upah) dan Sampah hanya untuk dibaca, dan hanya bisa membaca apa yang dibuat orang lain di Kalender, Catatan, dan Inventaris - begitu juga urutan tugas. Ini bisa diubah nanti di “Peran dan izin”. Siklus juga disembunyikan; dapat ditampilkan di pengaturan pribadi anak.",
         "systemAdminLabel": "Administrator sistem",
         "systemAdminHint": "Administrator sistem dapat mengelola pengaturan aplikasi, integrasi, token API, dan akun keluarga.",

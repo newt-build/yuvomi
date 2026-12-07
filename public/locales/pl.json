@@ -2496,6 +2496,8 @@
         "familyRoleRelative": "Krewny/Krewna",
         "familyRoleOther": "Członek rodziny",
         "familyRoleAgent": "Agent",
+        "memberDisabledAgentLabel": "Przygotuj wyłączonego agenta",
+        "memberAgentDisabledBadge": "Wyłączony agent",
         "childStartHint": "Nowe konta dzieci zaczynają bez Budżetu, postu i cen zakupu, pomoc domową (bez wynagrodzeń) i odpady widzą tylko do odczytu, a to, co inni utworzyli w Kalendarzu, Notatkach i Inwentarzu, mogą tylko czytać - podobnie jak kolejność zadań. Możesz to później zmienić w sekcji „Role i uprawnienia”. Cykl jest również ukryty; można go włączyć w ustawieniach osobistych dziecka.",
         "systemAdminLabel": "Administrator systemu",
         "systemAdminHint": "Administratorzy systemu mogą zarządzać ustawieniami aplikacji, integracjami, tokenami API i kontami rodzinnymi.",

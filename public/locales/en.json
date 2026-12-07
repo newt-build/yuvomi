@@ -2279,6 +2279,8 @@
         "familyRoleRelative": "Relative",
         "familyRoleOther": "Family member",
         "familyRoleAgent": "Agent",
+        "memberDisabledAgentLabel": "Prepare disabled agent",
+        "memberAgentDisabledBadge": "Disabled agent",
         "childStartHint": "New child accounts start without Budget, fasting and purchase prices, see Housekeeping (without wages) and Waste read-only, and can only read what others created in Calendar, Notes and Inventory - as well as the task order. You can change this afterwards under \"Roles & permissions\". The cycle is hidden too; it can be shown again in the child's personal settings.",
         "systemAdminLabel": "System admin",
         "systemAdminHint": "System admins can manage application settings, integrations, API tokens and family accounts.",

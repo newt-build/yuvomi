@@ -2324,6 +2324,8 @@
         "familyRoleRelative": "Verwandte/r",
         "familyRoleOther": "Familienmitglied",
         "familyRoleAgent": "Agent",
+        "memberDisabledAgentLabel": "Deaktivierten Agenten vorbereiten",
+        "memberAgentDisabledBadge": "Deaktivierter Agent",
         "childStartHint": "Neue Kinderkonten starten ohne Budget, Fasten und Kaufpreise, sehen Haushaltshilfe (ohne Löhne) und Entsorgung nur zum Lesen und lesen nur, was andere in Kalender, Notizen und Inventar angelegt haben - ebenso die Reihenfolge der Aufgaben. Ändern lässt sich das danach unter „Rollen und Rechte“. Auch der Zyklus ist ausgeblendet; einblenden lässt er sich in den persönlichen Einstellungen des Kindes.",
         "systemAdminLabel": "Systemadministrator",
         "systemAdminHint": "Systemadministratoren können App-Einstellungen, Integrationen, API-Tokens und Familienkonten verwalten.",

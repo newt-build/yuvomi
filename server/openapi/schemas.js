@@ -1838,12 +1838,20 @@ export const schemas = {
           properties: {
             username: { type: 'string' },
             display_name: { type: 'string' },
-            password: { type: 'string', description: 'Required unless sso_only is true.' },
+            provision: {
+              type: 'string',
+              enum: ['disabled-agent'],
+              description: 'Creates a named, non-human agent identity that is deactivated from the start. '
+                + 'Requires `family_role: agent`, no password, no SSO, no email/phone/birthday and no admin role. '
+                + 'The account has no login, token, session, permission, contact or birthday; an administrator can '
+                + 'see it in user administration as a disabled agent. No activation path is part of this operation.',
+            },
+            password: { type: 'string', description: 'Required unless sso_only is true; forbidden with provision disabled-agent.' },
             sso_only: {
               type: 'boolean',
               description: 'Create the account without a password, so it can only be entered through SSO. '
                 + 'Requires OIDC to be configured, and rejects a password sent alongside it. '
-                + 'Deliberately explicit rather than inferred from a missing password.',
+                + 'Deliberately explicit rather than inferred from a missing password. Forbidden with provision disabled-agent.',
             },
             avatar_color: { type: 'string' },
             avatar_data: { type: ['string', 'null'], description: 'PNG, JPEG, or WebP data URL.' },

@@ -2159,6 +2159,8 @@
         "familyRoleRelative": "親族",
         "familyRoleOther": "家族メンバー",
         "familyRoleAgent": "エージェント",
+        "memberDisabledAgentLabel": "無効化されたエージェントを準備",
+        "memberAgentDisabledBadge": "無効化されたエージェント",
         "childStartHint": "新しい子どものアカウントは予算、断食、購入価格なしで始まり、家事サポート（給与なし）とごみは閲覧のみで、カレンダー、メモ、持ち物で他の人が作成したものとタスクの並び順は閲覧のみになります。あとで「役割と権限」から変更できます。周期も非表示になります。子どもの個人設定で表示できます。",
         "systemAdminLabel": "システム管理者",
         "systemAdminHint": "システム管理者は設定、連携、APIトークン、家族アカウントを管理できます。",

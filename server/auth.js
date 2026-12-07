@@ -23,7 +23,8 @@ import {
   accessScopeSql, activeAccountSql, deactivatedAtColumnSql, householdMemberSql, isActiveAccount,
   isHouseholdMember, memberOrderSql, memberPositionSql,
 } from './services/household-members.js';
-import { RemovalRefused, removeUser } from './services/user-removal.js';
+import { RemovalRefused, deactivateAccount, removeUser } from './services/user-removal.js';
+import { DISABLED_AGENT_PASSWORD_SENTINEL } from './services/disabled-agent.js';
 import {
   DISPLAY_COOKIE, DISPLAY_SCOPES, authenticateDisplayDevice, displayCookieIdentity, displayCookieOptions,
   displayMayRead, displayOfflineExpiresAt, displayTokenFromRequest, isDisplayAccount,
@@ -83,6 +84,9 @@ const API_TOKEN_PREFIX = 'yuvomi_';
 const DEVICE_IDLE_DAYS = Math.round(SESSION_MAX_AGE_MS / (24 * 60 * 60 * 1000));
 // Platzhalter-Hash für den Timing-Attack-Schutz beim Login unbekannter Benutzer.
 const DUMMY_PASSWORD_HASH = '$2b$12$invalidhashfortimingprotection000000000000000000000';
+// Der ausdrueckliche Verwaltungsweg fuer eine vorbereitete Agenten-Identitaet
+// (Family #49): kein Passwort, kein SSO, kein Einladen, keine Aktivierung.
+const PROVISION_DISABLED_AGENT = 'disabled-agent';
 const MAX_AVATAR_DATA_LENGTH = 768 * 1024;
 /**
  * WIEVIELE MENSCHEN IM HAUSHALT LEBEN, und warum der Server das sagt.
@@ -3996,12 +4000,45 @@ router.post('/users', requireAuth, requireAdmin, csrfMiddleware, async (req, res
     } = req.body;
     const role = system_admin === true || system_admin === 'true' ? 'admin' : 'member';
     const ssoOnly = sso_only === true || sso_only === 'true';
+    const provisioning = req.body.provision;
+    const provisionDisabledAgent = provisioning === PROVISION_DISABLED_AGENT;
 
-    if (!username || !display_name || (!ssoOnly && !password)) {
+    if (provisioning !== undefined && !provisionDisabledAgent) {
+      return res.status(400).json({ error: 'Invalid provisioning mode.', code: 400, reason: 'agent_provision_invalid' });
+    }
+
+    if (!username || !display_name || (!provisionDisabledAgent && !ssoOnly && !password)) {
       return res.status(400).json({ error: 'Username, display name, and password are required.', code: 400 });
     }
 
-    if (!ssoOnly && normalizePassword(password).length < 8) {
+    if (provisionDisabledAgent) {
+      // Dieses Tor ist NUR fuer eine neue, sofort disabilitierte Agenten-Zeile.
+      // Eine aktive Agenten-Identitaet, ein Mensch, ein Privileg oder irgendein
+      // Anmelde-/Kontaktweg wird hier abgewiesen; der normale Weg bleibt
+      // unveraendert und entscheidet weiter selbst.
+      /** @param {string} key @returns {boolean} */
+      const owns = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
+      if (family_role !== AGENT_FAMILY_ROLE) {
+        return res.status(400).json({
+          error: 'A disabled agent needs family_role "agent".', code: 400, reason: 'agent_provision_role_required',
+        });
+      }
+      if (role !== 'member' || owns('system_admin') || owns('role')) {
+        return res.status(400).json({
+          error: 'A provisioned agent cannot carry an administrator role.', code: 400, reason: 'agent_provision_privilege',
+        });
+      }
+      if (owns('password') || owns('sso_only')) {
+        return res.status(400).json({
+          error: 'A provisioned agent has no password or SSO login.', code: 400, reason: 'agent_provision_credential',
+        });
+      }
+      if (req.body.email || req.body.phone || req.body.birth_date || req.body.birth_year_unknown) {
+        return res.status(400).json({
+          error: 'A provisioned agent has no contact or birthday.', code: 400, reason: 'agent_provision_contact',
+        });
+      }
+    } else if (!ssoOnly && normalizePassword(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.', code: 400 });
     }
 
@@ -4036,10 +4073,49 @@ router.post('/users', requireAuth, requireAdmin, csrfMiddleware, async (req, res
 
     // Erst hier, weil die Pruefung die E-Mail braucht: ein neues Konto ist noch
     // mit nichts verknuepft, also ist die Adresse sein einziger Weg hinein.
-    const ssoOnlyError = assertSsoOnlyAllowed(ssoOnly, password, { email: memberFields.values.email });
-    if (ssoOnlyError) return refuseSsoOnly(res, ssoOnlyError);
+    // Der Agenten-Zweig hat weder Passwort noch SSO, also gibt es dort auch
+    // keine Verknuepfung zu pruefen.
+    if (!provisionDisabledAgent) {
+      const ssoOnlyError = assertSsoOnlyAllowed(ssoOnly, password, { email: memberFields.values.email });
+      if (ssoOnlyError) return refuseSsoOnly(res, ssoOnlyError);
+    }
 
-    const hash = ssoOnly ? OIDC_PASSWORD_SENTINEL : await hashPassword(password);
+    // Ein eigener, unbrauchbarer Platzhalter: kein Passwort, kein SSO, kein
+    // Display. `publicUser()` meldet damit nicht faelschlich `sso_only`.
+    const hash = provisionDisabledAgent
+      ? DISABLED_AGENT_PASSWORD_SENTINEL
+      : (ssoOnly ? OIDC_PASSWORD_SENTINEL : await hashPassword(password));
+
+    if (provisionDisabledAgent) {
+      // Kein Omonym, keine Umbenennung, kein Duplikat. Der Vergleich ist
+      // absichtlich case-insensitiv und kreuzt Benutzername und Anzeigename:
+      // zwei Identitaeten, die ein Mensch nicht auseinanderhalten kann, waeren
+      // fuer den Verlauf und die Verwaltung wertlos. Ein bestehendes Konto
+      // wird nie umgewidmet; der Aufrufer bekommt 409 und muss einen anderen
+      // Namen waehlen.
+      const usernameTaken = db.get().prepare(
+        'SELECT 1 FROM users WHERE username = ? COLLATE NOCASE LIMIT 1',
+      ).get(username);
+      if (usernameTaken) {
+        return res.status(409).json({
+          error: 'Username is already taken.', code: 409, reason: 'members_username_taken',
+        });
+      }
+      const conflict = db.get().prepare(`
+        SELECT 1 FROM users
+         WHERE display_name = ? COLLATE NOCASE
+            OR username = ? COLLATE NOCASE
+            OR display_name = ? COLLATE NOCASE
+         LIMIT 1
+      `).get(display_name, display_name, username);
+      if (conflict) {
+        return res.status(409).json({
+          error: 'Display name is already in use; choose a distinct agent identity.',
+          code: 409,
+          reason: 'agent_identity_conflict',
+        });
+      }
+    }
 
     const result = db.transaction(() => {
       const created = db.get()
@@ -4048,6 +4124,13 @@ router.post('/users', requireAuth, requireAdmin, csrfMiddleware, async (req, res
           VALUES (?, ?, ?, ?, ?, ?, ?)
         `)
         .run(username, display_name, hash, avatar_color, normalizedAvatarData ?? null, role, family_role);
+      if (provisionDisabledAgent) {
+        // DIE ZEILE IST NIE AKTIV. `deactivateAccount()` schreibt denselben
+        // `deactivated_at`-Zustand wie DELETE, aber ohne die Spurenpruefung von
+        // `removeUser()`; Anlage und Deaktivierung liegen in EINER Transaktion,
+        // es gibt also keinen beobachtbaren Zwischenstand und keine Sitzung.
+        deactivateAccount(db.get(), Number(created.lastInsertRowid));
+      }
       // Kinder-Startrechte (R20): in derselben Transaktion wie das Konto, damit
       // es nie einen Moment mit Budget und Haushaltshilfe-Loehnen gibt.
       applyChildStartPermissions(db.get(), {

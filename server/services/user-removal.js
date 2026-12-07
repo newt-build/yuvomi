@@ -277,6 +277,24 @@ function isoNow() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+/**
+ * Deaktiviert ein Konto ohne die Loesch-/Spurenpruefung von `removeUser()`.
+ *
+ * NUR fuer den ausdruecklichen Verwaltungsweg eines Kontos, das von Anfang an
+ * deaktiviert sein soll (Family #49): der Aufrufer legt die Zeile in derselben
+ * Transaktion an und ruft diese Funktion unmittelbar danach.
+ * Die Spalte `users.deactivated_at` bleibt damit hier zu Hause; ein direkter
+ * Schreibzugriff aus einer Route waere genau die zweite Wahrheit, die
+ * `test:user-traces-guard` verbietet.
+ *
+ * Keine eigene Transaktion: der Aufrufer klammert Anlage und Deaktivierung.
+ * @param {any} database
+ * @param {number} userId
+ */
+export function deactivateAccount(database, userId) {
+  deactivate(database, userId);
+}
+
 function deactivate(database, userId) {
   const now = isoNow();
 
