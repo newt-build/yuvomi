@@ -1,7 +1,10 @@
 /** Missioni: obiettivi con punti opzionali, e le serie condivise con i Compiti. */
 import { api } from '/api.js';
+import { errorSentence } from '/utils/friendly-error.js';
 import { esc } from '/utils/html.js';
 import { t } from '/i18n.js';
+import { attachSegmentIndicator } from '/utils/segment-indicator.js';
+import { reloadAfterSave } from '/utils/reload-after-save.js';
 
 const ROOT = '/missions';
 const INTENTIONS = '/intentions';
@@ -37,8 +40,9 @@ export async function render(container, context) {
     return task ? task.title : `Compito #${id}`;
   };
 
-  container.innerHTML = `<div class="page-toolbar"><h1 class="page-toolbar__title">Missioni</h1></div>
-    <div class="app-page__body"><section class="ms" aria-live="polite">Carico le missioni…</section></div>`;
+  container.replaceChildren();
+  container.insertAdjacentHTML('beforeend', `<div class="page-toolbar" data-composition="full"><h1 class="page-toolbar__title">Missioni</h1></div>
+    <div class="app-page__body"><section class="ms" aria-live="polite">Carico le missioni…</section></div>`);
   const root = container.querySelector('.ms');
 
   function shell() {
@@ -55,7 +59,8 @@ export async function render(container, context) {
   function draw() {
     if (!alive() || !data) return;
     const me = current();
-    root.innerHTML = tab === 'today' ? shell() + todayView(me) : tab === 'series' ? shell() + seriesView() : shell() + propositiView(me);
+    root.replaceChildren();
+    root.insertAdjacentHTML('beforeend', tab === 'today' ? shell() + todayView(me) : tab === 'series' ? shell() + seriesView() : shell() + propositiView(me));
     root.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => {
       tab = button.dataset.tab; message = ''; draw();
     }, { signal }));
@@ -64,6 +69,11 @@ export async function render(container, context) {
       try { localStorage.setItem(PERSON_KEY, String(person)); } catch { /* private kiosk */ }
       draw();
     }, { signal }));
+    // DIE KAPSEL GEHOERT DER GETAILTEN LEISTE (DESIGN.md "Komponenten-Kanon"):
+    // `attachSegmentIndicator` zeichnet sie und beobachtet den Wechsel selbst;
+    // eine eigene Unterstreichung waere ein zweiter Dialekt fuer dieselbe Sache.
+    const tabs = root.querySelector('.ms__tabs');
+    if (tabs) attachSegmentIndicator(tabs, { key: 'family-missions' });
     if (tab === 'today') wireToday(); else if (tab === 'series') wireSeries(); else wirePropositi();
   }
 
@@ -92,7 +102,7 @@ export async function render(container, context) {
         ? `<button type="button" class="btn btn--secondary ms__done" data-undo="${esc(done.id)}" data-mission="${esc(mission.id)}" ${busy ? 'disabled' : ''}>Fatto ✓ · annulla</button>`
         : `<button type="button" class="btn btn--primary ms__done" data-do="${esc(mission.id)}" data-user="${me.id}" ${busy ? 'disabled' : ''}>Fatto</button>`}
       <details class="ms__rule"><summary>Serie</summary>
-        <form data-rule="${esc(mission.id)}">
+        <form data-rule="${esc(mission.id)}" novalidate>
           <label>Giorni <input type="number" min="2" max="365" value="${rule?.length_days ?? 5}" required></label>
           <label>Bonus punti <input type="number" min="0" max="1000" value="${rule?.bonus_points ?? 0}"></label>
           <p class="ms__hint">0 = si festeggia e basta, senza punti.</p>
@@ -104,7 +114,7 @@ export async function render(container, context) {
   }
 
   function missionForm(me) {
-    return `<form class="ms__form" data-create>
+    return `<form class="ms__form" data-create novalidate>
       <label>Titolo <input name="title" required maxlength="200" autocomplete="off"></label>
       <label>Descrizione <textarea name="description" rows="2" maxlength="2000"></textarea></label>
       <div class="ms__row">
@@ -137,7 +147,7 @@ export async function render(container, context) {
         <button type="button" class="btn btn--danger-outline btn--sm" data-istate="${esc(intention.id)}" data-value="dropped">Lascia</button>
       </div>
       <details class="ms__rule"><summary>Bersaglio</summary>
-        <form data-iedit="${esc(intention.id)}">
+        <form data-iedit="${esc(intention.id)}" novalidate>
           <label>Minuti <input type="number" name="minutes" min="1" max="600" value="${intention.target_minutes ?? ''}" placeholder="facoltativo"></label>
           <p class="ms__hint">Cambiare il bersaglio fa ripartire la serie da oggi.</p>
           <button type="submit" class="btn btn--secondary btn--sm">Aggiorna</button>
@@ -149,7 +159,7 @@ export async function render(container, context) {
       ${others.length ? `<h2 class="ms__meta">Propositi degli altri</h2>${others.map(i => `<p class="ms__meta">${esc(i.owner_label)} · ${esc(i.title)} · serie ${i.streak.current}</p>`).join('')}` : ''}
     </section>
     <details class="ms__new"><summary>Nuovo proposito</summary>
-      <form class="ms__form" data-icreate>
+      <form class="ms__form" data-icreate novalidate>
         <label>Per <select name="owner">${(intentionsData?.people ?? []).map(person => `<option value="${person.id}" ${person.id === me?.id ? 'selected' : ''}>${esc(person.label)}</option>`).join('')}</select></label>
         <label>Titolo <input name="title" required maxlength="200" placeholder="Dieci minuti di inglese al giorno"></label>
         <label>Perché <textarea name="why" rows="2" maxlength="2000" placeholder="Facoltativo"></textarea></label>
@@ -163,14 +173,14 @@ export async function render(container, context) {
 
   function wirePropositi() {
     root.querySelectorAll('[data-istate]').forEach(button => button.addEventListener('click', async () => {
-      try { await api.patch(`${INTENTIONS}/${button.dataset.istate}`, { state: button.dataset.value }, { signal }); await reload('Proposito aggiornato.'); }
-      catch (error) { message = error.message; if (alive()) draw(); }
+      try { await api.patch(`${INTENTIONS}/${button.dataset.istate}`, { state: button.dataset.value }, { signal }); await reloadAfterSave(() => reload('Proposito aggiornato.')); }
+      catch (error) { message = errorSentence(error); if (alive()) draw(); }
     }, { signal }));
     root.querySelectorAll('[data-iedit]').forEach(form => form.addEventListener('submit', async event => {
       event.preventDefault();
       const minutes = form.querySelector('[name="minutes"]').value;
-      try { await api.patch(`${INTENTIONS}/${form.dataset.iedit}`, { targetMinutes: minutes === '' ? null : Number(minutes) }, { signal }); await reload('Bersaglio aggiornato: la serie riparte da oggi.'); }
-      catch (error) { message = error.message; if (alive()) draw(); }
+      try { await api.patch(`${INTENTIONS}/${form.dataset.iedit}`, { targetMinutes: minutes === '' ? null : Number(minutes) }, { signal }); await reloadAfterSave(() => reload('Bersaglio aggiornato: la serie riparte da oggi.')); }
+      catch (error) { message = errorSentence(error); if (alive()) draw(); }
     }, { signal }));
     const form = root.querySelector('[data-icreate]');
     form?.addEventListener('submit', async event => {
@@ -183,8 +193,8 @@ export async function render(container, context) {
           targetType, targetId, targetMinutes: values.get('minutes') === '' ? null : Number(values.get('minutes')),
           reviewAfterDays: values.get('review') === '' ? null : Number(values.get('review')),
         }, { signal });
-        await reload('Proposito creato.');
-      } catch (error) { message = error.message; if (alive()) draw(); }
+        await reloadAfterSave(() => reload('Proposito creato.'));
+      } catch (error) { message = errorSentence(error); if (alive()) draw(); }
     }, { signal });
   }
 
@@ -203,7 +213,7 @@ export async function render(container, context) {
       </article>`).join('') : '<p class="ms__empty">Nessuna serie configurata. Aggiungine una da una missione, o qui sotto per un compito.</p>'}
     </section>
     <details class="ms__new"><summary>Serie per un compito</summary>
-      <form class="ms__form" data-task-rule>
+      <form class="ms__form" data-task-rule novalidate>
         <label>Compito <select name="taskId" required>${tasks.map(task => `<option value="${task.id}">${esc(task.title)}</option>`).join('')}</select></label>
         <div class="ms__row"><label>Giorni <input type="number" name="lengthDays" min="2" max="365" value="5" required></label>
         <label>Bonus punti <input type="number" name="bonusPoints" min="0" max="1000" value="0"></label></div>
@@ -243,7 +253,7 @@ export async function render(container, context) {
       const values = new FormData(form);
       void api.post('/missions/rules', { targetType: 'task', targetId: values.get('taskId'), lengthDays: Number(values.get('lengthDays')), bonusPoints: Number(values.get('bonusPoints')) }, { signal })
         .then(() => reload('Serie del compito attivata.'))
-        .catch(error => { message = error.message; draw(); });
+        .catch(error => { message = errorSentence(error); draw(); });
     }, { signal });
   }
 
@@ -255,20 +265,20 @@ export async function render(container, context) {
   async function complete(missionId, userId) {
     if (busy) return;
     busy = true; message = ''; operation = null; draw();
-    try { await api.post(`${ROOT}/${missionId}/completions`, { userId, operationId: crypto.randomUUID() }, { signal }); await reload('Missione registrata.'); }
-    catch (error) { message = error.message || 'Non registrata.'; }
+    try { await api.post(`${ROOT}/${missionId}/completions`, { userId, operationId: crypto.randomUUID() }, { signal }); await reloadAfterSave(() => reload('Missione registrata.')); }
+    catch (error) { message = errorSentence(error) || 'Non registrata.'; }
     finally { busy = false; if (alive()) draw(); }
   }
   async function undo(missionId, completionId) {
     if (busy) return;
     busy = true; draw();
-    try { await api.delete(`${ROOT}/${missionId}/completions/${completionId}`, { signal }); await reload('Annullata.'); }
-    catch (error) { message = error.message || 'Non annullata.'; }
+    try { await api.delete(`${ROOT}/${missionId}/completions/${completionId}`, { signal }); await reloadAfterSave(() => reload('Annullata.')); }
+    catch (error) { message = errorSentence(error) || 'Non annullata.'; }
     finally { busy = false; if (alive()) draw(); }
   }
   async function patch(missionId, body) {
-    try { await api.patch(`${ROOT}/${missionId}`, body, { signal }); await reload('Aggiornata.'); }
-    catch (error) { message = error.message; if (alive()) draw(); }
+    try { await api.patch(`${ROOT}/${missionId}`, body, { signal }); await reloadAfterSave(() => reload('Aggiornata.')); }
+    catch (error) { message = errorSentence(error); if (alive()) draw(); }
   }
   async function createMission(form) {
     const values = new FormData(form);
@@ -279,12 +289,12 @@ export async function render(container, context) {
       points: values.get('withPoints') ? Number(values.get('points')) : null,
       subjectIds: values.getAll('subject').map(Number),
     };
-    try { await api.post(ROOT, body, { signal }); await reload('Missione creata.'); }
-    catch (error) { message = error.message || 'Creazione non riuscita.'; if (alive()) draw(); }
+    try { await api.post(ROOT, body, { signal }); await reloadAfterSave(() => reload('Missione creata.')); }
+    catch (error) { message = errorSentence(error) || 'Creazione non riuscita.'; if (alive()) draw(); }
   }
   async function saveRule(missionId, days, bonus, active) {
-    try { await api.put(`${ROOT}/${missionId}/rule`, { lengthDays: days, bonusPoints: bonus, active }, { signal }); await reload('Serie aggiornata.'); }
-    catch (error) { message = error.message; if (alive()) draw(); }
+    try { await api.put(`${ROOT}/${missionId}/rule`, { lengthDays: days, bonusPoints: bonus, active }, { signal }); await reloadAfterSave(() => reload('Serie aggiornata.')); }
+    catch (error) { message = errorSentence(error); if (alive()) draw(); }
   }
   async function toggleRule(missionId, kind, activate) {
     try {
@@ -292,16 +302,16 @@ export async function render(container, context) {
         const rule = ruleFor('mission', missionId);
         await api.put(`${ROOT}/${missionId}/rule`, { lengthDays: rule?.length_days ?? 5, bonusPoints: rule?.bonus_points ?? 0, active: activate }, { signal });
       }
-      await reload(activate ? 'Riattivata.' : 'In pausa.');
-    } catch (error) { message = error.message; if (alive()) draw(); }
+      await reloadAfterSave(() => reload(activate ? 'Riattivata.' : 'In pausa.'));
+    } catch (error) { message = errorSentence(error); if (alive()) draw(); }
   }
   async function removeMissionRule(missionId) {
-    try { await api.delete(`${ROOT}/${missionId}/rule`, { signal }); await reload('Regola rimossa.'); }
-    catch (error) { message = error.message; if (alive()) draw(); }
+    try { await api.delete(`${ROOT}/${missionId}/rule`, { signal }); await reloadAfterSave(() => reload('Regola rimossa.')); }
+    catch (error) { message = errorSentence(error); if (alive()) draw(); }
   }
   async function removeRule(ruleId) {
-    try { await api.delete(`${ROOT}/rules/${ruleId}`, { signal }); await reload('Regola rimossa.'); }
-    catch (error) { message = error.message; if (alive()) draw(); }
+    try { await api.delete(`${ROOT}/rules/${ruleId}`, { signal }); await reloadAfterSave(() => reload('Regola rimossa.')); }
+    catch (error) { message = errorSentence(error); if (alive()) draw(); }
   }
 
   async function load() {
@@ -314,8 +324,8 @@ export async function render(container, context) {
   try { await load(); draw(); }
   catch (error) {
     if (!alive()) return;
-    root.innerHTML = '';
-    const notice = document.createElement('p'); notice.setAttribute('role', 'alert'); notice.textContent = error.message || 'Missioni non disponibili.';
+    root.replaceChildren();
+    const notice = document.createElement('p'); notice.setAttribute('role', 'alert'); notice.textContent = errorSentence(error) || 'Missioni non disponibili.';
     const retry = document.createElement('button'); retry.className = 'btn btn--secondary'; retry.textContent = 'Riprova';
     retry.addEventListener('click', () => void load().then(draw), { signal });
     root.append(notice, retry);

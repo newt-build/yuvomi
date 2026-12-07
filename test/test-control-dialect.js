@@ -69,7 +69,8 @@ function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === 'vendor' || entry.name === 'locales' || entry.name === 'icons') continue;
+      // `apps`: fremdes, gebautes Bundle (public/apps/logopedia/), nicht unser Dialekt.
+      if (entry.name === 'vendor' || entry.name === 'apps' || entry.name === 'locales' || entry.name === 'icons') continue;
       walk(path, out);
     } else {
       out.push(path);
@@ -2099,7 +2100,12 @@ const PENDING = {
     'public/settings/pages/personal-calendar-subscriptions.js': 1,
     'public/utils/ingredient-row.js': 1,
   },
-  'search-field': {},
+  'search-field': {
+    // Der App-Zieher (family-apps.js) filtert seine KACHELLISTE im Dialog; das
+    // ist keine Seiten-/Kopfsuche, `renderPageSearch()` waere hier die falsche
+    // Komponente (eigene Kapsel, eigenes Ziel).
+    'public/components/family-apps.js': 1,
+  },
   'list-rows': {
     // Die drei Selektoren von `.list-rows` selbst. Kein Markup rendert die
     // Klasse mehr (JS-Zaehler null); die Regeln bleiben, bis

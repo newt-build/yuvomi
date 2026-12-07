@@ -703,7 +703,8 @@
         "errorTagGone": "此标签已不存在。",
         "foreignSeries": "在其他应用中重复",
         "foreignSeriesDetail": "请在该应用中勾选完成，系列才会继续",
-        "errorForeignSeries": "此任务在其他应用中重复。请在该应用中勾选完成，系列才会继续。"
+        "errorForeignSeries": "此任务在其他应用中重复。请在该应用中勾选完成，系列才会继续。",
+        "errorDisplayNotAssignee": "此任务已分配给其他人。在壁挂显示器上，只有被分配的人可以完成。"
     },
     "shopping": {
         "itemsRemovedToast_one": "已删除 {{count}} 件商品。",
@@ -6568,11 +6569,11 @@
         "kindContainer": "容器",
         "noContainer": "无容器",
         "containerLabel": "容器",
-        "locationInheritedHint": "位置继承自 {container}：{location}",
-        "containerNotEmpty": "容器中仍有 {count} 件物品。",
+        "locationInheritedHint": "位置继承自 {{container}}：{{location}}",
+        "containerNotEmpty": "容器中仍有 {{count}} 件物品。",
         "containerDetachConfirm": "删除容器并让其中的物品不属于任何容器？",
-        "inContainer": "在 {container} 中",
-        "containerChildren": "内有 {count} 件物品",
+        "inContainer": "在 {{container}} 中",
+        "containerChildren": "内有 {{count}} 件物品",
         "quantityLabel": "数量",
         "tagsLabel": "标签",
         "tagsHint": "以逗号分隔，例如 Costruzioni、Giocattoli"

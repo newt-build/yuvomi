@@ -25,5 +25,5 @@ app.use((req, _res, next) => { req.authUserId = ids[0]; req.authMethod = 'displa
 app.use('/api/v1/tasks/timers', createFamilyTimerRouter({ database: db }));
 app.get('/fixture', (_req, res) => res.type('html').send(`<!doctype html><html lang="it"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles/tokens.css"><link rel="stylesheet" href="/styles/reset.css"><link rel="stylesheet" href="/styles/family-timers.css"></head><body><main id="fixture"></main><script type="module">import {render} from '/pages/family-timers.js'; render(document.querySelector('#fixture'), {signal:new AbortController().signal});</script></body></html>`));
 app.use(express.static(process.env.FAMILY_FIXTURE_PUBLIC || fileURLToPath(new URL('../../public', import.meta.url))));
-const server = app.listen(3100, '0.0.0.0', () => console.log('Synthetic native timer fixture ready'));
+const server = app.listen(3100, '127.0.0.1', () => console.log('Synthetic native timer fixture ready'));
 for (const event of ['SIGTERM', 'SIGINT']) process.once(event, () => server.close(() => { db.close(); process.exit(0); }));

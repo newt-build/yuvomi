@@ -66,6 +66,9 @@ const moduleDatabase = get();
 const db = buildMigratedDatabase(MIGRATIONS);
 _setTestDatabase(db);
 moduleDatabase.close();
+// Migration 294 schaltet die Haushaltshilfe ab Werk ab; dieser Test misst sie,
+// also gilt hier der eingeschaltete Haushalt.
+db.prepare("INSERT OR REPLACE INTO sync_config (key, value) VALUES ('disabled_modules', '[]')").run();
 
 const ADMIN = db.prepare(`
   INSERT INTO users (username, display_name, password_hash, avatar_color, role, family_role)

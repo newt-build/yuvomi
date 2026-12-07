@@ -765,7 +765,8 @@
         "errorTagGone": "Tento štítek už neexistuje.",
         "foreignSeries": "Opakuje se v jiné aplikaci",
         "foreignSeriesDetail": "Odškrtněte ji tam, aby série pokračovala",
-        "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala."
+        "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala.",
+        "errorDisplayNotAssignee": "Tento úkol je přiřazen někomu jinému. Na nástěnném displeji ho může odškrtnout jen přiřazená osoba."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} jídla",
@@ -6745,11 +6746,11 @@
         "kindContainer": "Kontejner",
         "noContainer": "Bez kontejneru",
         "containerLabel": "Kontejner",
-        "locationInheritedHint": "Místo zděděno z {container}: {location}",
-        "containerNotEmpty": "Kontejner stále obsahuje {count} předmětů.",
+        "locationInheritedHint": "Místo zděděno z {{container}}: {{location}}",
+        "containerNotEmpty": "Kontejner stále obsahuje {{count}} předmětů.",
         "containerDetachConfirm": "Smazat kontejner a nechat předměty v něm bez kontejneru?",
-        "inContainer": "v {container}",
-        "containerChildren": "{count} předmětů uvnitř",
+        "inContainer": "v {{container}}",
+        "containerChildren": "{{count}} předmětů uvnitř",
         "quantityLabel": "Množství",
         "tagsLabel": "Štítky",
         "tagsHint": "Oddělené čárkou, např. Costruzioni, Giocattoli"

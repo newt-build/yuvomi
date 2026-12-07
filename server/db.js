@@ -32,8 +32,6 @@ import { toE164, defaultCountryFromConfig } from './utils/phone.js';
 import { todayKey } from './utils/timezone.js';
 import { addMonthsClamped, liftToAnchorDay } from './utils/interval-date.js';
 import { groupBatchesIntoProducts, productKey } from './services/pantry-products.js';
-import { FAMILY_TIMER_SCHEMA } from './services/family-timer-schema.js';
-import { FAMILY_AVATAR_SCHEMA } from './services/family-avatar-schema.js';
 
 const log = createLogger('DB');
 
@@ -12070,12 +12068,71 @@ const MIGRATIONS = [
   {
     version: 285,
     description: 'Family native timer: immutable per-child runs and durable operation receipts',
-    up: FAMILY_TIMER_SCHEMA,
+    // EINGEFRORENE KOPIE (test:migrations-append-only): eine Migration
+    // beschreibt das Schema, das sie einmal angelegt hat. Sie darf keine
+    // Datei aus services/ importieren - sonst aenderte ein spaeterer
+    // Edit an der Laufzeit-Datei rueckwirkend die Historie. Quelle:
+    // services/family-timer-schema.js, Stand 14c83630.
+    up: `
+    CREATE TABLE family_timer_routines (
+      id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL CHECK(version > 0),
+      label TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      recurrence TEXT NOT NULL CHECK(json_valid(recurrence)),
+      steps TEXT NOT NULL CHECK(json_valid(steps)),
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+    );
+    CREATE TABLE family_timer_subjects (
+      routine_id TEXT NOT NULL REFERENCES family_timer_routines(id),
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      source_subject_id TEXT NOT NULL,
+      PRIMARY KEY(routine_id,user_id),
+      UNIQUE(routine_id,source_subject_id)
+    );
+    CREATE TABLE family_timer_runs (
+      id TEXT PRIMARY KEY,
+      routine_id TEXT NOT NULL,
+      occurrence_key TEXT NOT NULL,
+      subject_id INTEGER NOT NULL REFERENCES users(id),
+      snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
+      revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+      started_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      completions TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(completions)),
+      completed_at TEXT,
+      within_deadline INTEGER CHECK(within_deadline IN (0,1)),
+      UNIQUE(routine_id, occurrence_key, subject_id)
+    );
+    CREATE TABLE family_timer_operations (
+      principal_key TEXT NOT NULL,
+      operation_id TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      response TEXT NOT NULL CHECK(json_valid(response)),
+      PRIMARY KEY(principal_key, operation_id)
+    );
+    `,
   },
   {
     version: 286,
     description: 'Family character catalogue and profile-image associations',
-    up: FAMILY_AVATAR_SCHEMA,
+    // EINGEFRORENE KOPIE wie 285; Quelle: services/family-avatar-schema.js,
+    // Stand 14c83630.
+    up: `
+    CREATE TABLE family_avatar_characters (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      image_data TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+    );
+    CREATE TABLE family_avatar_preferences (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES family_avatar_characters(id),
+      version INTEGER NOT NULL CHECK(version > 0),
+      avatar_key TEXT
+    );
+    `,
   },
   {
     version: 287,

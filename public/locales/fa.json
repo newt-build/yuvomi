@@ -721,7 +721,8 @@
         "errorTagGone": "این برچسب دیگر وجود ندارد.",
         "foreignSeries": "در برنامه‌ای دیگر تکرار می‌شود",
         "foreignSeriesDetail": "آن را همان‌جا تیک بزنید تا سری ادامه پیدا کند",
-        "errorForeignSeries": "این کار در برنامه‌ای دیگر تکرار می‌شود. آن را همان‌جا تیک بزنید تا سری ادامه پیدا کند."
+        "errorForeignSeries": "این کار در برنامه‌ای دیگر تکرار می‌شود. آن را همان‌جا تیک بزنید تا سری ادامه پیدا کند.",
+        "errorDisplayNotAssignee": "این کار به شخص دیگری سپرده شده است. روی نمایشگر دیواری فقط شخص مسئول می‌تواند آن را انجام‌شده علامت بزند."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} مورد حذف شد.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "ظرف",
         "noContainer": "بدون ظرف",
         "containerLabel": "ظرف",
-        "locationInheritedHint": "مکان به ارث رسیده از {container}: {location}",
-        "containerNotEmpty": "ظرف هنوز {count} کالا دارد.",
+        "locationInheritedHint": "مکان به ارث رسیده از {{container}}: {{location}}",
+        "containerNotEmpty": "ظرف هنوز {{count}} کالا دارد.",
         "containerDetachConfirm": "ظرف حذف شود و کالاهای داخل آن بدون ظرف بمانند؟",
-        "inContainer": "در {container}",
-        "containerChildren": "{count} کالا داخل آن",
+        "inContainer": "در {{container}}",
+        "containerChildren": "{{count}} کالا داخل آن",
         "quantityLabel": "مقدار",
         "tagsLabel": "برچسب‌ها",
         "tagsHint": "با کاما جدا شده، مثلاً Costruzioni، Giocattoli"

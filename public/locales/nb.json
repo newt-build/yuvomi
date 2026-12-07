@@ -703,7 +703,8 @@
         "errorTagGone": "Denne etiketten finnes ikke lenger.",
         "foreignSeries": "Gjentas i en annen app",
         "foreignSeriesDetail": "Huk den av der, så fortsetter serien",
-        "errorForeignSeries": "Denne oppgaven gjentas i en annen app. Huk den av der, så fortsetter serien."
+        "errorForeignSeries": "Denne oppgaven gjentas i en annen app. Huk den av der, så fortsetter serien.",
+        "errorDisplayNotAssignee": "Denne oppgaven er tildelt noen andre. På veggskjermen kan bare den tildelte personen krysse den av."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} vare slettet.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Beholder",
         "noContainer": "Ingen beholder",
         "containerLabel": "Beholder",
-        "locationInheritedHint": "Sted arvet fra {container}: {location}",
-        "containerNotEmpty": "Beholderen inneholder fortsatt {count} gjenstand(er).",
+        "locationInheritedHint": "Sted arvet fra {{container}}: {{location}}",
+        "containerNotEmpty": "Beholderen inneholder fortsatt {{count}} gjenstand(er).",
         "containerDetachConfirm": "Slette beholderen og la gjenstandene i den stå uten beholder?",
-        "inContainer": "i {container}",
-        "containerChildren": "{count} gjenstand(er) inni",
+        "inContainer": "i {{container}}",
+        "containerChildren": "{{count}} gjenstand(er) inni",
         "quantityLabel": "Antall",
         "tagsLabel": "Etiketter",
         "tagsHint": "Kommaseparert, f.eks. Costruzioni, Giocattoli"

@@ -39,6 +39,9 @@ const {
   applyChildStartPermissions, permissionCatalog, MODULE_ACCESS_READ_ONLY, MODULE_ACCESS_DENIED,
 } = await import('../server/permissions.js');
 const db = dbmod.get();
+// Migration 294 schaltet die Haushaltshilfe ab Werk ab; dieser Test misst ihre
+// Dashboard-Scheibe, also gilt hier der eingeschaltete Haushalt.
+db.prepare("INSERT OR REPLACE INTO sync_config (key, value) VALUES ('disabled_modules', '[]')").run();
 
 function addUser(username, role, familyRole) {
   return Number(db.prepare(`

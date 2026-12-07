@@ -703,7 +703,8 @@
         "errorTagGone": "Den här etiketten finns inte längre.",
         "foreignSeries": "Upprepas i en annan app",
         "foreignSeriesDetail": "Bocka av den där så fortsätter serien",
-        "errorForeignSeries": "Den här uppgiften upprepas i en annan app. Bocka av den där så fortsätter serien."
+        "errorForeignSeries": "Den här uppgiften upprepas i en annan app. Bocka av den där så fortsätter serien.",
+        "errorDisplayNotAssignee": "Den här uppgiften är tilldelad någon annan. På väggskärmen kan bara den tilldelade personen bocka av den."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} vara borttagen.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Behållare",
         "noContainer": "Ingen behållare",
         "containerLabel": "Behållare",
-        "locationInheritedHint": "Plats ärvd från {container}: {location}",
-        "containerNotEmpty": "Behållaren innehåller fortfarande {count} föremål.",
+        "locationInheritedHint": "Plats ärvd från {{container}}: {{location}}",
+        "containerNotEmpty": "Behållaren innehåller fortfarande {{count}} föremål.",
         "containerDetachConfirm": "Ta bort behållaren och låta föremålen i den stå utan behållare?",
-        "inContainer": "i {container}",
-        "containerChildren": "{count} föremål inuti",
+        "inContainer": "i {{container}}",
+        "containerChildren": "{{count}} föremål inuti",
         "quantityLabel": "Antal",
         "tagsLabel": "Taggar",
         "tagsHint": "Kommaseparerade, t.ex. Costruzioni, Giocattoli"

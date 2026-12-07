@@ -7,7 +7,7 @@
     },
     "familyAvatar": {
         "title": "Avatar",
-        "description": "Figuren auswählen und die Profilbilder der Familie ändern."
+        "description": "Avatar wählen."
     },
     "common": {
         "swipeSidesSwapped": "Die Wischrichtungen wurden getauscht - die Hauptaktion liegt jetzt auf der anderen Seite.",
@@ -731,7 +731,8 @@
         "errorTagGone": "Dieses Stichwort gibt es nicht mehr.",
         "foreignSeries": "Wiederholt sich in einer anderen App",
         "foreignSeriesDetail": "Dort abhaken, damit die Serie weiterläuft",
-        "errorForeignSeries": "Diese Aufgabe wiederholt sich in einer anderen App. Hake sie dort ab, damit die Serie weiterläuft."
+        "errorForeignSeries": "Diese Aufgabe wiederholt sich in einer anderen App. Hake sie dort ab, damit die Serie weiterläuft.",
+        "errorDisplayNotAssignee": "Diese Aufgabe ist jemand anderem zugewiesen. Am Wandtablett kann sie nur die zugewiesene Person abhaken."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} Artikel gelöscht.",
@@ -6578,11 +6579,11 @@
         "kindContainer": "Behälter",
         "noContainer": "Kein Behälter",
         "containerLabel": "Behälter",
-        "locationInheritedHint": "Ort geerbt von {container}: {location}",
-        "containerNotEmpty": "Der Behälter enthält noch {count} Gegenstand/Gegenstände.",
+        "locationInheritedHint": "Ort geerbt von {{container}}: {{location}}",
+        "containerNotEmpty": "Der Behälter enthält noch {{count}} Gegenstand/Gegenstände.",
         "containerDetachConfirm": "Behälter löschen und Gegenstände darin ohne Behälter lassen?",
-        "inContainer": "in {container}",
-        "containerChildren": "{count} Gegenstände darin",
+        "inContainer": "in {{container}}",
+        "containerChildren": "{{count}} Gegenstände darin",
         "quantityLabel": "Menge",
         "tagsLabel": "Schlagworte",
         "tagsHint": "Kommagetrennt, z. B. Costruzioni, Giocattoli"

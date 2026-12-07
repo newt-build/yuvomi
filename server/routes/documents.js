@@ -15,7 +15,7 @@ import { icsSubscriptionVisibleWhere, visibilityWhere } from '../services/visibi
 import { budgetDetailsVisibleWhere, resolveBudgetMode } from '../services/budget-visibility.js';
 import { reminderDateBefore, reminderIsInThePast } from '../utils/reminder-schedule.js';
 import { canManageDocument, documentVisibleSql } from '../services/document-access.js';
-import { isHouseholdMember, newNonMembers, nonMemberMessage } from '../services/household-members.js';
+import { isHouseholdMember, newNonMembers, nonMemberMessage, memberOrderSql } from '../services/household-members.js';
 import {
   DocumentDeletionInProgressError,
   documentDeleteIsActive,
@@ -225,7 +225,7 @@ function withSubjects(rows) {
     FROM family_document_subjects s
     JOIN users u ON u.id = s.user_id
     WHERE s.document_id IN (${placeholders})
-    ORDER BY u.display_name COLLATE NOCASE
+    ORDER BY ${memberOrderSql('u')}
   `).all(...documents.map((doc) => doc.id));
   const byDocument = new Map(documents.map((doc) => [doc.id, []]));
   for (const row of subjects) {

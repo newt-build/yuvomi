@@ -880,7 +880,8 @@
         "errorTagGone": "هذا الوسم لم يعد موجودًا.",
         "foreignSeries": "تتكرر في تطبيق آخر",
         "foreignSeriesDetail": "ضع علامة الإنجاز هناك لتستمر السلسلة",
-        "errorForeignSeries": "تتكرر هذه المهمة في تطبيق آخر. ضع علامة الإنجاز عليها هناك لتستمر السلسلة."
+        "errorForeignSeries": "تتكرر هذه المهمة في تطبيق آخر. ضع علامة الإنجاز عليها هناك لتستمر السلسلة.",
+        "errorDisplayNotAssignee": "هذه المهمة مسندة إلى شخص آخر. على شاشة الحائط لا يمكن إلا للشخص المسند وضع علامة الإنجاز."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} وجبات",
@@ -7068,11 +7069,11 @@
         "kindContainer": "حاوية",
         "noContainer": "بدون حاوية",
         "containerLabel": "حاوية",
-        "locationInheritedHint": "الموقع موروث من {container}: {location}",
-        "containerNotEmpty": "لا تزال الحاوية تحتوي على {count} عنصر.",
+        "locationInheritedHint": "الموقع موروث من {{container}}: {{location}}",
+        "containerNotEmpty": "لا تزال الحاوية تحتوي على {{count}} عنصر.",
         "containerDetachConfirm": "حذف الحاوية وترك العناصر بداخلها بدون حاوية؟",
-        "inContainer": "في {container}",
-        "containerChildren": "{count} عنصر بداخلها",
+        "inContainer": "في {{container}}",
+        "containerChildren": "{{count}} عنصر بداخلها",
         "quantityLabel": "الكمية",
         "tagsLabel": "الوسوم",
         "tagsHint": "مفصولة بفواصل، مثل Costruzioni، Giocattoli"

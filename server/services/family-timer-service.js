@@ -6,7 +6,7 @@
 import { planRoutine } from './family-timer-plan.js';
 import { TimerError } from './family-timer-store.js';
 
-const forbidden = () => { throw new TimerError(403, 'timer_routine_forbidden', 'Questa routine non è condivisa con la persona selezionata.'); };
+const forbidden = () => { throw new TimerError(403, 'TIMER_ROUTINE_FORBIDDEN', 'Questa routine non è condivisa con la persona selezionata.'); };
 const ILLUSTRATIONS = new Set(['face-wash', 'breakfast', 'toothbrush', 'dressed', 'free-play', 'generic-step']);
 
 export class FamilyTimerService {
@@ -93,7 +93,7 @@ export class FamilyTimerService {
     return { run, serverNow: this.store.now() };
   }
 
-  async get(id) {
+  async loadRun(id) {
     const run = this.store.get(id);
     if (!run) throw new TimerError(404, 'timer_run_not_found', 'Corsa del timer non trovata.');
     this.sharedRun(await this.scope({ deadline: run.routine.deadline }), run);

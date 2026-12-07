@@ -1082,7 +1082,8 @@ test('R21: die Metazeile ist eine Rolle - Footnote 13, kein Modul setzt eine eig
   }
   const PUBLIC = new URL('../', STYLES_DIR);
   const jsFiles = (dir) => readdirSync(new URL(dir, PUBLIC), { withFileTypes: true }).flatMap((e) => {
-    if (e.isDirectory()) return e.name === 'vendor' ? [] : jsFiles(`${dir}${e.name}/`);
+    // `apps`: fremdes, gebautes Bundle (public/apps/logopedia/), nicht unser Blatt.
+    if (e.isDirectory()) return e.name === 'vendor' || e.name === 'apps' ? [] : jsFiles(`${dir}${e.name}/`);
     return e.name.endsWith('.js') ? [`${dir}${e.name}`] : [];
   });
   for (const file of jsFiles('')) {

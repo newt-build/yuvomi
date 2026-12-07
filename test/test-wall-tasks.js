@@ -1366,10 +1366,25 @@ test('Allowlist: ohne den Parameter traegt die Antwort all das weiter (Reichweit
 
 test('Allowlist: die Haushaltsfassung traegt nichts, was die Wand nicht zeichnet - nicht als Text, nicht als Zahl', withClock(NOON_BERLIN, 'Europe/Berlin', async () => {
   seedWallSources();
-  // DER MASSSTAB FUER „LEER": ein gekoppeltes Display hat weder Notizen noch
-  // Budget, Haushaltshilfe, Vorrat oder Einkauf - es bekommt von der Route die
-  // Fassung eines Kontos ohne das Modulrecht.
-  const denied = await asCoupledDisplay(() => overview(DISPLAY));
+  // DER MASSSTAB FUER „LEER": ein Konto OHNE die betroffenen Modulrechte.
+  // Frueher war das ein gekoppeltes Display; seit der Familien-Entscheidung
+  // 2026-11-14 liest das Tablett Notizen und Einkauf, taugt also nicht mehr als
+  // "gesperrt"-Vergleich. Die Rechte werden hier als `none` gesetzt und danach
+  // wieder entfernt.
+  const deniedModules = ['notes', 'budget', 'shopping', 'health', 'housekeeping', 'schedule', 'calendar', 'tasks', 'rewards', 'pantry'];
+  const setDenied = (on) => {
+    for (const key of deniedModules) {
+      if (on) {
+        db.prepare(`INSERT OR REPLACE INTO access_permissions (subject_type, subject_id, resource_type, resource_key, access)
+          VALUES ('user', ?, 'module', ?, 'none')`).run(String(BEN), key);
+      } else {
+        db.prepare("DELETE FROM access_permissions WHERE subject_type = 'user' AND subject_id = ? AND resource_type = 'module' AND access = 'none'").run(String(BEN));
+      }
+    }
+  };
+  setDenied(true);
+  let denied;
+  try { denied = await overview(BEN); } finally { setDenied(false); }
   for (const who of [ANNA, BEN, CLEO]) {
     const personal = await overview(who, `?shopping_list=${SHOPPING_LIST}`);
     const wall = await overview(who, householdQuery());

@@ -1,5 +1,7 @@
 /** Extensible multi-app drawer. Family stays mounted; secondary frames are lazy and retained. */
 import { api } from '/api.js';
+import { errorSentence } from '/utils/friendly-error.js';
+import { attachOverlay, dropOverlay } from '/utils/overlay-history.js';
 
 export function mountFamilyApps({ familyRoot, host = document.body }) {
   const controller = new AbortController(), { signal } = controller;
@@ -7,10 +9,10 @@ export function mountFamilyApps({ familyRoot, host = document.body }) {
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'family-apps__toggle';
   // Nur ein Symbol: der Knopf sitzt in der Ecke des Tablets und soll so wenig
   // Flaeche wie moeglich belegen. Der Name fuer Screenreader steht daneben.
-  toggle.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+  toggle.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>');
   toggle.setAttribute('aria-label', 'App'); toggle.title = 'App'; toggle.setAttribute('aria-haspopup', 'dialog');
   const home = document.createElement('button'); home.type = 'button'; home.className = 'family-apps__home';
-  home.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>';
+  home.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>');
   home.setAttribute('aria-label', 'Torna a Family'); home.title = 'Torna a Family'; home.hidden = true;
   const dialog = document.createElement('dialog'); dialog.className = 'family-apps__drawer';
   dialog.setAttribute('aria-label', 'Apps');
@@ -53,8 +55,17 @@ export function mountFamilyApps({ familyRoot, host = document.body }) {
     }
     status.textContent = visible.length ? '' : 'Nessuna app corrispondente.';
   }
+  // ZURUECK-GESTE (#871): der App-Zieher ist ein modales Overlay; ohne
+  // Anmeldung wechselt die Wischgeste die Seite darunter und laesst ihn stehen.
+  let overlayToken = null;
+  dialog.addEventListener('close', () => {
+    if (overlayToken) { dropOverlay(overlayToken); overlayToken = null; }
+  }, { signal });
   async function open() {
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+      overlayToken = attachOverlay(dialog, () => dialog.close());
+    }
     if (!loaded) {
       status.textContent = 'Carico le app…';
       try {
@@ -62,7 +73,7 @@ export function mountFamilyApps({ familyRoot, host = document.body }) {
         if (signal.aborted) return;
         apps = data.apps; loaded = true;
       } catch (error) {
-        if (!signal.aborted) { status.textContent = error.message || 'Catalogo app non disponibile. Riapri per riprovare.'; paintFamilyOnly(); }
+        if (!signal.aborted) { status.textContent = errorSentence(error) || 'Catalogo app non disponibile. Riapri per riprovare.'; paintFamilyOnly(); }
         return;
       }
     }

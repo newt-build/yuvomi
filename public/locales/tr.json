@@ -703,7 +703,8 @@
         "errorTagGone": "Bu etiket artık yok.",
         "foreignSeries": "Başka bir uygulamada tekrarlanıyor",
         "foreignSeriesDetail": "Serinin devam etmesi için orada tamamlandı olarak işaretle",
-        "errorForeignSeries": "Bu görev başka bir uygulamada tekrarlanıyor. Serinin devam etmesi için orada tamamlandı olarak işaretle."
+        "errorForeignSeries": "Bu görev başka bir uygulamada tekrarlanıyor. Serinin devam etmesi için orada tamamlandı olarak işaretle.",
+        "errorDisplayNotAssignee": "Bu görev başka birine atanmış. Duvar ekranında yalnızca atanan kişi tamamlandı olarak işaretleyebilir."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} ürün silindi.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Konteyner",
         "noContainer": "Konteyner yok",
         "containerLabel": "Konteyner",
-        "locationInheritedHint": "Konum {container} öğesinden devralındı: {location}",
-        "containerNotEmpty": "Konteynerde hâlâ {count} öğe var.",
+        "locationInheritedHint": "Konum {{container}} öğesinden devralındı: {{location}}",
+        "containerNotEmpty": "Konteynerde hâlâ {{count}} öğe var.",
         "containerDetachConfirm": "Konteyner silinsin ve içindeki öğeler konteynersiz kalsın mı?",
-        "inContainer": "{container} içinde",
-        "containerChildren": "İçinde {count} öğe",
+        "inContainer": "{{container}} içinde",
+        "containerChildren": "İçinde {{count}} öğe",
         "quantityLabel": "Miktar",
         "tagsLabel": "Etiketler",
         "tagsHint": "Virgülle ayrılmış, ör. Costruzioni, Giocattoli"

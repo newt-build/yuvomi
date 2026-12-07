@@ -208,7 +208,7 @@ export function createMissionsRouter({ database, now = () => new Date() }) {
     if (mission.active !== 1) fail(409, 'mission_paused', 'La missione è in pausa.');
     const userId = Number(req.body?.userId);
     if (!Number.isSafeInteger(userId) || !subjectsFor(mission.id).includes(userId) || !isHouseholdMember(userId, { db: database })) {
-      fail(403, 'mission_subject_forbidden', 'Questa missione non è assegnata a quella persona.');
+      fail(403, 'MISSION_SUBJECT_FORBIDDEN', 'Questa missione non è assegnata a quella persona.');
     }
     const date = today();
     if (mission.cadence === 'days') {

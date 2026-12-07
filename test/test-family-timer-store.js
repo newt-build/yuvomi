@@ -1,8 +1,8 @@
 import test from 'node:test';
+import { tempDir } from './tmp-dir.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from '../server/utils/sqlite-driver.js';
 import { FAMILY_TIMER_SCHEMA } from '../server/services/family-timer-schema.js';
@@ -155,7 +155,7 @@ test('foreign-key failure rolls back the command AND operation receipt', t => {
   assert.equal(db.prepare('SELECT count(*) n FROM family_timer_operations').get().n, 0);
 });
 test('database reopen restores run, deadline, progress and operation receipts', t => {
-  const directory = mkdtempSync(join(tmpdir(), 'family-timer-'));
+  const directory = tempDir('family-timer-');
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, 'fixture.db');
   const { db, store, snapshot, input, complete } = fixture(t, path);

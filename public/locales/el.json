@@ -703,7 +703,8 @@
         "errorTagGone": "Αυτή η ετικέτα δεν υπάρχει πλέον.",
         "foreignSeries": "Επαναλαμβάνεται σε άλλη εφαρμογή",
         "foreignSeriesDetail": "Σημειώστε την εκεί για να συνεχιστεί η σειρά",
-        "errorForeignSeries": "Αυτή η εργασία επαναλαμβάνεται σε άλλη εφαρμογή. Σημειώστε την εκεί ως ολοκληρωμένη για να συνεχιστεί η σειρά."
+        "errorForeignSeries": "Αυτή η εργασία επαναλαμβάνεται σε άλλη εφαρμογή. Σημειώστε την εκεί ως ολοκληρωμένη για να συνεχιστεί η σειρά.",
+        "errorDisplayNotAssignee": "Αυτή η εργασία είναι ανατεθειμένη σε κάποιον άλλο. Στην οθόνη τοίχου μόνο το ανατεθειμένο άτομο μπορεί να τη σημειώσει."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} είδος διαγράφηκε.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Δοχείο",
         "noContainer": "Χωρίς δοχείο",
         "containerLabel": "Δοχείο",
-        "locationInheritedHint": "Τοποθεσία κληρονομημένη από {container}: {location}",
-        "containerNotEmpty": "Το δοχείο περιέχει ακόμη {count} αντικείμενα.",
+        "locationInheritedHint": "Τοποθεσία κληρονομημένη από {{container}}: {{location}}",
+        "containerNotEmpty": "Το δοχείο περιέχει ακόμη {{count}} αντικείμενα.",
         "containerDetachConfirm": "Διαγραφή του δοχείου και αφαίρεση των αντικειμένων από αυτό;",
-        "inContainer": "σε {container}",
-        "containerChildren": "{count} αντικείμενα μέσα",
+        "inContainer": "σε {{container}}",
+        "containerChildren": "{{count}} αντικείμενα μέσα",
         "quantityLabel": "Ποσότητα",
         "tagsLabel": "Ετικέτες",
         "tagsHint": "Χωρισμένα με κόμμα, π.χ. Costruzioni, Giocattoli"

@@ -180,7 +180,13 @@ app.use(helmet({
       connectSrc: ["'self'"],
       fontSrc: ["'self'"],
       objectSrc: ["'none'"],
-      frameSrc: [() => familyAppFrameSources(db.get())],
+      // WAEHREND EINES RESTORES IST DIE VERBINDUNG ZU (#1431): der Leser der
+      // App-Rahmen darf dann nicht werfen, sonst beantwortet helmet jeden
+      // Seitenaufruf mit 500 und das Restore-Gate kommt nie zum Zug, das die
+      // verstaendliche 503 traegt. Ohne Verbindung gilt die enge Antwort.
+      frameSrc: [() => {
+        try { return familyAppFrameSources(db.get()); } catch { return "'self'"; }
+      }],
       // upgrade-insecure-requests nur mit HTTPS aktivieren
       upgradeInsecureRequests: isSecure ? [] : null,
     },

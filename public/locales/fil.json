@@ -721,7 +721,8 @@
         "errorTagGone": "Wala na ang tag na ito.",
         "foreignSeries": "Umuulit sa ibang app",
         "foreignSeriesDetail": "I-tsek ito roon para magpatuloy ang serye",
-        "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye."
+        "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye.",
+        "errorDisplayNotAssignee": "Nakatalaga ang gawaing ito sa ibang tao. Sa wall display, tanging ang nakatalagang tao ang makakamarka nito."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} ang item na natanggal.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Lalagyan",
         "noContainer": "Walang lalagyan",
         "containerLabel": "Lalagyan",
-        "locationInheritedHint": "Minana ang lokasyon mula sa {container}: {location}",
-        "containerNotEmpty": "May laman pa ang lalagyan na {count} item.",
+        "locationInheritedHint": "Minana ang lokasyon mula sa {{container}}: {{location}}",
+        "containerNotEmpty": "May laman pa ang lalagyan na {{count}} item.",
         "containerDetachConfirm": "Burahin ang lalagyan at iwan ang mga item sa loob nang walang lalagyan?",
-        "inContainer": "sa {container}",
-        "containerChildren": "{count} item sa loob",
+        "inContainer": "sa {{container}}",
+        "containerChildren": "{{count}} item sa loob",
         "quantityLabel": "Dami",
         "tagsLabel": "Mga tag",
         "tagsHint": "Pinaghihiwalay ng kuwit, hal. Costruzioni, Giocattoli"

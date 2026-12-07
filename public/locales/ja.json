@@ -703,7 +703,8 @@
         "errorTagGone": "このタグはもう存在しません。",
         "foreignSeries": "別のアプリで繰り返し",
         "foreignSeriesDetail": "シリーズを続けるには、そちらで完了にしてください",
-        "errorForeignSeries": "このタスクは別のアプリで繰り返し設定されています。シリーズを続けるには、そちらで完了にしてください。"
+        "errorForeignSeries": "このタスクは別のアプリで繰り返し設定されています。シリーズを続けるには、そちらで完了にしてください。",
+        "errorDisplayNotAssignee": "このタスクは他の人に割り当てられています。壁掛けディスプレイでは割り当てられた人だけが完了にできます。"
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} 件を削除しました。",
@@ -6568,11 +6569,11 @@
         "kindContainer": "コンテナ",
         "noContainer": "コンテナなし",
         "containerLabel": "コンテナ",
-        "locationInheritedHint": "{container} から継承した場所: {location}",
-        "containerNotEmpty": "コンテナにはまだ {count} 個のアイテムが入っています。",
+        "locationInheritedHint": "{{container}} から継承した場所: {{location}}",
+        "containerNotEmpty": "コンテナにはまだ {{count}} 個のアイテムが入っています。",
         "containerDetachConfirm": "コンテナを削除し、中のアイテムをコンテナなしで残しますか？",
-        "inContainer": "{container} 内",
-        "containerChildren": "中に {count} 個",
+        "inContainer": "{{container}} 内",
+        "containerChildren": "中に {{count}} 個",
         "quantityLabel": "数量",
         "tagsLabel": "タグ",
         "tagsHint": "カンマ区切り、例: Costruzioni、Giocattoli"

@@ -5,9 +5,10 @@ import { renderAppPage } from '/utils/page-layout.js';
 
 export async function render(container, context) {
   if (context.user?.access_scope !== 'display') return renderSettings(container, context);
-  container.innerHTML = renderAppPage({ mode: 'data',
+  container.replaceChildren();
+  container.insertAdjacentHTML('beforeend', renderAppPage({ mode: 'full',
     header: '<div class="page-toolbar"><h1 class="page-toolbar__title">Impostazioni · Avatar</h1></div>',
     body: '<div class="app-page__body"><section class="page-section" data-avatar-root></section></div>',
-  });
+  }));
   return renderAvatars(container.querySelector('[data-avatar-root]'), context);
 }

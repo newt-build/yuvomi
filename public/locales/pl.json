@@ -839,7 +839,8 @@
         "errorTagGone": "Ten tag już nie istnieje.",
         "foreignSeries": "Powtarza się w innej aplikacji",
         "foreignSeriesDetail": "Odhacz je tam, aby seria trwała dalej",
-        "errorForeignSeries": "To zadanie powtarza się w innej aplikacji. Odhacz je tam, aby seria trwała dalej."
+        "errorForeignSeries": "To zadanie powtarza się w innej aplikacji. Odhacz je tam, aby seria trwała dalej.",
+        "errorDisplayNotAssignee": "To zadanie jest przypisane do innej osoby. Na ekranie ściennym może je odhaczyć tylko przypisana osoba."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} posiłki",
@@ -6900,11 +6901,11 @@
         "kindContainer": "Pojemnik",
         "noContainer": "Bez pojemnika",
         "containerLabel": "Pojemnik",
-        "locationInheritedHint": "Lokalizacja odziedziczona z {container}: {location}",
-        "containerNotEmpty": "Pojemnik nadal zawiera {count} przedmiot(y).",
+        "locationInheritedHint": "Lokalizacja odziedziczona z {{container}}: {{location}}",
+        "containerNotEmpty": "Pojemnik nadal zawiera {{count}} przedmiot(y).",
         "containerDetachConfirm": "Usunąć pojemnik i zostawić przedmioty w nim bez pojemnika?",
-        "inContainer": "w {container}",
-        "containerChildren": "{count} przedmiot(y) w środku",
+        "inContainer": "w {{container}}",
+        "containerChildren": "{{count}} przedmiot(y) w środku",
         "quantityLabel": "Ilość",
         "tagsLabel": "Tagi",
         "tagsHint": "Oddzielone przecinkami, np. Costruzioni, Giocattoli"

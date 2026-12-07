@@ -703,7 +703,8 @@
         "errorTagGone": "Cette étiquette n'existe plus.",
         "foreignSeries": "Se répète dans une autre app",
         "foreignSeriesDetail": "Cochez-la là-bas pour que la série continue",
-        "errorForeignSeries": "Cette tâche se répète dans une autre app. Cochez-la là-bas pour que la série continue."
+        "errorForeignSeries": "Cette tâche se répète dans une autre app. Cochez-la là-bas pour que la série continue.",
+        "errorDisplayNotAssignee": "Cette tâche est attribuée à quelqu'un d'autre. Sur l'écran mural, seule la personne attribuée peut la cocher."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} article supprimé.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Conteneur",
         "noContainer": "Aucun conteneur",
         "containerLabel": "Conteneur",
-        "locationInheritedHint": "Emplacement hérité de {container} : {location}",
-        "containerNotEmpty": "Le conteneur contient encore {count} objet(s).",
+        "locationInheritedHint": "Emplacement hérité de {{container}} : {{location}}",
+        "containerNotEmpty": "Le conteneur contient encore {{count}} objet(s).",
         "containerDetachConfirm": "Supprimer le conteneur et laisser les objets qu’il contient sans conteneur ?",
-        "inContainer": "dans {container}",
-        "containerChildren": "{count} objet(s) à l’intérieur",
+        "inContainer": "dans {{container}}",
+        "containerChildren": "{{count}} objet(s) à l’intérieur",
         "quantityLabel": "Quantité",
         "tagsLabel": "Étiquettes",
         "tagsHint": "Séparées par des virgules, par ex. Costruzioni, Giocattoli"

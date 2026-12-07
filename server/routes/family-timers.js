@@ -38,7 +38,7 @@ export function createFamilyTimerRouter({ database, now = () => new Date() }) {
   };
   router.get('/', handle(service => service.overview()));
   router.post('/runs', handle((service, req) => service.start(req.body)));
-  router.get('/runs/:id', handle((service, req) => service.get(req.params.id)));
+  router.get('/runs/:id', handle((service, req) => service.loadRun(req.params.id)));
   router.post('/runs/:id/steps', handle((service, req) => service.complete(req.params.id, req.body)));
   return router;
 }

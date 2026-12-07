@@ -703,7 +703,8 @@
         "errorTagGone": "Ez a címke már nem létezik.",
         "foreignSeries": "Egy másik alkalmazásban ismétlődik",
         "foreignSeriesDetail": "Ott pipáld ki, hogy a sorozat folytatódjon",
-        "errorForeignSeries": "Ez a feladat egy másik alkalmazásban ismétlődik. Ott pipáld ki, hogy a sorozat folytatódjon."
+        "errorForeignSeries": "Ez a feladat egy másik alkalmazásban ismétlődik. Ott pipáld ki, hogy a sorozat folytatódjon.",
+        "errorDisplayNotAssignee": "Ez a feladat valaki máshoz van rendelve. A fali kijelzőn csak a hozzárendelt személy pipálhatja ki."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} elem törölve.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Tároló",
         "noContainer": "Nincs tároló",
         "containerLabel": "Tároló",
-        "locationInheritedHint": "Hely örökölve innen: {container}: {location}",
-        "containerNotEmpty": "A tárolóban még {count} tárgy van.",
+        "locationInheritedHint": "Hely örökölve innen: {{container}}: {{location}}",
+        "containerNotEmpty": "A tárolóban még {{count}} tárgy van.",
         "containerDetachConfirm": "Törlöd a tárolót, és a benne lévő tárgyak tároló nélkül maradnak?",
-        "inContainer": "itt: {container}",
-        "containerChildren": "{count} tárgy benne",
+        "inContainer": "itt: {{container}}",
+        "containerChildren": "{{count}} tárgy benne",
         "quantityLabel": "Mennyiség",
         "tagsLabel": "Címkék",
         "tagsHint": "Vesszővel elválasztva, pl. Costruzioni, Giocattoli"

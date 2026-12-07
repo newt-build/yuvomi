@@ -608,7 +608,9 @@ test('Countdown per Token: ein Dokument zählt nur mit `documents:read` (#1705)'
     assert.equal(mit.countdownTotal, 2);
 
     const display = await dashboardWithScopes(KID, [...DISPLAY_SCOPES]);
-    assert.ok(!JSON.stringify(display).includes('Reisepass Token-Probe'), 'ein Wandtablett hat das Modul nicht');
+    // Familien-Fork: das Wandtablett liest haushaltsweite Dokumente, also zaehlt
+    // der Countdown auch bei ihm (die Sichtbarkeit filtert der Dokument-Router).
+    assert.ok(JSON.stringify(display).includes('Reisepass Token-Probe'), 'das Wandtablett liest Dokumente (Familien-Fork)');
   } finally {
     db.prepare('DELETE FROM family_documents WHERE id = ?').run(id);
   }

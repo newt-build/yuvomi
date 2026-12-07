@@ -703,7 +703,8 @@
         "errorTagGone": "Esta etiqueta não existe mais.",
         "foreignSeries": "Repete em outro app",
         "foreignSeriesDetail": "Marque como feita lá para a série continuar",
-        "errorForeignSeries": "Esta tarefa se repete em outro app. Marque como feita lá para a série continuar."
+        "errorForeignSeries": "Esta tarefa se repete em outro app. Marque como feita lá para a série continuar.",
+        "errorDisplayNotAssignee": "Esta tarefa está atribuída a outra pessoa. No display de parede, só a pessoa atribuída pode concluí-la."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} item excluído.",
@@ -6118,11 +6119,11 @@
         "kindContainer": "Recipiente",
         "noContainer": "Sem recipiente",
         "containerLabel": "Recipiente",
-        "locationInheritedHint": "Local herdado de {container}: {location}",
-        "containerNotEmpty": "O recipiente ainda contém {count} item(ns).",
+        "locationInheritedHint": "Local herdado de {{container}}: {{location}}",
+        "containerNotEmpty": "O recipiente ainda contém {{count}} item(ns).",
         "containerDetachConfirm": "Excluir o recipiente e deixar os itens dentro sem recipiente?",
-        "inContainer": "em {container}",
-        "containerChildren": "{count} item(ns) dentro",
+        "inContainer": "em {{container}}",
+        "containerChildren": "{{count}} item(ns) dentro",
         "quantityLabel": "Quantidade",
         "tagsLabel": "Tags",
         "tagsHint": "Separadas por vírgulas, por ex. Costruzioni, Giocattoli"

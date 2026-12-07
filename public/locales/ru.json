@@ -821,7 +821,8 @@
         "errorTagGone": "Этого тега больше нет.",
         "foreignSeries": "Повторяется в другом приложении",
         "foreignSeriesDetail": "Отметьте её там, чтобы серия продолжилась",
-        "errorForeignSeries": "Эта задача повторяется в другом приложении. Отметьте её выполненной там, чтобы серия продолжилась."
+        "errorForeignSeries": "Эта задача повторяется в другом приложении. Отметьте её выполненной там, чтобы серия продолжилась.",
+        "errorDisplayNotAssignee": "Эта задача назначена другому человеку. На настенном дисплее отметить её может только назначенный человек."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} приёма пищи",
@@ -6900,11 +6901,11 @@
         "kindContainer": "Контейнер",
         "noContainer": "Без контейнера",
         "containerLabel": "Контейнер",
-        "locationInheritedHint": "Местоположение унаследовано от {container}: {location}",
-        "containerNotEmpty": "В контейнере осталось {count} предмет(ов).",
+        "locationInheritedHint": "Местоположение унаследовано от {{container}}: {{location}}",
+        "containerNotEmpty": "В контейнере осталось {{count}} предмет(ов).",
         "containerDetachConfirm": "Удалить контейнер и оставить предметы в нём без контейнера?",
-        "inContainer": "в {container}",
-        "containerChildren": "{count} предмет(ов) внутри",
+        "inContainer": "в {{container}}",
+        "containerChildren": "{{count}} предмет(ов) внутри",
         "quantityLabel": "Количество",
         "tagsLabel": "Теги",
         "tagsHint": "Через запятую, например Costruzioni, Giocattoli"

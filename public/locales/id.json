@@ -721,7 +721,8 @@
         "errorTagGone": "Tag ini sudah tidak ada.",
         "foreignSeries": "Berulang di aplikasi lain",
         "foreignSeriesDetail": "Centang di sana agar seri berlanjut",
-        "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut."
+        "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut.",
+        "errorDisplayNotAssignee": "Tugas ini ditugaskan kepada orang lain. Di layar dinding hanya orang yang ditugaskan dapat mencentangnya."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} item dihapus.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Wadah",
         "noContainer": "Tanpa wadah",
         "containerLabel": "Wadah",
-        "locationInheritedHint": "Lokasi diwarisi dari {container}: {location}",
-        "containerNotEmpty": "Wadah masih berisi {count} barang.",
+        "locationInheritedHint": "Lokasi diwarisi dari {{container}}: {{location}}",
+        "containerNotEmpty": "Wadah masih berisi {{count}} barang.",
         "containerDetachConfirm": "Hapus wadah dan biarkan barang di dalamnya tanpa wadah?",
-        "inContainer": "di {container}",
-        "containerChildren": "{count} barang di dalam",
+        "inContainer": "di {{container}}",
+        "containerChildren": "{{count}} barang di dalam",
         "quantityLabel": "Jumlah",
         "tagsLabel": "Tag",
         "tagsHint": "Dipisahkan koma, mis. Costruzioni, Giocattoli"

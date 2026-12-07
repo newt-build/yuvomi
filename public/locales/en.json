@@ -7,7 +7,7 @@
     },
     "familyAvatar": {
         "title": "Avatar",
-        "description": "Choose characters and update household profile pictures."
+        "description": "Choose avatars."
     },
     "common": {
         "swipeSidesSwapped": "Swipe directions have been swapped - the main action is now on the other side.",
@@ -713,7 +713,8 @@
         "errorTagGone": "This tag no longer exists.",
         "foreignSeries": "Repeats in another app",
         "foreignSeriesDetail": "Tick it off there so the series continues",
-        "errorForeignSeries": "This task repeats in another app. Tick it off there so the series continues."
+        "errorForeignSeries": "This task repeats in another app. Tick it off there so the series continues.",
+        "errorDisplayNotAssignee": "This task is assigned to someone else. At the wall display only the assigned person can tick it off."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} item deleted.",
@@ -6578,11 +6579,11 @@
         "kindContainer": "Container",
         "noContainer": "No container",
         "containerLabel": "Container",
-        "locationInheritedHint": "Location inherited from {container}: {location}",
-        "containerNotEmpty": "The container still holds {count} item(s).",
+        "locationInheritedHint": "Location inherited from {{container}}: {{location}}",
+        "containerNotEmpty": "The container still holds {{count}} item(s).",
         "containerDetachConfirm": "Delete the container and leave the items in it without a container?",
-        "inContainer": "in {container}",
-        "containerChildren": "{count} item(s) inside",
+        "inContainer": "in {{container}}",
+        "containerChildren": "{{count}} item(s) inside",
         "quantityLabel": "Quantity",
         "tagsLabel": "Tags",
         "tagsHint": "Comma separated, e.g. Costruzioni, Giocattoli"

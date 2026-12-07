@@ -703,7 +703,8 @@
         "errorTagGone": "Dit label bestaat niet meer.",
         "foreignSeries": "Herhaalt zich in een andere app",
         "foreignSeriesDetail": "Vink hem daar af zodat de reeks doorloopt",
-        "errorForeignSeries": "Deze taak herhaalt zich in een andere app. Vink hem daar af zodat de reeks doorloopt."
+        "errorForeignSeries": "Deze taak herhaalt zich in een andere app. Vink hem daar af zodat de reeks doorloopt.",
+        "errorDisplayNotAssignee": "Deze taak is aan iemand anders toegewezen. Op het wanddisplay kan alleen de toegewezen persoon hem afvinken."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} artikel verwijderd.",
@@ -6568,11 +6569,11 @@
         "kindContainer": "Container",
         "noContainer": "Geen container",
         "containerLabel": "Container",
-        "locationInheritedHint": "Locatie geërfd van {container}: {location}",
-        "containerNotEmpty": "De container bevat nog {count} voorwerp(en).",
+        "locationInheritedHint": "Locatie geërfd van {{container}}: {{location}}",
+        "containerNotEmpty": "De container bevat nog {{count}} voorwerp(en).",
         "containerDetachConfirm": "De container verwijderen en de voorwerpen erin zonder container laten?",
-        "inContainer": "in {container}",
-        "containerChildren": "{count} voorwerp(en) erin",
+        "inContainer": "in {{container}}",
+        "containerChildren": "{{count}} voorwerp(en) erin",
         "quantityLabel": "Aantal",
         "tagsLabel": "Labels",
         "tagsHint": "Komma-gescheiden, bijv. Costruzioni, Giocattoli"

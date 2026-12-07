@@ -162,10 +162,11 @@ const ROUTES = [
 // beide auch nur einen `module:`-Wert tragen.
 const SETTINGS_ROUTES = [
   { path: '/settings', page: '/pages/settings.js', requiresAuth: true, module: 'settings', titleKey: 'nav.settings' },
-  ...SETTINGS_LEAVES.map(({ path, id }) => ({ path,
-    page: id === 'family-avatars' ? '/pages/family-avatars.js' : '/pages/settings.js',
-    ...(id === 'family-avatars' ? { style: '/styles/settings.css' } : {}),
-    requiresAuth: true, module: 'settings', titleKey: 'nav.settings' })),
+  // Das Avatar-Blatt hat eine EIGENE Seite (Familien-Tablett ohne Settings-Shell)
+  // und steht deshalb VOR der Ableitung: der erste Treffer gewinnt. Fuer ein
+  // Mitglied ist die Seite nur die Huelle um denselben Abschnitt.
+  { path: '/settings/avatars', page: '/pages/family-avatars.js', style: '/styles/settings.css', requiresAuth: true, module: 'settings', titleKey: 'nav.settings' },
+  ...SETTINGS_LEAVES.map(({ path }) => ({ path, page: '/pages/settings.js', requiresAuth: true, module: 'settings', titleKey: 'nav.settings' })),
   // Vom IA-Umbau verschobene Blätter: als Route registriert, damit ein alter
   // Bookmark überhaupt matcht. settings.js leitet dann auf den neuen Pfad um.
   ...RENAMED_SETTINGS_SOURCE_PATHS.map((path) => ({ path, page: '/pages/settings.js', requiresAuth: true, module: 'settings', titleKey: 'nav.settings' })),

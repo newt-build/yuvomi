@@ -329,6 +329,11 @@ const PLURAL_EXCEPTIONS = {
   'documents.folderUpload.folderConflictsTitle': 'TODO_ONE',
   'documents.folderUpload.rejectedTitle': 'TODO_ONE',
   'dashboard.shoppingMore': 'TODO_ONE',             // dashboard.js:1485/2987/3530, Guard ist `> 0`
+  // Familien-Fork, Inventar-Behaelter: die Saetze nennen das Substantiv im
+  // Plural ("{{count}} Gegenstände darin"); eine _one-Variante fehlt in allen
+  // Sprachen und ist als Naechstes nachzuziehen.
+  'inventory.containerNotEmpty': 'TODO_ONE',
+  'inventory.containerChildren': 'TODO_ONE',
   'calendar.moreEvents': 'TODO_ONE',
   'calendar.searchCount': 'TODO_ONE',
   'contacts.bulkDeletedToast': 'TODO_ONE',

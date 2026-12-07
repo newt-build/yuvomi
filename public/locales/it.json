@@ -7,7 +7,7 @@
     },
     "familyAvatar": {
         "title": "Avatar",
-        "description": "Scegli i personaggi e aggiorna le immagini profilo della famiglia."
+        "description": "Scegli gli avatar."
     },
     "common": {
         "swipeSidesSwapped": "Le direzioni di scorrimento sono state invertite: l'azione principale ora si trova sull'altro lato.",
@@ -713,7 +713,8 @@
         "errorTagGone": "Questa etichetta non esiste più.",
         "foreignSeries": "Si ripete in un'altra app",
         "foreignSeriesDetail": "Spuntala lì perché la serie continui",
-        "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui."
+        "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui.",
+        "errorDisplayNotAssignee": "Questo compito è assegnato a un'altra persona. Dal display a parete può spuntarlo solo chi è assegnato."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} articolo eliminato.",
@@ -6578,11 +6579,11 @@
         "kindContainer": "Contenitore",
         "noContainer": "Nessun contenitore",
         "containerLabel": "Contenitore",
-        "locationInheritedHint": "Posizione ereditata da {container}: {location}",
-        "containerNotEmpty": "Il contenitore contiene ancora {count} oggetti.",
+        "locationInheritedHint": "Posizione ereditata da {{container}}: {{location}}",
+        "containerNotEmpty": "Il contenitore contiene ancora {{count}} oggetti.",
         "containerDetachConfirm": "Eliminare il contenitore e lasciare gli oggetti senza contenitore?",
-        "inContainer": "in {container}",
-        "containerChildren": "{count} oggetti dentro",
+        "inContainer": "in {{container}}",
+        "containerChildren": "{{count}} oggetti dentro",
         "quantityLabel": "Quantità",
         "tagsLabel": "Tag",
         "tagsHint": "Separati da virgola, es. Costruzioni, Giocattoli"

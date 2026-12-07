@@ -1,12 +1,21 @@
 /** Native Family timer: server-owned runs, participant selection and independent split lanes. */
 import { api } from '/api.js';
+import { errorSentence } from '/utils/friendly-error.js';
+import { zonedFields } from '/utils/timezone.js';
 import { esc } from '/utils/html.js';
+import { confirmModal } from '/components/modal.js';
 import { readTimerTiming, formatTimerDuration, illustrationForStep } from '/utils/family-timer-timing.js';
 
 const ROOT = '/tasks/timers';
 const RUN_IDS = 'family-native-timer:run-ids';
 const art = key => `/assets/family-timer/${key}.svg`;
-const clock = (instant, zone) => new Intl.DateTimeFormat('it-IT', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(instant));
+// DIE ZONE KOMMT AUS utils/timezone.js (ein Formatter, ein Vertrag): hier stand
+// ein eigener Intl.DateTimeFormat mit `timeZone`, der zweite zonenbehaftete
+// Formatter neben dem geteilten (test:display-timezone).
+const clock = (instant, zone) => {
+  const fields = zonedFields(instant, zone);
+  return fields ? [fields.hour, fields.minute, fields.second].map((n) => String(n).padStart(2, '0')).join(':') : '';
+};
 function remember(runs) {
   try { localStorage.setItem(RUN_IDS, JSON.stringify(runs.map(run => run.id))); } catch { /* Server remains authoritative. */ }
 }
@@ -20,7 +29,8 @@ export async function render(container, { signal }) {
   let pendingStart = null, pendingCompletion = null;
   const alive = () => !signal.aborted && container.isConnected;
   const options = () => ({ signal });
-  container.innerHTML = '<div class="page-toolbar"><h1 class="page-toolbar__title">Timer</h1></div><div class="app-page__body"><section class="ft" aria-live="polite">Carico le routine…</section></div>';
+  container.replaceChildren();
+  container.insertAdjacentHTML('beforeend', '<div class="page-toolbar" data-composition="full"><h1 class="page-toolbar__title">Timer</h1></div><div class="app-page__body"><section class="ft" aria-live="polite">Carico le routine…</section></div>');
   const root = container.querySelector('.ft');
 
   function groups() {
@@ -43,7 +53,8 @@ export async function render(container, { signal }) {
   function draw() {
     if (!alive()) return;
     const current = group();
-    root.innerHTML = `
+    root.replaceChildren();
+    root.insertAdjacentHTML('beforeend', `
       <h2>La mattina, un passo alla volta</h2>
       <header class="ft__clock">
         <div><span>Ora</span><strong data-clock></strong></div>
@@ -53,7 +64,7 @@ export async function render(container, { signal }) {
         ${pendingStart ? `<button class="btn btn--primary" data-start ${busy ? 'disabled' : ''}>Riprova l’avvio di tutti i partecipanti</button>` : ''}
         <button class="btn btn--secondary" data-prepare ${busy ? 'disabled' : ''}>Torna alla preparazione</button>`
         : current ? setup(current) : '<p>Nessuna routine condivisa disponibile. Un genitore può prepararla prima dell’avvio.</p>'}
-      <p data-notice role="status"></p>`;
+      <p data-notice role="status"></p>`);
     notify();
     root.querySelector('[data-routine]')?.addEventListener('change', event => {
       if (busy) return;
@@ -66,9 +77,15 @@ export async function render(container, { signal }) {
       pendingStart = null; draw();
     }, { signal }));
     root.querySelector('[data-start]')?.addEventListener('click', begin, { signal });
-    root.querySelectorAll('[data-done]').forEach(button => button.addEventListener('click', () => confirm(button.dataset.done), { signal }));
-    root.querySelector('[data-prepare]')?.addEventListener('click', () => {
-      if (busy || (runs.some(run => !run.completedAt) && !window.confirm('Tornare alla preparazione? Le conferme restano salvate e il tempo continua a scorrere.'))) return;
+    root.querySelectorAll('[data-done]').forEach(button => button.addEventListener('click', () => confirmStep(button.dataset.done), { signal }));
+    root.querySelector('[data-prepare]')?.addEventListener('click', async () => {
+      // DIE GETEILTE BESTAETIGUNG (components/modal.js), nicht die Browser-Blase:
+      // sie spricht die Sprache der App und ist am Tablett bedienbar.
+      if (busy) return;
+      if (runs.some(run => !run.completedAt)) {
+        const go = await confirmModal('Tornare alla preparazione? Le conferme restano salvate e il tempo continua a scorrere.', { confirmLabel: 'Torna alla preparazione' });
+        if (!go || !alive()) return;
+      }
       runs = []; remember([]); pendingStart = null; pendingCompletion = null; message = ''; draw();
     }, { signal });
     tick();
@@ -146,10 +163,10 @@ export async function render(container, { signal }) {
         remember(runs);
       }
       pendingStart = null;
-    } catch (error) { if (alive()) message = error.message || 'Avvio non confermato. Riprova senza cambiare partecipanti.'; }
+    } catch (error) { if (alive()) message = errorSentence(error) || 'Avvio non confermato. Riprova senza cambiare partecipanti.'; }
     finally { busy = false; if (alive()) draw(); }
   }
-  async function confirm(id) {
+  async function confirmStep(id) {
     if (busy) return;
     const run = runs.find(value => value.id === id), step = run?.routine.steps[run.completions.length];
     if (!step) return;
@@ -163,7 +180,7 @@ export async function render(container, { signal }) {
       runs = runs.map(value => value.id === id ? response.run : value); pendingCompletion = null;
     } catch (error) {
       if (alive()) {
-        message = error.message || 'Conferma non ricevuta. Riprova.';
+        message = errorSentence(error) || 'Conferma non ricevuta. Riprova.';
         if (error.status === 409) {
           try { const fresh = await api.get(`${ROOT}/runs/${id}`, options()); runs = runs.map(value => value.id === id ? fresh.run : value); pendingCompletion = null; }
           catch { /* Retain visible run and explicit error, do not invent a receipt. */ }
@@ -190,7 +207,7 @@ export async function render(container, { signal }) {
     } catch (error) {
       if (!alive()) return;
       root.replaceChildren();
-      const notice = document.createElement('p'); notice.setAttribute('role', 'alert'); notice.textContent = error.message || 'Timer non disponibile.';
+      const notice = document.createElement('p'); notice.setAttribute('role', 'alert'); notice.textContent = errorSentence(error) || 'Timer non disponibile.';
       const retry = document.createElement('button'); retry.className = 'btn btn--secondary'; retry.textContent = 'Riprova';
       retry.addEventListener('click', () => { runs = []; void load(); }, { signal });
       const catalogue = document.createElement('button'); catalogue.className = 'btn btn--secondary'; catalogue.textContent = 'Torna all’elenco senza cancellare le corse';
