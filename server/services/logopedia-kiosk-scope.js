@@ -51,6 +51,9 @@ export const LOGOPEDIA_SESSION_ID = /^[a-z0-9][a-z0-9._:-]{1,96}$/;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Der Grund, den der Proxy fuer die gesperrte History an eine 403 haengt. */
+const HISTORY = 'history';
+
 /**
  * @typedef {{allowed: true, kind: 'today', date: string}
  *   | {allowed: true, kind: 'session', sessionId: string, action: 'read'|'progress'|'complete'}
@@ -145,7 +148,7 @@ export function classifyLogopediaKioskRequest({ method, path, originalUrl, today
 
   // Die History-Liste und alles, was wie eine Sitzungssammlung aussieht, ist
   // fuer ein Kiosk kein „nicht gefunden", sondern ausdruecklich gesperrt.
-  if (p === '/sessions' || p.startsWith('/sessions/')) return refuse(403, 'history');
+  if (p === '/sessions' || p.startsWith('/sessions/')) return refuse(403, HISTORY);
   return refuse(404, 'unknown_path');
 }
 

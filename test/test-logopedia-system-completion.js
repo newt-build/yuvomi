@@ -19,10 +19,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { MIGRATIONS } from '../server/db.js';
+import { tempDir } from './tmp-dir.js';
 import { todayKey } from '../server/utils/timezone.js';
 import { syncTaskRewards } from '../server/services/rewards.js';
 import { syncTaskCompletion } from '../server/services/task-completions.js';
@@ -247,7 +246,7 @@ test('Occurrence: eine Serie, deren Regel eine andere App fuehrt, wird nicht ang
 // Die Transition selbst
 // --------------------------------------------------------
 test('Erfolg: heute wird erledigt, der Verlauf nennt system und den Assignee, die Serie laeuft weiter', () => {
-  const { root, todayTask, tomorrowTask } = series({ withTomorrow: false });
+  const { root, todayTask } = series({ withTomorrow: false });
   const out = applyLogopediaSystemCompletion({
     database: db, config: configFor(root), event: event(), now: NOW,
   });
@@ -362,8 +361,8 @@ test('manuell zuerst: der automatische Aufruf bucht nichts nach', () => {
 // Treiber ist synchron; echte Parallelitaet im selben Prozess gibt es nicht,
 // und ein zweiter Prozess saehe dieselbe Zeile.
 test('zwei Verbindungen: der zweite Schreiber sieht done und bucht nicht nach', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yuvomi-logopedia-system-'));
-  const file = path.join(dir, 'db.sqlite');
+  const dir = tempDir('yuvomi-logopedia-system-');
+  const file = `${dir}/db.sqlite`;
   const a = new Database(file);
   a.pragma('foreign_keys = ON');
   migrate(a);
