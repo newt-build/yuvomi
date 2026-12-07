@@ -251,3 +251,84 @@ test('the release image ships the documented videogames import command', () => {
     'the runtime stage copies scripts/import-videogames.mjs - without it the documented command cannot run in the image',
   );
 });
+
+/**
+ * DAS BUILD-KONTEXT-GESETZ (2026-12-07). Ein `COPY scripts/x` im Dockerfile ist
+ * nur die halbe Zusage: `.dockerignore` schliesst `scripts/` aus und laesst nur
+ * die genannten Dateien wieder herein. Fehlt die Riammission, scheitert
+ * `docker build` an "failed to calculate checksum … not found" - und kein Test
+ * sah es, weil er das Dockerfile las statt den Kontext.
+ *
+ * Die Regel ist die von .gitignore/.dockerignore: **der letzte Treffer
+ * gewinnt**, `!` reammette. Diese Probe wendet sie Zeile fuer Zeile an.
+ */
+/**
+ * Ein .dockerignore-Muster als Praefix-Probe: `scripts/` meint alles darunter,
+ * `scripts/x.mjs` den Pfad selbst. `**` ist beliebig tief, `*` und `?` bleiben
+ * innerhalb eines Segments.
+ * @param {string} pattern
+ * @returns {(path: string) => boolean}
+ */
+function dockerignoreMatcher(pattern) {
+  const dirOnly = pattern.endsWith('/');
+  const body = dirOnly ? pattern.slice(0, -1) : pattern;
+  let escaped = '';
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i];
+    if (char === '*') {
+      if (body[i + 1] === '*') { escaped += '.*'; i += 1; } else escaped += '[^/]*';
+    } else if (char === '?') escaped += '[^/]';
+    else escaped += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  const re = new RegExp(`^${escaped}(?:/|$)`);
+  return (path) => re.test(path);
+}
+
+/**
+ * Ob `.dockerignore` den Pfad ausschliesst - die Regel ist die von .gitignore:
+ * der LETZTE Treffer gewinnt, `!` riammette.
+ * @param {string} dockerignore
+ * @param {string} path
+ * @returns {boolean}
+ */
+function dockerignoreExcludes(dockerignore, path) {
+  let excluded = false;
+  for (const raw of String(dockerignore).split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const negated = line.startsWith('!');
+    const pattern = negated ? line.slice(1) : line;
+    if (!dockerignoreMatcher(pattern)(path)) continue;
+    excluded = !negated;
+  }
+  return excluded;
+}
+
+/**
+ * Jede `COPY scripts/…`-Quelle aus dem Dockerfile.
+ * @param {string} source
+ * @returns {string[]}
+ */
+function copiedScriptSources(source) {
+  return [...String(source).matchAll(/^COPY\s+(?:--\S+\s+)*(\S+)\s+\S+\s*$/gm)]
+    .map((m) => m[1])
+    .filter((src) => src.startsWith('scripts/'));
+}
+
+test('every COPY from scripts/ survives .dockerignore', () => {
+  const dockerignore = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8');
+  const sources = copiedScriptSources(dockerfile);
+  assert.ok(sources.length >= 3, `nur ${sources.length} COPY-Quellen unter scripts/ gefunden - der Leser greift nicht mehr`);
+  const missing = sources.filter((src) => dockerignoreExcludes(dockerignore, src.endsWith('/') ? `${src}placeholder` : src));
+  assert.deepEqual(missing, [],
+    'Diese COPY-Quellen schliesst .dockerignore aus - `docker build` bricht mit "not found" ab. '
+    + 'Eine Zeile `!<pfad>` neben den anderen Riammissionen ergaenzen:\n  ' + missing.join('\n  '));
+
+  // GEGENPROBE: die Probe erkennt genau den Fall, der die Builds gebrochen hat.
+  const withoutFix = dockerignore.split('\n')
+    .filter((line) => line.trim() !== '!scripts/import-videogames.mjs').join('\n');
+  assert.equal(dockerignoreExcludes(withoutFix, 'scripts/import-videogames.mjs'), true,
+    'die Probe muss eine fehlende Riammission als ausgeschlossen melden');
+  assert.equal(dockerignoreExcludes(dockerignore, 'scripts/import-videogames.mjs'), false,
+    'und mit der Riammission als eingeschlossen');
+});
