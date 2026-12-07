@@ -1775,6 +1775,12 @@ function seriesHistoryNode(task) {
         t,
       ) || (entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember'));
       row.append(when, who);
+      if (entry.source === 'system') {
+        const automatic = document.createElement('span');
+        automatic.className = 'detail-history__by';
+        automatic.textContent = t('tasks.historySystem');
+        row.append(automatic);
+      }
       if (entry.done_by_user_id && entry.done_by_user_id !== entry.user_id) {
         const by = document.createElement('span');
         by.className = 'detail-history__by';

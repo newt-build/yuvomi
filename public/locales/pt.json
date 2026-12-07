@@ -549,6 +549,7 @@
         "historyPersonFilter": "Filtrar por pessoa",
         "historyUnknownMember": "Já não pertence ao agregado",
         "historyViaSync": "Via sincronização",
+        "historySystem": "Automatic",
         "historyEmptyTitle": "Ainda nada registado",
         "historyEmptyPersonTitle": "Nada registado para esta pessoa",
         "historyEmptyDescription": "Aqui vês quem fez cada tarefa e quando.",
