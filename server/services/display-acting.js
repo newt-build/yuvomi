@@ -105,3 +105,55 @@ export function displayActingPerson(req, rawId, moduleKey, { db } = {}) {
   }
   return { ok: true, userId };
 }
+
+/**
+ * Darf dieses Display die Aufgabe fuer die gewaehlte Person abhaken? (#1209,
+ * Entscheidung Gabry 2026-11-19)
+ *
+ * DIE ZUWEISUNG IST AM KIOSK DIE ZUSTAENDIGKEIT. Ein Wandtablett waehlt die
+ * Person nicht aus einem Kontenverzeichnis, sondern aus den Menschen, die vor
+ * ihm stehen - und bisher konnte jedes Kind dort die Aufgabe jedes anderen
+ * loesen. Das ist keine Bedienfrage, sondern eine Frage der Zurechnung: der
+ * Verlauf und die Punkte tragen danach einen Namen, der die Aufgabe nicht
+ * hatte.
+ *
+ * DREI FAELLE, UND NUR DER MITTLERE IST NEU:
+ *
+ * 1. Die Aufgabe hat Zugewiesene: abhaken darf sie nur eine von ihnen. Jede
+ *    andere Person bekommt eine eigene 403 mit `display_not_assignee` - nicht
+ *    die 404 der Sichtbarkeit (die Aufgabe existiert fuer dieses Geraet) und
+ *    nicht die 400 der fehlenden Person (es ist eine da, sie ist nur nicht
+ *    gemeint). Der Zustand bleibt unveraendert: die Pruefung steht VOR jeder
+ *    Buchung.
+ * 2. Die Aufgabe hat keine Zugewiesenen: jede Person mit `tasks: write` darf
+ *    sie abhaken, wie bisher. Ohne diesen Zweig blieben an der Wand Aufgaben
+ *    stehen, die niemand schliessen kann.
+ * 3. Eine Unteraufgabe fragt nach IHREN Zugewiesenen, nicht nach denen des
+ *    Vaters. Sie ist die Zeile, an der getippt wird, und ihre Zuweisung ist
+ *    die Aussage darueber, wer sie tut.
+ *
+ * DIE REGEL GILT NUR FUER EIN DISPLAY (`isDisplayRequest`). Fuer Menschen
+ * bleibt alles wie es war: wer `tasks: write` hat, hakt die sichtbaren
+ * Aufgaben ab, auch die der anderen. Deshalb steht sie hier und nicht in
+ * `permissions.js` oder `scopes.js` - das sind die Rechte einer PERSON, dies
+ * ist die Grenze eines GERAETS.
+ *
+ * @param {object} database
+ * @param {number|string} taskId  die Aufgabe ODER Unteraufgabe, die abgehakt wird
+ * @param {number} userId  die am Geraet gewaehlte Person (schon geprueft)
+ * @returns {{ ok: true } | { ok: false, status: number, error: string, reason: string }}
+ */
+export function displayAssigneeGate(database, taskId, userId) {
+  const assignees = database
+    .prepare('SELECT user_id FROM task_assignments WHERE task_id = ? ORDER BY user_id')
+    .all(taskId)
+    .map((row) => row.user_id);
+  if (assignees.length === 0) return { ok: true };
+  if (assignees.includes(Number(userId))) return { ok: true };
+  return {
+    ok: false,
+    status: 403,
+    error: 'Only the people assigned to this task can tick it off here.',
+    reason: 'display_not_assignee',
+  };
+}

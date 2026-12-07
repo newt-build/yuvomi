@@ -933,6 +933,9 @@ export const schemas = {
             id: { type: 'integer' },
             title: { type: 'string' },
             status: taskProperties.status,
+            // Fuer das Wandtablett: es verengt seinen Personen-Waehler auf die
+            // Zugewiesenen DIESER Zeile (#1209). Immer vorhanden, ggf. leer.
+            assigned_user_ids: { type: 'array', items: { type: 'integer' } },
           },
         },
         TaskListItem: {

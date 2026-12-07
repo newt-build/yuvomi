@@ -33,7 +33,7 @@ import { toggleChecklistLine } from '../../public/utils/markdown-checklist.js';
 import { resolvePermissions } from '../permissions.js';
 import { isAdminRequest } from '../middleware/require-admin.js';
 import { householdMemberSql, isHouseholdMember, memberOrderSql, memberPositionSql, newNonMembers, nonMemberMessage } from '../services/household-members.js';
-import { displayActingPerson, isDisplayRequest } from '../services/display-acting.js';
+import { displayActingPerson, displayAssigneeGate, isDisplayRequest } from '../services/display-acting.js';
 import { pushService } from '../services/push.js';
 import { todayKey } from '../utils/timezone.js';
 import { runExternalJob } from '../utils/restore-state.js';
@@ -1112,7 +1112,14 @@ router.get('/', (req, res) => {
            AND ${visibilityWhere('s', 'task_assignments', 'task_id')})                         AS subtask_total,
         (SELECT COUNT(*) FROM tasks s WHERE s.parent_task_id = t.id AND s.status = 'done'
            AND ${visibilityWhere('s', 'task_assignments', 'task_id')})                         AS subtask_done,
-        (SELECT json_group_array(json_object('id', s.id, 'title', s.title, 'status', s.status))
+        -- assigned_user_ids reist mit, weil das Wandtablett seinen Personen-
+        -- Waehler auf die Zugewiesenen der UNTERAUFGABE verengt (#1209). Ohne
+        -- die Liste muesste die Oberflaeche raten, wen sie anbieten darf; die
+        -- Regel selbst steht im Server (displayAssigneeGate).
+        (SELECT json_group_array(json_object(
+           'id', s.id, 'title', s.title, 'status', s.status,
+           'assigned_user_ids', (SELECT json_group_array(ta.user_id)
+                                   FROM task_assignments ta WHERE ta.task_id = s.id)))
            FROM (SELECT s.id, s.title, s.status FROM tasks s WHERE s.parent_task_id = t.id
                    AND ${visibilityWhere('s', 'task_assignments', 'task_id')}
                  ORDER BY s.created_at ASC) s) AS subtasks
@@ -2272,6 +2279,15 @@ router.patch('/:id/status', (req, res) => {
       const actor = displayActingPerson(req, req.body.done_by_user_id, 'tasks', { db: db.get() });
       if (!actor.ok) {
         return res.status(actor.status).json({ error: actor.error, code: actor.status, ...(actor.reason ? { reason: actor.reason } : {}) });
+      }
+      // ZUSTAENDIGKEIT AM KIOSK (#1209, Gabry 2026-11-19): hat die Aufgabe
+      // Zugewiesene, darf sie nur eine von ihnen abhaken. Die Pruefung steht
+      // VOR jedem Schreibzugriff (auch vor der Ablage-Abkuerzung darunter),
+      // also bleibt der Zustand bei einer Absage unveraendert. Fuer Menschen
+      // gilt sie nicht: dieser Block laeuft nur fuer ein gekoppeltes Display.
+      const gate = displayAssigneeGate(db.get(), prev.id, actor.userId);
+      if (!gate.ok) {
+        return res.status(gate.status).json({ error: gate.error, code: gate.status, reason: gate.reason });
       }
       displayDoneBy = actor.userId;
     }

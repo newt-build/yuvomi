@@ -435,3 +435,127 @@ test('das Entscheiden bleibt, wo der Haushalt es hingelegt hat', async () => {
   }
   assert.equal(db.prepare('SELECT status FROM reward_redemptions WHERE id = ?').get(id).status, 'pending');
 });
+
+// --------------------------------------------------------
+// Zustaendigkeit am Kiosk (#1209, Gabry 2026-11-19)
+//
+// DIE ENTSCHEIDUNG: hat eine Aufgabe Zugewiesene, darf das Wandtablett sie nur
+// fuer eine von ihnen abhaken. Ohne Zugewiesene bleibt es bei jedem Mitglied
+// mit `tasks: write`; fuer MENSCHEN aendert sich nichts. Dazu Fase 1: die
+// Unteraufgabe ist am Tablett ueber dieselbe Personenwahl abhakbar, und ihre
+// Punkte bleiben beim Vater.
+// --------------------------------------------------------
+
+function assign(taskId, userId) {
+  db.prepare('INSERT OR IGNORE INTO task_assignments(task_id, user_id) VALUES (?, ?)').run(taskId, userId);
+}
+
+function addSubtask(parentId, title, { points = 0, visibility = 'all' } = {}) {
+  return Number(db.prepare(`
+    INSERT INTO tasks(title, status, visibility, points, created_by, parent_task_id)
+    VALUES (?, 'open', ?, ?, 1, ?) RETURNING id
+  `).get(title, visibility, points, parentId).id);
+}
+
+test('das Tablett hakt eine Unteraufgabe fuer die zugewiesene Person ab, die Punkte bleiben beim Vater', async () => {
+  const parent = addTask('Koffer packen', 'all', 10);
+  const subtask = addSubtask(parent, 'Zahnbuerste');
+  assign(subtask, LEA);
+
+  const res = await display('PATCH', `/tasks/${subtask}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(res.status, 200, 'die Unteraufgabe geht durch dieselbe Route');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(subtask).status, 'done');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(parent).status, 'open',
+    'der Vater bleibt offen');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(subtask).n, 0,
+    'die Unteraufgabe bucht keine Punkte');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(parent).n, 0,
+    'und der Vater auch nicht, solange er offen ist');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(subtask).n, 0,
+    'der Verlauf haengt am Vater, nicht an der Zeile');
+
+  // Erst der Vater selbst bringt seine Punkte - der Haken an der Zeile hat sie
+  // nicht verschoben.
+  const done = await display('PATCH', `/tasks/${parent}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(done.status, 200);
+  const ledger = db.prepare('SELECT user_id, delta FROM reward_ledger WHERE task_id = ?').all(parent);
+  assert.deepEqual(ledger.map((row) => [row.user_id, row.delta]), [[LEA, 10]]);
+});
+
+test('das Tablett hakt eine zugewiesene Aufgabe NICHT fuer eine andere Person ab', async () => {
+  const id = addTask('Zimmer aufraeumen');
+  assign(id, LEA);
+
+  for (const wer of [MAX, GAST]) {
+    const res = await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: wer });
+    if (wer === GAST) {
+      // Ein Gast ist schon keine benennbare Person - die Absage bleibt die alte.
+      assert.equal(res.status, 400, 'Gast: 400 wie bisher');
+      continue;
+    }
+    assert.equal(res.status, 403, 'die falsche Person: eigene 403');
+    assert.equal(res.body.reason, 'display_not_assignee', 'mit eigenem Grund');
+    assert.equal(res.body.code, 403, 'und ihrem Code');
+    assert.match(res.body.error, /assigned/i, 'der Satz nennt die Zuweisung');
+  }
+  const row = db.prepare('SELECT status FROM tasks WHERE id = ?').get(id);
+  assert.equal(row.status, 'open', 'der Zustand bleibt unveraendert');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(id).n, 0,
+    'kein Verlauf');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(id).n, 0,
+    'keine Punkte');
+
+  // Die zugewiesene Person selbst geht durch - die Absage galt der Person,
+  // nicht der Aufgabe.
+  assert.equal((await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: LEA })).status, 200);
+});
+
+test('ohne Zugewiesene hakt das Tablett fuer jede Person mit Schreibrecht ab', async () => {
+  const id = addTask('Muell rausbringen');
+  const res = await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: MAX });
+  assert.equal(res.status, 200, 'kein Zugewiesener: die Liste von heute gilt');
+  assert.equal(db.prepare('SELECT done_by_user_id FROM task_completions WHERE task_id = ?').get(id).done_by_user_id, MAX);
+});
+
+test('eine menschliche Sitzung bleibt unveraendert', async () => {
+  // DIE REGEL IST EINE DES GERAETS, NICHT DER PERSON: der Admin hakt hier eine
+  // Aufgabe ab, die Lea zugewiesen ist, und benennt Max dabei - das ist der
+  // Weg von Web und Telefon und war nie gesperrt.
+  const id = addTask('Blumen giessen');
+  assign(id, LEA);
+  const res = await admin('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: MAX });
+  assert.equal(res.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(id).status, 'done');
+  const row = db.prepare('SELECT user_id, done_by_user_id FROM task_completions WHERE task_id = ?').get(id);
+  assert.equal(row.done_by_user_id, MAX, 'die genannte Person steht im Verlauf');
+});
+
+test('„Alle abhaken" am Tablett traegt die gewaehlte Person in JEDER Schreibung', async () => {
+  // DER FLUSS, DEN DIE OBERFLAECHE AUSLOEST: nach dem Abhaken der Mutteraufgabe
+  // bietet der Toast an, die offenen Unteraufgaben nachzuziehen - N Aufrufe
+  // derselben Route. Ohne Person antwortet der Server 400 (der erste Teil),
+  // mit Person geht jede durch (der zweite). Die Zeile, fuer die die Person
+  // nicht zustaendig ist, bleibt eine 403 - der Grund, warum die Oberflaeche
+  // nur die zustaendigen Zeilen anbietet.
+  const parent = addTask('Schulranzen', 'all', 5);
+  const leaSub = addSubtask(parent, 'Hefte');
+  const maxSub = addSubtask(parent, 'Sportzeug');
+  const frei = addSubtask(parent, 'Brotdose');
+  assign(leaSub, LEA);
+  assign(maxSub, MAX);
+
+  assert.equal((await display('PATCH', `/tasks/${parent}/status`, { status: 'done', done_by_user_id: LEA })).status, 200);
+
+  for (const id of [leaSub, frei]) {
+    assert.equal((await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: LEA })).status, 200);
+  }
+  assert.equal((await display('PATCH', `/tasks/${maxSub}/status`, { status: 'done', done_by_user_id: LEA })).status, 403,
+    'die Zeile eines anderen bleibt zu');
+
+  // Die Gegenprobe: derselbe Schwung ohne Person scheitert geschlossen (400) -
+  // genau der Fehler, den die alte Sammelaktion am Tablett ausgeloest haette.
+  const ohne = addSubtask(parent, 'Turnbeutel');
+  const nackt = await display('PATCH', `/tasks/${ohne}/status`, { status: 'done' });
+  assert.equal(nackt.status, 400);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(ohne).status, 'open');
+});

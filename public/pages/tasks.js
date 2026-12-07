@@ -123,7 +123,7 @@ const READ_SAFE_ACTIONS = new Set(['open-task', 'toggle-subtasks']);
  * Modulrecht - das Tablett hat `tasks:read` wie jeder Nur-lesen-Nutzer, und
  * ohne diese Ausnahme naehme der Riegel unten ihm seinen einzigen Zweck.
  */
-const DISPLAY_WRITE_ACTIONS = new Set(['pick-doer']);
+const DISPLAY_WRITE_ACTIONS = new Set(['pick-doer', 'pick-subtask-doer']);
 
 function canEditTaskDefinition(task, parent = null) {
   return canEditTaskDefinitionFor(task, parent, viewer());
@@ -521,6 +521,124 @@ function renderLockedBadge(task) {
  * und Etikett voll, und der Chevron sagt "klappt auf". Hilfstechnik hoert
  * "Teilaufgaben 0/2", `aria-expanded` sagt den Zustand.
  */
+
+/**
+ * Die Zugewiesenen einer Zeile - Aufgabe ODER Unteraufgabe.
+ *
+ * ZWEI FORMEN, EIN LESER: die Aufgabe kommt aus `GET /tasks` mit
+ * `assigned_users` (Objekte, Name und Bild), die Unteraufgabe traegt
+ * `assigned_user_ids` (nur Zahlen, die Zeile braucht keinen Namen). Beide
+ * heissen hier dasselbe.
+ */
+function assigneeIdsOf(entry) {
+  if (Array.isArray(entry?.assigned_users)) return entry.assigned_users.map((person) => person.id);
+  if (Array.isArray(entry?.assigned_user_ids)) return entry.assigned_user_ids;
+  return [];
+}
+
+/**
+ * Wen ein Wandtablett fuer DIESE Zeile anbieten darf (#1209).
+ *
+ * DIE ENTSCHEIDUNG IST DER SERVER, DIES IST IHRE ANZEIGE. Hat die Aufgabe
+ * Zugewiesene, stehen nur sie im Waehler; ohne Zugewiesene bleibt es bei der
+ * Liste von heute. `state.displayPeople` traegt bereits nur Menschen mit
+ * `tasks: write` (der Server setzt `can_tick_off`), also ist die Schnittmenge
+ * genau die Menge, die die Route durchlaesst - keine Ueberraschung nach dem
+ * Tipp. Eine leere Liste ist ein Ergebnis, kein Fehler: dann steht dort der
+ * Zustand statt eines Knopfes, der in eine 403 fuehrt.
+ */
+function displayEligibleDoers(entry) {
+  const people = state.displayPeople ?? [];
+  const assignees = assigneeIdsOf(entry);
+  return assignees.length ? people.filter((person) => assignees.includes(person.id)) : people;
+}
+
+/** Die geladene Zeile zu einer Unteraufgaben-ID - die Karte traegt sie in `subtasks`. */
+function subtaskEntry(subtaskId) {
+  for (const task of state.tasks) {
+    const hit = (task.subtasks ?? []).find((sub) => String(sub.id) === String(subtaskId));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Der Ring ohne Handlung: er sagt den Zustand und verspricht nichts. */
+function staticStatusRing(title, status) {
+  return `<span class="task-status-btn task-status-btn--${status} task-status-btn--static check-ring check-ring--static"
+              role="img" aria-label="${esc(`${title}: ${statusLabel(status)}`)}">
+          <i data-lucide="check" class="task-status-btn__check" aria-hidden="true"></i>
+        </span>`;
+}
+
+/**
+ * Der Statuskreis der Zeile, in EINER Entscheidung.
+ *
+ * Ein Mensch mit Schreibrecht bekommt den Knopf, ein Mensch mit Leserecht das
+ * Zustandszeichen, und ein Wandtablett bekommt den Personen-Waehler ODER - wenn
+ * niemand waehlbar ist - ebenfalls das Zustandszeichen. Das Tablett hatte
+ * bisher an einer erledigten Aufgabe gar keinen Kreis; jetzt nennt er den
+ * Zustand, wie ueberall dort, wo eine Handlung fehlt (#1209).
+ */
+function taskStatusControlHtml(task, { isDone, archived, darfAbhaken }) {
+  if (darfAbhaken) {
+    // EIN MENSCH BEHAELT BEIDE WEGE: den eigenen Haken UND die Personenwahl
+    // daneben („Wer hat erledigt?"), wie vor dieser Aenderung.
+    return `<button class="task-status-btn task-status-btn--${task.status} check-ring"
+                data-action="toggle-status" data-id="${task.id}" data-status="${task.status}"
+                aria-label="${isDone ? t('tasks.markOpen', { title: esc(task.title) }) : t('tasks.markDone', { title: esc(task.title) })}">
+          <i data-lucide="check" class="task-status-btn__check" aria-hidden="true"></i>
+        </button>${renderDoerPicker(task, isDone, archived)}`;
+  }
+  if (actingAsDisplay() && !isDone && !archived && displayEligibleDoers(task).length > 0) {
+    return renderDoerPicker(task, isDone, archived);
+  }
+  return staticStatusRing(task.title, task.status);
+}
+
+/**
+ * Der Kreis EINER Unteraufgabe (#1209, Folgeentscheidung zu dieser Zeile).
+ *
+ * Bis hierher war die Zeile am Tablett nur zu lesen: sie fuehrt auf dieselbe
+ * Route wie der Haken, aber ohne Personenwahl, und der Server antwortete mit
+ * 400. Jetzt ist die Entscheidung getroffen: die Zeile bekommt denselben
+ * Personen-Waehler wie die Elternaufgabe - kein zweiter Schreibweg, dieselbe
+ * Route, dieselbe Person am Rumpf. Eine erledigte Unteraufgabe bleibt ein
+ * Zustandszeichen (das Tablett nimmt nichts zurueck), ebenso eine, fuer die
+ * niemand waehlbar ist, und der Auswahlmodus zeigt weiter Zeichen.
+ */
+function subtaskCheckHtml(subtask, { selecting, darfAbhaken }) {
+  const done = subtask.status === 'done';
+  // DIE REIHENFOLGE DER KLASSEN IST GEMESSEN (test:tasks-bulk-archive): erst
+  // die Bauart (`subtask-item__checkbox`, `--static`), dann der geteilte Ring
+  // (`check-ring`, `--sm`, `--static`), zuletzt der Zustand (`--done`). Ein
+  // Test haengt an genau dieser Reihenfolge, und die Gegenregeln in
+  // list-row.css sind nach ihr geschrieben.
+  const ringClass = (staticMode = false) => [
+    'subtask-item__checkbox',
+    staticMode ? 'subtask-item__checkbox--static' : '',
+    'check-ring',
+    'check-ring--sm',
+    staticMode ? 'check-ring--static' : '',
+    done ? 'check-ring--done' : '',
+  ].filter(Boolean).join(' ');
+  if (selecting || done) {
+    return `<span class="${ringClass(true)}"
+                  role="img" aria-label="${esc(`${subtask.title}: ${statusLabel(subtask.status)}`)}">
+            <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
+          </span>`;
+  }
+  if (actingAsDisplay() && displayEligibleDoers(subtask).length > 0) {
+    return renderDoerPicker(subtask, false, false, {
+      action: 'pick-subtask-doer',
+      panelPrefix: SUBTASK_DOER_PANEL_PREFIX,
+      triggerClass: ringClass(),
+    });
+  }
+  return `<span class="${ringClass(true)}"
+                role="img" aria-label="${esc(`${subtask.title}: ${statusLabel(subtask.status)}`)}">
+          <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
+        </span>`;
+}
 function subtaskToggleHtml(task, expanded) {
   return `<button type="button" class="subtask-toggle" data-action="toggle-subtasks" data-id="${task.id}"
                     aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="subtasks-${task.id}">
@@ -560,40 +678,17 @@ function renderTaskCard(task, opts = {}) {
     ? task.subtasks.map((s) => `
         <div class="subtask-item ${s.status === 'done' ? 'subtask-item--done' : ''}"
              data-subtask-id="${s.id}">
-          ${/* AM TABLETT IST DIE TEILAUFGABE ZU LESEN, NICHT ZU TIPPEN (#1209).
-               Sie fuehrt auf dieselbe Route wie der Haken, aber ohne die
-               Personenauswahl - am Display gaebe es also niemanden, dem die
-               Erledigung gehoerte, und der Server antwortete mit 400.
-
-               DESHALB IST SIE DORT KEIN KNOPF, sondern ein Zustandszeichen.
-               Ein `disabled`-Knopf war der erste Anlauf und die halbe Loesung:
-               er sieht aus wie ein Bedienelement, traegt die Trefflaeche und
-               den Hover-Rahmen weiter, und sein `aria-label` versprach
-               „als erledigt markieren" fuer eine Beruehrung, die nichts tut -
-               genau das Angebot, das der Statusknopf daneben vermeidet, indem
-               er gar nicht erst erscheint. Jetzt nennt die Beschriftung den
-               ZUSTAND statt einer Handlung, und ein `span` verspricht nichts.
-               Dass eine Teilaufgabe am Display spaeter eine eigene
-               Personenauswahl bekommt, ist eine Folgeentscheidung.
-
-               IM AUSWAHLMODUS GILT DASSELBE (Codex an #1483): dort ersetzte
-               nur der Auswahlkreis den Statuskreis der Elternaufgabe, Haken,
-               Umbenennen, Loeschen und „Teilaufgabe hinzufuegen" darunter
-               blieben bedienbar - ein Tipp in die Karte aenderte eine
-               Teilaufgabe, statt die Aufgabe auszuwaehlen. Wie die
-               Zeilenaktionen treten sie ab; der Zustand bleibt als Zeichen.
-               Der Fortschritts-Umschalter bleibt: er klappt nur auf und zu
-               (READ_SAFE_ACTIONS) und zeigt, was man gerade auswaehlt. */''}
+          ${/* AM TABLETT IST DIE TEILAUFGABE SEIT #1209 (Entscheidung Gabry
+               2026-11-19) zu lesen UND abzuhaken - ueber dieselbe Personenwahl
+               wie die Elternaufgabe. Erledigte Zeilen und Zeilen ohne
+               waehlbare Person bleiben Zustandszeichen; im Auswahlmodus gilt
+               dasselbe wie fuer die Zeilenaktionen (Codex an #1483). */ ''}
           ${darfAbhaken && !selecting ? `
           <button class="subtask-item__checkbox check-ring check-ring--sm${s.status === 'done' ? ' check-ring--done' : ''}"
                   data-action="toggle-subtask" data-id="${s.id}"
                   data-status="${s.status}" aria-label="${t('tasks.subtaskMarkDone', { title: esc(s.title) })}">
             <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
-          </button>` : `
-          <span class="subtask-item__checkbox subtask-item__checkbox--static check-ring check-ring--sm check-ring--static${s.status === 'done' ? ' check-ring--done' : ''}"
-                role="img" aria-label="${esc(`${s.title}: ${statusLabel(s.status)}`)}">
-            <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
-          </span>`}
+          </button>` : subtaskCheckHtml(s, { selecting, darfAbhaken })}
           <span class="subtask-item__title">${esc(s.title)}</span>
           ${/* UMBENENNEN UND LOESCHEN IM ZEILENMENUE (R23, D7): Stift und
                Papierkorb standen dauerhaft an jeder Teilaufgabe - zwei
@@ -628,33 +723,7 @@ function renderTaskCard(task, opts = {}) {
           <i data-lucide="check" class="select-circle__check" aria-hidden="true"></i>
         </button>
         ` : `
-        ${darfAbhaken ? `
-        <button class="task-status-btn task-status-btn--${task.status} check-ring"
-                data-action="toggle-status" data-id="${task.id}" data-status="${task.status}"
-                aria-label="${isDone ? t('tasks.markOpen', { title: esc(task.title) }) : t('tasks.markDone', { title: esc(task.title) })}">
-          <i data-lucide="check" class="task-status-btn__check" aria-hidden="true"></i>
-        </button>
-        ` : actingAsDisplay() ? '' : `
-        ${/* NUR BEI `tasks: read`, NICHT AM DISPLAY. Dort tritt die
-             Personenauswahl an diese Stelle und traegt denselben Ring - ein
-             Zeichen davor waere ein zweiter Kreis in derselben Zeile. Ein
-             Mensch mit Leserecht bekommt keinen Picker, und ohne dieses
-             Zeichen verschwaende die Zeile die Auskunft, die der Haken traegt:
-             ob die Aufgabe erledigt ist. */''}
-        <span class="task-status-btn task-status-btn--${task.status} task-status-btn--static check-ring check-ring--static"
-              role="img" aria-label="${esc(`${task.title}: ${statusLabel(task.status)}`)}">
-          <i data-lucide="check" class="task-status-btn__check" aria-hidden="true"></i>
-        </span>
-        `}
-        ${/* AM TABLETT GAR KEIN STATUSKNOPF, auch nicht bei einer erledigten
-             Aufgabe. Er zeigte dort auf das Zuruecknehmen, und genau das darf
-             ein Display nicht: es storniert Punkte und verwirft die
-             Folgeinstanz einer Serie. Stehen zu lassen hiesse, ein Angebot zu
-             zeichnen, das der Server mit 403 beantwortet - der Befund, der an
-             #1241 als eigener Faden offen steht. Eine erledigte Aufgabe traegt
-             am Display also gar keinen Knopf, und der Picker darunter zeichnet
-             sich fuer sie ohnehin nicht. */''}
-        ${renderDoerPicker(task, isDone, archived)}
+        ${taskStatusControlHtml(task, { isDone, archived, darfAbhaken })}
         `}
 
         <div class="task-card__body">
@@ -3980,6 +4049,17 @@ function groupHistoryByDay(entries) {
 const DOER_PANEL_PREFIX = 'task-doer-';
 
 /**
+ * Das Panel der PERSONENWAHL an einer Unteraufgabe (Fase 1, #1209).
+ *
+ * EIGENES PRAEFIX, WEIL DIE ID EINE AUFGABE IST: `data-id` traegt im
+ * delegierten Handler dieser Seite durchgehend die Aufgaben-ID, und eine
+ * Unteraufgabe ist eine Aufgabe mit `parent_task_id`. Das Praefix sagt dem
+ * Handler, ob nach dem Abhaken die Zeile oder die Karte die Quittung bekommt -
+ * die Route ist dieselbe.
+ */
+const SUBTASK_DOER_PANEL_PREFIX = 'subtask-doer-';
+
+/**
  * Handelt gerade ein Wandtablett (#1209)?
  *
  * DIE FRAGE IST NICHT „darf ich schreiben", SONDERN „bin ich jemand". An einem
@@ -3992,14 +4072,25 @@ function actingAsDisplay() {
   return state.user?.access_scope === 'display';
 }
 
-function doerPanelTaskId(el) {
+function doerPanelTaskId(el, prefix = DOER_PANEL_PREFIX) {
   const panel = el.closest?.('.popover-menu');
-  if (!panel?.id?.startsWith(DOER_PANEL_PREFIX)) return null;
-  const id = Number(panel.id.slice(DOER_PANEL_PREFIX.length));
+  if (!panel?.id?.startsWith(prefix)) return null;
+  const id = Number(panel.id.slice(prefix.length));
   return Number.isInteger(id) ? id : null;
 }
 
-function renderDoerPicker(task, isDone, archived) {
+/**
+ * Der Personen-Waehler einer Zeile - Aufgabe ODER Unteraufgabe.
+ *
+ * @param {object} task  die Zeile (Aufgabe oder Unteraufgabe)
+ * @param {boolean} isDone
+ * @param {boolean} archived
+ * @param {{ action?: string, panelPrefix?: string, triggerClass?: string }} [options]
+ *        `action`/`panelPrefix` sind der Unterschied zwischen den beiden
+ *        Zeilen; `triggerClass` traegt den Ring der Unteraufgabe. Die Route
+ *        und die Person am Rumpf sind fuer beide dieselben.
+ */
+function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelPrefix = DOER_PANEL_PREFIX, triggerClass = null } = {}) {
   if (isDone || archived) return '';
   // AM TABLETT IST DIESE AUSWAHL DER EINE ERLAUBTE SCHREIBWEG (#1209), fuer
   // einen MENSCHEN mit `tasks: read` ist sie eine reine Handlung und faellt weg
@@ -4014,11 +4105,11 @@ function renderDoerPicker(task, isDone, archived) {
   // einem Haushalt mit einer Person gaebe es ohnehin nichts zu waehlen. Am
   // Display gibt es kein „selbst" - auch die einzige Person des Haushalts muss
   // benannt werden, sonst traegt der Verlauf ein Geraet als Erledigerin.
-  const members = tablett ? (state.displayPeople ?? []) : (state.users ?? []);
+  const members = tablett ? displayEligibleDoers(task) : (state.users ?? []);
   if (!tablett && members.length < 2) return '';
   if (tablett && members.length === 0) return '';
   return popoverMenuHtml({
-    id: `${DOER_PANEL_PREFIX}${task.id}`,
+    id: `${panelPrefix}${task.id}`,
     // DERSELBE SCHLUESSEL FUER BEIDE, und das ist kein Sparen am falschen Ende.
     // „Wer hat X erledigt?" ist am Tablett genau die Frage, die der Knopf
     // stellt - er hakt ab, indem er sie beantworten laesst. Ein zweiter
@@ -4030,11 +4121,11 @@ function renderDoerPicker(task, isDone, archived) {
     // er steht nicht daneben. Zwei Knoepfe waeren zwei Angebote fuer dieselbe
     // Handlung, und eines davon fuehrte in eine 403.
     icon: tablett ? 'check' : 'user-round-check',
-    triggerClass: tablett
+    triggerClass: triggerClass ?? (tablett
       ? 'task-status-btn task-status-btn--open task-status-btn--pick check-ring'
-      : 'btn btn--ghost btn--icon btn--icon-sm task-doer-btn',
+      : 'btn btn--ghost btn--icon btn--icon-sm task-doer-btn'),
     items: members.map((u) => ({
-      action: 'pick-doer', id: u.id, label: u.display_name, icon: 'user-round',
+      action, id: u.id, label: u.display_name, icon: 'user-round',
     })),
     // Je Zeile ein Menue, geoeffnet fast nie: die Eintraege entstehen erst
     // beim Oeffnen (R22, D22; popover-menu.js `defer`).
@@ -4446,8 +4537,17 @@ function toolsMenuItems() {
   // Schreibenden, weil Nur-lesen (#467) ihn genauso braucht.
   items.push({ action: 'open-filters', label: t('common.filters'), icon: 'sliders-horizontal' });
   if (!readOnly()) {
-    items.push({ action: 'bulk-select', label: t('tasks.bulkSelect'), icon: 'list-checks',
-      checked: state.bulkSelectMode, disabled: !isList });
+    // KEINE MEHRFACHAUSWAHL AM WANDTABLETT (#1209, Fase 1). Ihre drei
+    // Sammelaktionen (erledigt/offen, ablegen, Etiketten) schreiben N Aufgaben
+    // auf einmal und tragen dabei keine Person am Rumpf; zwei von ihnen
+    // (`archive`, Tags) sind fuer ein Display ohnehin gesperrte Routen. Der
+    // Status-Knopf der Pille liefe in eine 400, sobald jemand sie benutzt -
+    // also steht die Aktion gar nicht erst da. Der EINZELNE Haken je Person
+    // bleibt der Weg, und der traegt die Person.
+    if (!actingAsDisplay()) {
+      items.push({ action: 'bulk-select', label: t('tasks.bulkSelect'), icon: 'list-checks',
+        checked: state.bulkSelectMode, disabled: !isList });
+    }
     // Nur am Finger (layout.css): holt die Griffe der Handordnung zurueck
     // (R23, D13, list-row.css). Abgeschaltet, wo es keine Handordnung gibt
     // (syncSortMode).
@@ -5944,6 +6044,18 @@ async function completeTaskFor(container, taskId, userId) {
   // „Erledigt von ." statt zu scheitern.
   const quelle = actingAsDisplay() ? (state.displayPeople ?? []) : (state.users ?? []);
   const person = quelle.find((u) => u.id === userId);
+  // OFFENE TEILAUFGABEN VOR DEM SCHREIBEN LESEN (#1209): nach dem Roundtrip
+  // ist die Karte neu gezeichnet, und `taskSnapshot` findet den Stand von
+  // vorher nicht mehr. Am Tablett zaehlen nur die Zeilen, fuer die die
+  // GEWAEHLTE Person auch zustaendig ist - eine 403 mitten in der Schleife
+  // braeche die uebrigen ab.
+  const before = actingAsDisplay() ? taskSnapshot(taskId) : null;
+  const eligibleSubtasks = actingAsDisplay()
+    ? (before?.openSubtaskIds ?? []).filter((subtaskId) => {
+      const subtask = subtaskEntry(subtaskId);
+      return subtask && displayEligibleDoers(subtask).some((candidate) => candidate.id === userId);
+    })
+    : [];
   // Die Quittung braucht die Antwort (Serie, #1603) - sie kommt nach dem
   // Roundtrip, aber nie im naechsten Modul (Modul-Marke, R24).
   const scope = window.yuvomi?.feedbackScope?.() ?? null;
@@ -5954,8 +6066,33 @@ async function completeTaskFor(container, taskId, userId) {
     // wann es weitergeht (#1603) - auch am Wandtablett, wo die neue Zeile sonst
     // wie ein Haken aussieht, der nicht gehalten hat.
     const name = person?.display_name ?? '';
+    const seriesText = seriesDoneText(response, { name });
+    // „ALLE ABHAKEN" AUCH AM TABLETT (#1209): dieselbe Frage wie fuer einen
+    // Menschen (offene Teilaufgaben bleiben zurueck), aber jede der N Schreibungen
+    // traegt die gewaehlte Person - ohne sie antwortet der Server mit 400 und
+    // der halbe Fluss bliebe stehen. Angezeigt wird die Zahl, die auch
+    // durchgeht: nur Zeilen, fuer die diese Person zustaendig ist.
+    if (eligibleSubtasks.length && !seriesText) {
+      offerUndo({
+        message: t('tasks.doneSubtasksOpen', { title: before.title, count: eligibleSubtasks.length }),
+        label: t('tasks.checkAllSubtasks'),
+        undo: async () => {
+          for (const subtaskId of eligibleSubtasks) {
+            await api.patch(`/tasks/${subtaskId}/status`, { status: 'done', done_by_user_id: userId });
+          }
+          await reloadWithRowMotion(container, taskId);
+          window.yuvomi.showToast(t('tasks.subtasksAllDone', { title: before.title }), 'success');
+        },
+        onError: async (err) => {
+          window.yuvomi.showToast(errorSentence(err), 'danger');
+          await reloadIfTaskGone(err, container);
+        },
+        scope,
+      });
+      return;
+    }
     window.yuvomi.showToast(
-      seriesDoneText(response, { name }) ?? t('tasks.doneByToast', { name }),
+      seriesText ?? t('tasks.doneByToast', { name }),
       'default',
       5000,
       actingAsDisplay() ? null : async () => {
@@ -5967,6 +6104,35 @@ async function completeTaskFor(container, taskId, userId) {
           await reloadIfTaskGone(err, container);
         }
       },
+      { scope },
+    );
+  } catch (err) {
+    window.yuvomi.showToast(errorSentence(err), 'danger');
+    await loadTasks(container);
+  }
+}
+
+/**
+ * Eine Unteraufgabe am Wandtablett abhaken (Fase 1, #1209).
+ *
+ * DIESELBE ROUTE, DIESELBE PERSON, EIN ANDERES ZIEL: die Zeile liegt in der
+ * Karte, es gibt kein eigenes Zeilen-Motion-Ziel fuer sie. Nach dem Schreiben
+ * kommt die Liste frisch (Fortschritt der Karte und Zeile), die Quittung nennt
+ * die Person wie beim grossen Haken.
+ */
+async function completeSubtaskFor(container, subtaskId, userId) {
+  const person = (state.displayPeople ?? []).find((candidate) => candidate.id === userId);
+  const scope = window.yuvomi?.feedbackScope?.() ?? null;
+  try {
+    await api.patch(`/tasks/${subtaskId}/status`, { status: 'done', done_by_user_id: userId });
+    // GESPEICHERT IST GESPEICHERT (#2069): ein gescheitertes Nachladen ist eine
+    // Aktualisierungswarnung, kein zweiter Schreibversuch.
+    await reloadAfterSave(() => loadTasks(container));
+    window.yuvomi.showToast(
+      t('tasks.doneByToast', { name: person?.display_name ?? '' }),
+      'default',
+      5000,
+      null,
       { scope },
     );
   } catch (err) {
@@ -6179,12 +6345,18 @@ function wireTaskList(container) {
       }
     }
 
-    if (action === 'pick-doer') {
-      const taskId = doerPanelTaskId(target);
+    if (action === 'pick-doer' || action === 'pick-subtask-doer') {
+      // EINE ROUTE, ZWEI ZEILEN: die Unteraufgabe (Fase 1) waehlt ihre Person
+      // ueber denselben Weg wie die Aufgabe. Nur die Quittung weiss, ob sie
+      // eine Karte oder eine Zeile betrifft - geschrieben wird `PATCH
+      // /tasks/:id/status` mit `done_by_user_id`, genau einmal.
+      const isSubtask = action === 'pick-subtask-doer';
+      const taskId = doerPanelTaskId(target, isSubtask ? SUBTASK_DOER_PANEL_PREFIX : DOER_PANEL_PREFIX);
       const userId = Number(target.dataset.id);
       if (taskId && Number.isInteger(userId)) {
         vibrate(15);
-        await completeTaskFor(container, taskId, userId);
+        if (isSubtask) await completeSubtaskFor(container, taskId, userId);
+        else await completeTaskFor(container, taskId, userId);
       }
       return;
     }
@@ -6303,6 +6475,10 @@ function openTaskView(task, reminder, container, { pane = null } = {}) {
     currentUserId: state.currentUserId,
     isAdmin: state.isAdmin,
     categories: state.categories,
+    // Am gekoppelten Display sind Schreibwege an eine PERSON gebunden (#1209):
+    // die Ansicht bietet dann nur die Menschen an, die der Server annimmt.
+    displayMode: actingAsDisplay(),
+    displayPeople: state.displayPeople ?? [],
     container,
     // In der Spalte zeigt die Ansicht ihre eigene Aenderung (Teilaufgabe,
     // Kommentar) schon selbst - die Liste zieht nach, ohne das Detail neu zu
@@ -6829,6 +7005,10 @@ export async function openTaskById(taskId, { user = null, container = null, onCh
     currentUserId: state.currentUserId,
     isAdmin: state.isAdmin,
     categories: state.categories,
+    // Am gekoppelten Display sind Schreibwege an eine PERSON gebunden (#1209):
+    // die Ansicht bietet dann nur die Menschen an, die der Server annimmt.
+    displayMode: actingAsDisplay(),
+    displayPeople: state.displayPeople ?? [],
     container,
     onChanged,
     edit: !canOfferEdit ? null : {
