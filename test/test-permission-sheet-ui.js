@@ -625,3 +625,69 @@ test('Rueckgaengig einer aelteren Wahl ueberschreibt keine neuere derselben Zeil
       'die Sperre der neueren Wahl steht noch');
   });
 });
+
+// ── Agent (Family #49): die Matrix zeigt den Server-Standard, nicht den menschlichen ──
+//
+// Der Server loest die Rolle 'agent' auf 'none' auf (server/permissions.js).
+// Die Zeilen der Matrix lasen ihren Standard aber an roleDefaultModuleAccess()/
+// roleDefaultWidgetAccess() vorbei und zeigten 'write'/'allow'; im Mitglieds-
+// modus behauptete der geerbte Hinweis 'write'. Der Vergleich hier ist der
+// sichtbare Stand, den ein Admin fuer dieselbe Rolle liest.
+
+/** @param {string} html @param {string} group */
+function selectedFor(html, group) {
+  return html.match(new RegExp(`data-group="${group}"[\\s\\S]*?<option value="([^"]+)" selected>`))?.[1];
+}
+
+test('ein Agent sieht in der Matrix none fuer Module und Widgets, auch im geerbten Hinweis', async () => {
+  const { render } = await import('../public/settings/pages/admin-permissions.js');
+  const g = /** @type {any} */ (globalThis);
+  const hadWindow = 'window' in g;
+  const prevWindow = g.window;
+  g.window = {};
+  const catalog = {
+    roles: ['agent', 'parent'],
+    members: [{ id: 7, display_name: 'Probe', role: 'member', family_role: 'agent', access_scope: 'full' }],
+    modules: [
+      { key: 'health', icon: 'heart', labelKey: 'nav.health' },
+      { key: 'tasks', icon: 'check-square', labelKey: 'nav.tasks' },
+    ],
+    widgets: [{ id: 'health-widget', module: 'health', labelKey: 'widget.probe' }],
+    capabilities: [{ key: 'health_use_fasting', module: 'health', labelKey: 'capability.probe', default: 'allow' }],
+  };
+  /** @type {string[]} */
+  const asked = [];
+  g.__apiStub = {
+    /** @param {string} url */
+    get: async (url) => {
+      asked.push(url);
+      if (url === '/permissions/catalog') return { data: catalog };
+      return { data: { modules: {}, widgets: {}, capabilities: {} } };
+    },
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const ui = wiredSheet();
+    await render(ui.sheet, { user: { role: 'admin' } });
+    assert.ok(asked.includes('/permissions/role/agent'), 'die Matrix laedt die Rolle agent');
+
+    const roleMatrix = ui.sheet.parts.get('#perm-matrix')?.html ?? '';
+    assert.equal(selectedFor(roleMatrix, 'module:health'), 'none', 'Modul health: Server sagt none');
+    assert.equal(selectedFor(roleMatrix, 'module:tasks'), 'none', 'Modul tasks: Server sagt none');
+    assert.equal(selectedFor(roleMatrix, 'widget:health-widget'), 'none', 'Widget: Server sagt none');
+    assert.equal(selectedFor(roleMatrix, 'capability:health_use_fasting'), 'none',
+      'Capability: Server sagt none');
+
+    await ui.clickMode('user');
+    ui.clickUser(7);
+    await tick();
+    await tick();
+    const memberMatrix = ui.sheet.parts.get('#perm-matrix')?.html ?? '';
+    const inherited = memberMatrix.match(/data-module="health"[\s\S]*?__description[^>]*>([^<]*)</)?.[1] ?? '';
+    assert.match(inherited, /settings\.permAccessNone/, 'der geerbte Hinweis nennt none');
+    assert.doesNotMatch(inherited, /settings\.permAccessWrite/, 'kein menschlicher Standard im Agenten-Hinweis');
+  } finally {
+    delete g.__apiStub;
+    if (hadWindow) g.window = prevWindow; else delete g.window;
+  }
+});

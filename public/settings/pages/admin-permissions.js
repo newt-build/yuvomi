@@ -263,13 +263,15 @@ function accessSelectHtml({ group, label, current, options, disabled = false }) 
 // ── Zeilen-Markup ──────────────────────────────────────────────────────────────
 
 function moduleRowHtml(mod, expand = '') {
-  const current = state.draft.modules[mod.key] ?? (state.mode === 'user' ? 'inherit' : 'write');
+  const current = state.draft.modules[mod.key] ?? (state.mode === 'user' ? 'inherit' : roleDefaultModuleAccess());
   const group = `module:${mod.key}`;
   return settingRowHtml({
     label: moduleLabel(mod.key),
     labelFor: domId(group),
     description: state.mode === 'user'
-      ? t('settings.permInheritedHint', { value: accessShort(state.inherited.modules[mod.key] ?? 'write') })
+      ? t('settings.permInheritedHint', {
+        value: accessShort(state.inherited.modules[mod.key] ?? (state.inheritedAgent ? 'none' : 'write')),
+      })
       : '',
     extra: expand,
     control: accessSelectHtml({ group, label: moduleLabel(mod.key), current, options: moduleOptions() }),
@@ -279,7 +281,7 @@ function moduleRowHtml(mod, expand = '') {
 }
 
 function widgetRowHtml(w) {
-  const current = state.draft.widgets[w.id] ?? (state.mode === 'user' ? 'inherit' : 'allow');
+  const current = state.draft.widgets[w.id] ?? (state.mode === 'user' ? 'inherit' : roleDefaultWidgetAccess());
   const moduleLocked = Boolean(w.module) && effectiveModuleAccess(w.module) === 'none';
   const group = `widget:${w.id}`;
   return settingRowHtml({
