@@ -537,7 +537,7 @@
     "test:videogames-import": "node --test test/test-videogames-import.js",
     "import:videogames": "node --import dotenv/config scripts/import-videogames.mjs",
     "test:logopedia-kiosk-today": "node --test test/test-logopedia-kiosk-today.js",
-    "test:logopedia-system-completion": "node --test test/test-logopedia-system-completion.js",
+    "test:logopedia-system-completion": "node scripts/with-env.mjs DB_PATH=:memory: node --test test/test-logopedia-system-completion.js",
     "test:contact-identity-guard": "node test/test-contact-identity-guard.js",
     "test:family-routes": "node --test test/test-family-routes.js",
     "test:household-members": "node --test test/test-household-members.js",
