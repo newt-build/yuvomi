@@ -41,7 +41,8 @@ German-commented upstream style, with Italian product names.
 | `server/services/family-streaks.js` | Streak engine shared by tasks and missions: streaks are derived (consecutive civil days in the household zone), awards are written once per reached block. `reconcileObjective()` is called by completion changes. |
 | `server/services/inventory-kiosk.js` | Server-owned policy for the inventory kiosk (agent adapter, G-1825): env JSON policy, safe DTOs, request hashing. |
 | `server/routes/inventory/kiosk.js` | `GET /inventory/kiosk/{items,items/:id,destinations}` and the single write `POST /inventory/kiosk/moves`, idempotent through `inventory_kiosk_moves`, with revision checks. |
-| `server/routes/logopedia-proxy.js` | Forwards `/api/logopedia` to the AgentOS backend with a server-side token; the browser never sees it. The Logopedia UI itself ships as a prebuilt bundle (see below). |
+| `server/routes/logopedia-proxy.js` | Forwards `/api/logopedia` to the AgentOS backend with a server-side token; the browser never sees it, and a paired display may consume only today. |
+| `server/services/logopedia-completion-intake.js` | AG-52: reception adapter for the authoritative completion event. NOT mounted, disabled by default, no route; only the fixture constructs it. |
 
 ### Server changes to existing files
 
@@ -78,7 +79,7 @@ German-commented upstream style, with Italian product names.
 - `public/components/family-apps.js` + `public/styles/family-apps.css`: icon-only drawer button, home button as icon, placement above the mobile tab capsule.
 - `public/pages/pair-display.js`: pairing by URL (`?code=…`) for a wall tablet without a keyboard.
 - `public/locales/{de,en,it}.json`: `missions.title`.
-- `public/apps/logopedia/`: prebuilt Logopedia single-page app (hashed assets). **Build artifact**, produced outside this repository; committed so the served bytes are versioned. Its source lives with the Logopedia app, not here.
+- `public/apps/logopedia/`: the today-only Logopedia artifact built from AgentOS PR #42 (`history: false`), committed with its build manifest and a byte-identical `logopedia.html` alias. Source, hashes and rebuild command are in `docs/family/logopedia-today-artifact.md`.
 
 ## Known gap after the recovery
 

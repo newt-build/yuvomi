@@ -306,6 +306,62 @@ Compatibility and rollback:
   from the pre-rebase branch and was never applied anywhere. No live migration
   is applied by this PR.
 
+## 3a. The reception adapter (implemented, NOT mounted, off by default)
+
+`server/services/logopedia-completion-intake.js` is the Yuvomi side of the
+reception contract. It is **not a route**, is imported by no server path (a
+guard fails if that changes), and is disabled unless an operator constructs it
+with `enabled: true`, an emitter identity and a credential verifier. Today the
+only construction with those three is the fixture.
+
+Contract of `receive({ emitter, credential, event })`:
+
+| Input | Rule |
+| --- | --- |
+| `emitter` | must equal the configured machine identity (e.g. `agentos.logopedia`) |
+| `credential` | service credential verified by the injected function; default rejects everything |
+| `event.reference` | opaque session reference, same shape as the Logopedia session ID |
+| `event.occurredOn` | canonical `YYYY-MM-DD` in Europe/Rome, a real calendar day |
+| `event.completed` | must be the boolean `true` |
+| anything else | rejected: `assigneeUserId`, `seriesTaskId`, `taskId`, `title`, `points`, `progress`, `parent`, `story`, `words`, `clinical`, unknown fields |
+
+Responses: `200 completed` / `200 already_done`; `400` invalid payload; `401`
+wrong emitter or credential; `409 no_config`; `422 <reason>` for an
+authoritative-but-ineffective event (`date_mismatch`, `no_occurrence`,
+`ambiguous_occurrence`, `wrong_assignee`, `no_series`, `not_a_series`,
+`not_completed`, `foreign_series`); `502 retry` on infrastructure failure.
+
+The task, the assignee, the reward and the title are **never** taken from the
+event: they come from the trusted `sync_config.logopedia_completion` binding and
+the task row. The actor is the authenticated machine event (`source = system`,
+`actor_kind = system`); the assignee is only the beneficiary of the credit and
+the reference. A caller cannot name a human, and Leo/Yoshi `family_role` is a
+profile attribute, never an authentication.
+
+### Retry after the day changes: no backfill, and how the miss is signalled
+
+The date check is against **today** in the household zone. An event for
+yesterday that arrives after midnight answers `422 date_mismatch` and writes
+nothing: not the open occurrence of yesterday, not today's. The same is true
+for a missing/ambiguous occurrence (`no_occurrence` / `ambiguous_occurrence`)
+and for an incomplete session (`not_completed`). Yuvomi does not retry on its
+own, does not create an occurrence and does not move a completion. The **miss
+is signalled only in the response**; the emitter's own retry ledger/alert is the
+place that must surface it, because only it knows whether the fact is still
+worth a human look. A later legitimate event for a new day is a new fact and
+closes exactly that day's occurrence if it exists.
+
+### What the fixture proves and what it cannot
+
+`test:logopedia-completion-intake` proves the receiver against a **declared
+stub** emitter (own identity, own credential, synthetic DB): disabled-by-default
+behaviour, authentication, payload rejection, exact occurrence, attribution,
+single credit, single successor, history causality, replay, manual-first race,
+`502` without half-state plus retry, midnight/DST, and the day-change retry.
+It does **not** prove that AgentOS persists the completion and sends the event.
+That end-to-end piece is missing until an emitter and a service credential
+exist; no route is mounted, nothing runs in production.
+
 ## 3. Upstream contract required before activation
 
 The function stays unexposed until AgentOS provides a canonical completion
@@ -345,15 +401,21 @@ of a live automatic closure.
 | System transition | `test/test-logopedia-system-completion.js` | Config validation, event validation, no/ambiguous occurrence, wrong assignee, foreign series, success, next occurrence, replay, two connections, incomplete delivery then recovery, history shape, no impact on another series. |
 | Attribution | `test/test-logopedia-system-completion.js` | System row has `source=system`, `user_id=beneficiary`, `done_by=null`, `actor_kind=system`, `person_*=null`, `beneficiary_*` set; human and CalDAV projections unchanged. |
 | Durable receipt | same suite | `reference='logopedia:<sessionId>'` on the row and in `completionFeed` / `seriesHistory`; no clinical keys. |
-| Shipped bundle | `test/test-logopedia-bundle-today.js` (Chromium) | Real minified bundle sends `GET /api/logopedia/session/today?date=…` with exactly one date and also asks for history; proxy answers history 403 and never calls AgentOS; after that it renders Oggi, clicks the real parent choice/start path and shows the exercise row (`Lista di Comandi`, stage `Riscaldamento`); browser has only the httpOnly display cookie and no Bearer token/adult session. |
+| Served artifact | `test/test-logopedia-artifact.js` | Committed bytes match the build manifest (source `c00de8b…`, 13 input hashes incl. lockfile `c0dc691c…`, three outputs, 332644 bytes); `logopedia.html` is a byte copy of `index.html`; relative assets, no remote, same-origin client, `history:!1` entry. |
+| Artifact in a browser (mobile) | `test/test-logopedia-bundle-today.js` (Chromium, 390x844, from `dist/`) | Exactly one `GET /session/today?date=…`; **zero** history requests; Oggi + exercise rendered; progress written; completion once; reload restores the completed state; the proxy still refuses history 403 and another day 404 even for a direct fetch; only the httpOnly display cookie, no bearer, no adult session, no overflow. |
+| Upgrade 295→296→297 | `test/test-logopedia-schema-upgrade.js` | Videogames/Agente rows and FKs survive, `reference` arrives (old rows NULL), 296→297 applies only 297, and the rollback fixture (old-shape insert, file copy, no re-run) holds. |
+| Reception adapter | `test/test-logopedia-completion-intake.js` | Disabled by default; 401/400/422 without effect; confirmed event closes exactly one occurrence with one credit, system actor, beneficiary, reference, one successor; replay/manual-first/502+retry; day-change retry closes neither yesterday nor today. |
 | Native writer | `test/test-tasks-recurrence.js`, `test/test-task-completion-writers.js`, `test:task-rotations` chain | The recurrence writer was moved to `server/services/task-recurrence-writer.js`; the existing suites still pass, so the route behaviour is unchanged. |
 
 ### UI compatibility and who sees what
 
-The shipped bundle is not patched (no source, no source map, no build script in
-this repo). It still renders "Date e storico"; the proxy answers that call with
-403, and the data never reaches the kiosk. This is a server-enforced limitation,
-not a hidden UI deletion.
+The served artifact is the build of AgentOS PR #42 (`history: false`): no
+«Oggi / Date e storico» switch, no calendar and no history request at all. It is
+committed byte for byte with its manifest; the old recovered bundle
+(`logopedia-D5DFd2bd.js`, which did ask for history) is gone from this branch.
+The server gate remains the second lock: even a modified client gets 403 for
+history and 404 for another day. The artifact packaging is documented in
+`docs/family/logopedia-today-artifact.md`.
 
 `/api/logopedia` full history is available to **any signed-in household
 member**, not only an administrator. The admin privacy of the Control Center is
@@ -365,15 +427,53 @@ header comment ("a signed-in household member of this fork"). The Yuvomi task
 history endpoint is still governed by task visibility plus `tasks` read
 permission, not by admin status.
 
-Not proven here: that AgentOS emits the event, that the credential is configured,
-that the bundle hides the history entry, or that anything closes automatically
-in production. Those are the wiring and authorization items above.
+Not proven here: that AgentOS persists and emits the completion event, that a
+service credential is configured, that the artifact bytes are served from the
+real trial image (no Docker socket on this machine), or that anything closes
+automatically in production. Those are the wiring and authorization items
+above.
+
+## 4b. Activation, stop and rollback (proposal, none of it executed)
+
+Order for the writer slot after the coordinator's receipt and gate:
+
+1. **Preconditions**: this PR reviewed and green; migration 297 applied by the
+   normal deploy; `sync_config.logopedia_completion` bound to the real series
+   and assignee; an AgentOS emitter plus a service credential exist; the kiosk
+   artifact is served by the image; alerting for `4xx` answers of the emitter
+   is in place.
+2. **Activate the reception only** (not the artifact): construct the adapter
+   with `enabled: true`, the emitter identity and the credential verifier, and
+   reach it through a backend-to-backend path. The transition is still the only
+   writer.
+3. **Observe one real day** with the CC closed: exactly one occurrence, one
+   credit, one successor, one system entry with the reference. A `422` is an
+   alert, not a retry.
+
+**Stop** is separate from **rollback**:
+
+- **Stop the adapter/transport**: disable the intake (flag off / credential
+  revoked). That stops any new automatic closure immediately; the kiosk, the
+  history and the artifact keep working, and no data is rolled back.
+- **Stop the artifact**: serve the previous directory or image tag. The
+  artifact has no data of its own.
+- **Roll back the version**: the previous image ignores `task_completions.reference`
+  (additive, nullable) and no migration is re-run. A blind restore of the whole
+  database after later family writes is **not** part of this plan: it would
+  discard them. If a restore is unavoidable, stop all writers, use the
+  operator's backup/restore path with its rollback copy, and verify with the
+  fixture-qualified checks (`test:logopedia-schema-upgrade`): a 297 file opens
+  in old-shape code, old-shape inserts work, and the restored file does not
+  re-run migrations.
+- **Do not renumber applied migrations** (295/296/297). A future schema change
+  takes 298+.
 
 ## 5. Deliberately unchanged
 
 - Display authorization, pairing and the "only the assignee may tick" rule
   (item 43).
-- Videogames / item 45 branch and files.
+- Videogames (#3) and Agente (#6) migrations, data, guards and tests; this
+  branch carries their `main` state unchanged and only adds 297 on top.
 - Adult profiles and other authorized integrations outside this scope.
 - Migration 297 adds `task_completions.reference` (nullable, no backfill). The
   binding still uses the existing `sync_config` table; no other schema change.

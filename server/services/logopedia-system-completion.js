@@ -197,15 +197,14 @@ function assigneeOf(d, taskId, userId) {
  * @param {object} input.event     { sessionId, occurredOn, completed }
  * @param {Date}   [input.now]     ersetzbar fuer Tests; auch der gebuchte Tag
  * @returns {{ok: true, reason: 'completed', taskId: number, seriesId: number,
- *            beneficiaryUserId: number, sessionId: string}
+ *            beneficiaryUserId: number, sessionId: string, reference: string}
  *          |{ok: false, reason: string}}
  */
 /**
  * @param {{database: any, config: any, event: any, now?: Date}} input
  * @returns {{ok: true, reason: 'completed', taskId: number, seriesId: number,
- *            beneficiaryUserId: number, sessionId: string}
+ *            beneficiaryUserId: number, sessionId: string, reference: string}
  *          |{ok: false, reason: string}}
- *          completed: taskId, seriesId, beneficiaryUserId, sessionId, reference
  */
 export function applyLogopediaSystemCompletion({ database, config, event, now = new Date() }) {
   const d = database;

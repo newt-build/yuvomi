@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "logopedia.today-artifact.v1",
+  "entry": "index.html",
+  "apiBasePath": "/api/logopedia",
+  "assetBase": "./",
+  "target": "logopedia-today (history disabled)",
+  "controls": {
+    "sameOrigin": true,
+    "credentials": "same-origin",
+    "requests": [
+      "GET /api/logopedia/session/today?date=<rome-today>",
+      "GET /api/logopedia/sessions/<sessionId>/progress",
+      "POST /api/logopedia/sessions/<sessionId>/progress",
+      "POST /api/logopedia/sessions/<sessionId>/complete"
+    ],
+    "neverRequests": [
+      "GET /api/logopedia/sessions?from=…&to=…",
+      "GET /api/logopedia/sessions/<other-day>"
+    ]
+  },
+  "source": {
+    "repository": "newt-build/agent-os",
+    "sha": "c00de8bdb5d4cecc1904a21c8f2fc50bde3fad44",
+    "branch": "pr42",
+    "dirtyWorkingTree": false,
+    "entry": "apps/family-kiosk/src/entries/logopediaToday.tsx",
+    "module": "apps/family-kiosk/src/modules/logopedia/LogopediaModule.tsx"
+  },
+  "toolchain": {
+    "node": "v22.23.2",
+    "vite": "8.0.14",
+    "lockfile": "pnpm-lock.yaml",
+    "inputs": [
+      {
+        "path": "pnpm-lock.yaml",
+        "bytes": 405174,
+        "sha256": "c0dc691c50a153c3d1af77c65114162a7a4507e2a2b59852f3f01cefbdf6d0ea"
+      },
+      {
+        "path": "apps/family-kiosk/package.json",
+        "bytes": 1048,
+        "sha256": "8e8d9321f8781adc53b67b99575c7ba69e44ca1510b7db8b17ec3ec7c1e7288d"
+      },
+      {
+        "path": "apps/family-kiosk/logopedia-today.html",
+        "bytes": 417,
+        "sha256": "ef7411f691fcab21c33c81dd6960d78d00d318d6e1e8f9c9515b6bea1e99c14f"
+      },
+      {
+        "path": "apps/family-kiosk/vite.logopedia.config.ts",
+        "bytes": 1208,
+        "sha256": "b4bb3c77387f6a391b7c2939b17fa35d431ffed60256061ad05f08b20fc0c9a0"
+      },
+      {
+        "path": "apps/family-kiosk/src/entries/logopediaToday.tsx",
+        "bytes": 939,
+        "sha256": "292e6e91450bb8e351e7ee76270e999ab4df21aa9a802ce10f2c2bdedf3932cb"
+      },
+      {
+        "path": "apps/family-kiosk/src/entries/logopediaToday.css",
+        "bytes": 753,
+        "sha256": "31d0b71c22ae5bcb33294bee7bcbf7c9ce90f1f2181df96825774f0f54548739"
+      },
+      {
+        "path": "apps/family-kiosk/src/modules/logopedia/LogopediaModule.tsx",
+        "bytes": 31506,
+        "sha256": "8d35f6b1f6819429d6418584325d04a9c28efdc1fee5f7ee4b4331858013fdd4"
+      },
+      {
+        "path": "apps/family-kiosk/src/modules/logopedia/LogopediaModule.css",
+        "bytes": 8919,
+        "sha256": "0a13b9fa9ee494dbc238565426b5774fb83bab6b39d7140716f31b753e9b3105"
+      },
+      {
+        "path": "apps/family-kiosk/src/data/logopediaClient.ts",
+        "bytes": 11558,
+        "sha256": "c6c4b4ad8c1156d1d49f47cc8773ce1ccc3b8fc442300f4d5a6d338e514d0b40"
+      },
+      {
+        "path": "apps/family-kiosk/src/data/logopediaStorage.ts",
+        "bytes": 6769,
+        "sha256": "6a7bf65723e5301c5635209053be7f8931e6cbade32380d3ba8019141070b915"
+      },
+      {
+        "path": "apps/family-kiosk/src/data/logopediaDates.ts",
+        "bytes": 1436,
+        "sha256": "3ab91f746d6be0f312fb3c873c62aef49d9c4b741038555d7e584cf284512655"
+      },
+      {
+        "path": "apps/family-kiosk/scripts/build-logopedia-today.mjs",
+        "bytes": 5709,
+        "sha256": "f057bc98f0d9f2669e3c8a76acf56e36385cd6ff3a1bef4e01f78987099ec829"
+      },
+      {
+        "path": "packages/logopedia/package.json",
+        "bytes": 651,
+        "sha256": "dbf35a14abb9974e782fcdf475192db26bc7cf22cc637683dbcf9caa53eeb7f4"
+      }
+    ]
+  },
+  "command": "pnpm --filter @agent-os/family-kiosk run build:logopedia-today",
+  "outputs": [
+    {
+      "path": "assets/logopedia-today-BkQyG0vZ.js",
+      "bytes": 321156,
+      "sha256": "7c4a91063a382eb66c3f2e9b4b8ce253359a3714e214e0e88497ce55be25d90b"
+    },
+    {
+      "path": "assets/logopedia-today-edmcSfUn.css",
+      "bytes": 10969,
+      "sha256": "baa0fa926d7b4fe079f1ca3c1a4943c355d492bbe8143749556d6b6ff05e9717"
+    },
+    {
+      "path": "index.html",
+      "bytes": 519,
+      "sha256": "9815df153f7aa4795bec81210bcba5892583a08e24a2451ba29d86332d05739f"
+    }
+  ],
+  "totalBytes": 332644,
+  "builtAt": "2026-12-07T18:22:18.775Z"
+}
