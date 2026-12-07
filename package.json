@@ -542,6 +542,7 @@
     "test:logopedia-schema-upgrade": "node scripts/with-env.mjs DB_PATH=:memory: node --test test/test-logopedia-schema-upgrade.js",
     "test:logopedia-completion-intake": "node scripts/with-env.mjs DB_PATH=:memory: node --test test/test-logopedia-completion-intake.js",
     "test:logopedia-intake-unmounted": "node scripts/check-logopedia-intake-unmounted.mjs",
+    "test:logopedia-rollback-guard": "node scripts/with-env.mjs DB_PATH=:memory: node --test test/test-logopedia-rollback-guard.js",
     "test:logopedia-bundle-today": "node scripts/with-env.mjs DB_PATH=:memory: node --test test/test-logopedia-bundle-today.js",
     "test:contact-identity-guard": "node test/test-contact-identity-guard.js",
     "test:family-routes": "node --test test/test-family-routes.js",

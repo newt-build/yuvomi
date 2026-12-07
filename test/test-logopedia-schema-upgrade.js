@@ -163,7 +163,7 @@ test('296 -> 297: eine bereits initialisierte Datenbank bekommt nur noch 297', (
   db.close();
 });
 
-test('ZURUECK: Backup-Kopie auf 297, altes Schreibmuster und Wiederherstellung ohne neuen Lauf', () => {
+test('ZURUECK: Backup-Kopie auf 297, altes Schreibmuster und Wiederherstellung ohne neuen Lauf (nicht: Start der alten Version)', () => {
   const dir = tempDir('yuvomi-logopedia-upgrade-');
   const file = path.join(dir, 'yuvomi.db');
   const db = new Database(file);
@@ -182,7 +182,10 @@ test('ZURUECK: Backup-Kopie auf 297, altes Schreibmuster und Wiederherstellung o
   const backup = path.join(dir, 'backup.db');
   fs.copyFileSync(file, backup);
 
-  // 1) Alte Code-Version (kennt `reference` nicht) liest und schreibt weiter.
+  // 1) Ein SCHREIBER, der `reference` nicht kennt (das alte Muster), liest und
+  //    schreibt weiter. Das ist eine Aussage ueber das SCHEMA, nicht ueber den
+  //    Start der alten Version: die vorige Revision verweigert den Start auf
+  //    297 (siehe test:logopedia-rollback-guard und den Runbook-Abschnitt).
   const old = new Database(file);
   old.pragma('foreign_keys = ON');
   assert.deepEqual(old.prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1').get(), { version: 297 });

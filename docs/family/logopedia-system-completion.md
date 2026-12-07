@@ -293,12 +293,16 @@ design, and this is not a second archive of progress.
 
 Compatibility and rollback:
 
-- Old code ignores the new column; old rows read `NULL`. No backfill, no data
-  rewrite, no index required for correctness (the completion row is found by
-  `task_id`).
-- Reverting this PR leaves a nullable column behind; that is harmless. A
-  platform with SQLite `DROP COLUMN` can remove it, but the default rollback is
-  code-only.
+- Old rows read `NULL`; a writer that does not know the column still works
+  against the 297 schema (fixture-qualified). No backfill, no data rewrite, no
+  index required for correctness (the completion row is found by `task_id`).
+- **The previous build does NOT start on a 297 database.** `init()` refuses an
+  unknown migration (`[DB] This database was written by a newer Yuvomi …`, exit
+  1) and `checkBackupFile()` refuses a 297 backup (`backup_newer_version`); both
+  measured with the previous revision `5483bb1f` itself. So a version rollback
+  is previous image **plus** the pre-update backup at schema 296 — never a
+  code-only downgrade and never a blind restore after later family writes. See
+  "Activation, stop and rollback" below.
 - Numbering follows the coordinated order. `main` (`5483bb1f`) already carries
   Videogames #3 as 295 and Agente #6 as 296; this branch was rebased onto that
   `main` and takes the first free number, **297**, updating the SQL, the schema
@@ -457,14 +461,46 @@ Order for the writer slot after the coordinator's receipt and gate:
   history and the artifact keep working, and no data is rolled back.
 - **Stop the artifact**: serve the previous directory or image tag. The
   artifact has no data of its own.
-- **Roll back the version**: the previous image ignores `task_completions.reference`
-  (additive, nullable) and no migration is re-run. A blind restore of the whole
-  database after later family writes is **not** part of this plan: it would
-  discard them. If a restore is unavoidable, stop all writers, use the
-  operator's backup/restore path with its rollback copy, and verify with the
-  fixture-qualified checks (`test:logopedia-schema-upgrade`): a 297 file opens
-  in old-shape code, old-shape inserts work, and the restored file does not
-  re-run migrations.
+- **Roll back the version — NOT code-only.** Measured with the previous
+  revision's own source and real `server/index.js` (`main` `5483bb1f`, knows up
+  to 296), in isolation on fixture databases:
+
+  | Database | Previous revision |
+  | --- | --- |
+  | schema 296 | starts (`Connected: … | Schema v296`) |
+  | schema 297 | **refuses**: `[DB] This database was written by a newer Yuvomi … Running an older version on a newer database is not supported`, exit 1 |
+  | schema 297 + `DB_ALLOW_NEWER_SCHEMA=1` | starts with the explicit warning that writes may be lost — unsupported emergency switch |
+  | schema 298 (synthetic) | **refuses** with the same message |
+  | `checkBackupFile()` on a 297 backup | **refuses** with `backup_newer_version` |
+  | `checkBackupFile()` on a 296 backup | accepts (version 296) |
+
+  Commands (reproducible; the fixture databases are synthetic, no live data):
+
+  ```sh
+  git worktree add --detach /tmp/yv5483 5483bb1f
+  ln -s "$PWD/node_modules" /tmp/yv5483/node_modules
+  # build 296/297/298 fixtures with this branch's migrations, then:
+  cd /tmp/yv5483
+  DB_PATH=/tmp/rollback-fixture/db296.sqlite PORT=0 BIND_ADDRESS=127.0.0.1 \
+    SESSION_SECRET=… BACKUP_ENABLED=false DB_ENCRYPTION_AUTO_KEY=false \
+    YUVOMI_DEV_FRONTEND=vite node server/index.js        # starts
+  DB_PATH=/tmp/rollback-fixture/db297.sqlite … node server/index.js  # exit 1
+  ```
+
+  Therefore: after 297 has been applied, rolling back to the previous image
+  requires the previous image **and** the backup taken **before** the update
+  (schema 296), which the old build accepts. A blind restore of that backup
+  after later family writes would discard them and is **not** part of this
+  plan: stop all writers, use the operator's backup/restore path with its
+  rollback copy, and expect the old build to refuse a 297 file and a 297
+  backup. `DB_ALLOW_NEWER_SCHEMA=1` is documented as an at-your-own-risk
+  emergency, never the runbook.
+- Fixture qualification in the repo: `test:logopedia-schema-upgrade` proves the
+  schema tolerates an old-style **writer** and that a 297 file reopens without
+  re-running migrations — not that the old build starts.
+  `test:logopedia-rollback-guard` proves the real `init()`/`checkBackupFile()`
+  refusal on the running build with a synthetic future migration; the previous
+  revision was measured by hand above because CI clones shallow.
 - **Do not renumber applied migrations** (295/296/297). A future schema change
   takes 298+.
 
