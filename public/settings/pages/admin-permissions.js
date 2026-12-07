@@ -360,8 +360,12 @@ function deviationChips() {
 }
 
 export function capabilityDeviationHtml(item, view = {}) {
+  // Der Chip vergleicht gegen den EFFEKTIVEN Standard des Subjekts, nicht
+  // gegen den ausgelieferten einer Capability: fuer einen Agenten ist 'none'
+  // der Standard, und sieben ererbte 'allow' waeren sieben falsche Chips.
+  item = { ...item, default: capabilityDefault(item) };
   const access = effectiveCapabilityAccess(item, view);
-  if (!isPermissionDeviation(item, access, capabilityDefault(item))) return '';
+  if (!isPermissionDeviation(item, access)) return '';
   const label = view.label ?? capabilityLabel(item);
   const icon = access === 'allow' ? 'tags' : 'eye-off';
   return `<span class="perm-summary__chip perm-summary__chip--widget"><i data-lucide="${icon}" aria-hidden="true"></i>${esc(label)} · ${esc(accessShort(access))}</span>`;
