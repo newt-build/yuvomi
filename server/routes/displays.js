@@ -205,6 +205,9 @@ peopleRouter.get('/people', (req, res) => {
         avatar_color: row.avatar_color,
         avatar_data: row.avatar_data,
         can_tick_off: admin || modules.tasks === 'write',
+        // Familien-Fork: das Tablet waehlt auch fuer die Videogiochi eine Person
+        // (Gradimento, Zustand) - dieselbe Aufloesung wie die Schreibroute.
+        can_rate: admin || modules.videogames === 'write',
         can_redeem: (admin || modules.rewards === 'write') && isEnrolled(d, row.id),
       };
     });

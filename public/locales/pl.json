@@ -195,7 +195,8 @@
         "rewards": "Nagrody",
         "pantry": "Spiżarnia",
         "inventory": "Inwentarz",
-        "schedule": "Grafik"
+        "schedule": "Grafik",
+        "videogames": "Gry wideo"
     },
     "search": {
         "emptyHint": "Pisz, aby przejść do obszaru lub coś utworzyć. Od 2 znaków znajdziesz też swoje wpisy, nawet po fragmentach słów.",
@@ -2627,7 +2628,8 @@
             "dashboard": "Pulpit",
             "search": "Szukaj",
             "inventory": "Inwentarz",
-            "waste": "Odbiór odpadów"
+            "waste": "Odbiór odpadów",
+            "videogames": "Gry wideo"
         },
         "ics": {
             "title": "Subskrypcje ICS",
@@ -7255,5 +7257,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Wybierz postacie i zaktualizuj zdjęcia profilowe rodziny."
+    },
+    "videogames": {
+        "title": "Gry wideo",
+        "adminModuleLabel": "Gry wideo (admin)"
     }
 }

@@ -177,7 +177,8 @@
         "rewards": "Ödüller",
         "pantry": "Kiler",
         "inventory": "Envanter",
-        "schedule": "Vardiya planı"
+        "schedule": "Vardiya planı",
+        "videogames": "Video oyunları"
     },
     "dashboard": {
         "title": "Genel Bakış",
@@ -2288,7 +2289,8 @@
             "dashboard": "Genel Bakış",
             "search": "Ara",
             "inventory": "Envanter",
-            "waste": "Atık toplama"
+            "waste": "Atık toplama",
+            "videogames": "Video oyunları"
         },
         "ics": {
             "title": "ICS Abonelikleri",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Karakterleri seç ve ailenin profil resimlerini güncelle."
+    },
+    "videogames": {
+        "title": "Video oyunları",
+        "adminModuleLabel": "Video oyunları (admin)"
     }
 }

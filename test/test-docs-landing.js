@@ -1640,7 +1640,7 @@ test('der Wahl-zuerst-Guard erkennt den Schaden, gegen den er gebaut ist', () =>
 const PAGE_MODULE = {
   f_tasks: 'tasks', m_cal: 'calendar', m_sched: 'schedule', m_notes: 'notes', m_contacts: 'contacts',
   f_meals: 'meals', m_recipes: 'recipes', m_shop: 'shopping', m_pantry: 'pantry',
-  m_house: 'housekeeping', m_waste: 'waste', m_docs: 'documents', m_inv: 'inventory', m_rewards: 'rewards',
+  m_video: 'videogames', m_house: 'housekeeping', m_waste: 'waste', m_docs: 'documents', m_inv: 'inventory', m_rewards: 'rewards',
   f_health: 'health', m_bday: 'birthdays', f_budget: 'budget',
   m_family: null, m_rem: null, m_api: null, m_backup: null,
 };
@@ -1790,7 +1790,7 @@ test('der Menuegruppen-Guard erkennt den Schaden, gegen den er gebaut ist', () =
     + '</div><button id="modToggle">';
   const healthy = page([
     // R19 (Ulas 2026-10-16): Belohnungen unter Planen, Schichtplan am Ende.
-    ['plan', ['f_tasks', 'm_cal', 'm_rewards', 'm_notes', 'm_sched']],
+    ['plan', ['f_tasks', 'm_cal', 'm_video', 'm_rewards', 'm_notes', 'm_sched']],
     ['household', ['f_meals', 'm_recipes', 'm_shop', 'm_pantry', 'm_house', 'm_waste', 'm_docs', 'm_inv']],
     ['people', ['f_health', 'm_contacts', 'm_bday']],
     ['finance', ['f_budget']],
@@ -1807,9 +1807,9 @@ test('der Menuegruppen-Guard erkennt den Schaden, gegen den er gebaut ist', () =
   assert.match(found, /m_backup: steht nicht im Menue, aber in der Gruppe people/);
   assert.match(found, /m_new: ohne Zuordnung/);
   // Vertauschte Reihenfolge innerhalb einer Gruppe.
-  const swapped = healthy.replace('<h4 data-t="m_cal_t">x</h4><h4 data-t="m_rewards_t">x</h4>',
-    '<h4 data-t="m_rewards_t">x</h4><h4 data-t="m_cal_t">x</h4>');
-  assert.match(navGroupProblems(swapped, ROUTER()).join('\n'), /plan: Reihenfolge rewards, calendar/);
+  const swapped = healthy.replace('<h4 data-t="m_cal_t">x</h4><h4 data-t="m_video_t">x</h4>',
+    '<h4 data-t="m_video_t">x</h4><h4 data-t="m_cal_t">x</h4>');
+  assert.match(navGroupProblems(swapped, ROUTER()).join('\n'), /plan: Reihenfolge videogames, calendar/);
   // Das ausfuehrliche Modul rutscht aus der Spitze seiner Gruppe.
   const featLate = healthy.replace('<h4 data-t="f_tasks_t">x</h4><h4 data-t="m_cal_t">x</h4>',
     '<h4 data-t="m_cal_t">x</h4><h4 data-t="f_tasks_t">x</h4>');

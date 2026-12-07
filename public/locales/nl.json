@@ -177,7 +177,8 @@
         "rewards": "Beloningen",
         "pantry": "Voorraad",
         "inventory": "Inventaris",
-        "schedule": "Dienstrooster"
+        "schedule": "Dienstrooster",
+        "videogames": "Videogames"
     },
     "dashboard": {
         "title": "Overzicht",
@@ -2398,7 +2399,8 @@
             "dashboard": "Overzicht",
             "search": "Zoeken",
             "inventory": "Inventaris",
-            "waste": "Afvalinzameling"
+            "waste": "Afvalinzameling",
+            "videogames": "Videogames"
         },
         "ics": {
             "title": "ICS-abonnementen",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Kies personages en werk de profielfoto’s van het gezin bij."
+    },
+    "videogames": {
+        "title": "Videogames",
+        "adminModuleLabel": "Videogames (admin)"
     }
 }

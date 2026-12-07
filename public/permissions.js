@@ -37,6 +37,7 @@ const NAV_TO_MODULE = Object.freeze({
   waste: 'waste',
   rewards: 'rewards',
   health: 'health',
+  videogames: 'videogames',
 });
 
 /** third-party-{id} → ext:{id} */

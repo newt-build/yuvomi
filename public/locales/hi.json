@@ -177,7 +177,8 @@
         "rewards": "पुरस्कार",
         "pantry": "भंडार",
         "inventory": "इन्वेंटरी",
-        "schedule": "शिफ़्ट शेड्यूल"
+        "schedule": "शिफ़्ट शेड्यूल",
+        "videogames": "वीडियो गेम"
     },
     "dashboard": {
         "title": "डैशबोर्ड",
@@ -2288,7 +2289,8 @@
             "dashboard": "डैशबोर्ड",
             "search": "खोज",
             "inventory": "इन्वेंटरी",
-            "waste": "कचरा संग्रहण"
+            "waste": "कचरा संग्रहण",
+            "videogames": "वीडियो गेम"
         },
         "ics": {
             "title": "ICS सदस्यताएं",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "अवतार",
         "description": "पात्र चुनें और परिवार की प्रोफ़ाइल तस्वीरें अपडेट करें।"
+    },
+    "videogames": {
+        "title": "वीडियो गेम",
+        "adminModuleLabel": "वीडियो गेम (admin)"
     }
 }

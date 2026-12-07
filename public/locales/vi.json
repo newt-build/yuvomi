@@ -177,7 +177,8 @@
         "rewards": "Phần thưởng",
         "pantry": "Kho dự trữ",
         "inventory": "Tài sản",
-        "schedule": "Lịch làm việc"
+        "schedule": "Lịch làm việc",
+        "videogames": "Trò chơi điện tử"
     },
     "dashboard": {
         "title": "Tổng quan",
@@ -2398,7 +2399,8 @@
             "dashboard": "Tổng quan",
             "search": "Tìm kiếm",
             "inventory": "Tài sản",
-            "waste": "Thu gom rác"
+            "waste": "Thu gom rác",
+            "videogames": "Trò chơi điện tử"
         },
         "ics": {
             "title": "Đăng ký ICS",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Ảnh đại diện",
         "description": "Chọn nhân vật và cập nhật ảnh hồ sơ của gia đình."
+    },
+    "videogames": {
+        "title": "Trò chơi điện tử",
+        "adminModuleLabel": "Trò chơi điện tử (admin)"
     }
 }

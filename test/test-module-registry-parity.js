@@ -39,7 +39,10 @@ function arrayLiteral(source, name) {
 function objectKeys(source, name) {
   const match = source.match(new RegExp(`${name}\\s*=\\s*(?:Object\\.freeze\\()?\\{([\\s\\S]*?)\\}`));
   assert.ok(match, `${name} nicht gefunden`);
-  return [...match[1].matchAll(/^\s*([A-Za-z_][\w-]*)\s*:/gm)].map((m) => m[1]);
+  // Auch QUOTIERTE Schluessel: ein Modulname mit Bindestrich (`videogames-admin`,
+  // die Schreibweise der Spec) ist als Identifier nicht moeglich, als
+  // String-Schluessel aber korrekt. Unquoted bleibt die Regel fuer alles andere.
+  return [...match[1].matchAll(/^\s*['"]?([A-Za-z_][\w-]*)['"]?\s*:/gm)].map((m) => m[1]);
 }
 
 // --------------------------------------------------------------------------
@@ -178,6 +181,7 @@ const README_HEADINGS = {
   rewards: 'Rewards',
   housekeeping: 'Housekeeping',
   waste: 'Waste collection',
+  videogames: 'Videogames',
 };
 
 /** Die fett gesetzten Ueberschriften der Modultabelle, in Dokumentreihenfolge. */

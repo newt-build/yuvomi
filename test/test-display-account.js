@@ -389,7 +389,7 @@ test('die Rechte-Nutzlast traegt die Scope-Liste als Modulrechte', async () => {
     assert.equal(modules[key], 'none', `${key} muss gesperrt sein`);
   }
   // Familien-Fork: diese Module liest das Tablett seit 2026-11-14.
-  for (const key of ['documents', 'notes', 'shopping', 'meals', 'pantry', 'waste']) {
+  for (const key of ['documents', 'notes', 'shopping', 'meals', 'pantry', 'waste', 'videogames']) {
     assert.ok(modules[key] === 'read', `${key} muss lesbar sein, war ${modules[key]}`);
   }
   // Missioni und Propositi sind keine Rechte-Module (wie die Suche): sie haengen
@@ -1283,7 +1283,7 @@ test('der Hinweis in den Einstellungen nennt genau die Bereiche, die ein Display
   // Familien-Fork (2026-11-14): Kueche, Haushalt, Papiere und Notizen sind am
   // Tablett lesbar und stehen deshalb auch im Hinweis.
   const BEREICHE = ['calendar', 'tasks', 'rewards', 'weather',
-    'documents', 'meals', 'shopping', 'pantry', 'waste', 'notes'];
+    'documents', 'meals', 'shopping', 'pantry', 'waste', 'notes', 'videogames'];
   const { DISPLAY_AREA_MODULES } = await import('../server/display-scopes.js');
 
   const liste = await admin('GET', '/displays');

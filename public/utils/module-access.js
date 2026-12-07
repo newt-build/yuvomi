@@ -173,6 +173,7 @@ export const SCOPE_MODULES = Object.freeze([
   { key: 'family',       prefixes: ['family'] },
   { key: 'dashboard',    prefixes: ['dashboard', 'quick-links'] },
   { key: 'search',       prefixes: ['search'] },
+  { key: 'videogames',       prefixes: ['videogames'] },
 ].map((mod) => Object.freeze({ key: mod.key, prefixes: Object.freeze(mod.prefixes) })));
 
 const PREFIX_TO_MODULE = new Map(

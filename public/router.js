@@ -134,6 +134,7 @@ const ROUTES = [
   { path: '/',         page: '/pages/dashboard.js', requiresAuth: true, module: 'dashboard', titleKey: 'dashboard.title' },
   { path: '/tasks',    page: '/pages/tasks.js',     requiresAuth: true, module: 'tasks',     titleKey: 'nav.tasks' },
   { path: '/timers', page: '/pages/family-timers.js', requiresAuth: true, module: 'tasks', style: '/styles/family-timers.css', titleKey: 'familyTimer.title' },
+  { path: '/videogames', page: '/pages/videogames.js', requiresAuth: true, module: 'videogames', style: '/styles/videogames.css', titleKey: 'videogames.title' },
   { path: '/missions', page: '/pages/missions.js', requiresAuth: true, module: 'tasks', style: '/styles/missions.css', titleKey: 'missions.title' },
   { path: '/shopping', page: '/pages/shopping.js',  requiresAuth: true, module: 'shopping',  titleKey: 'nav.shopping' },
   { path: '/meals',    page: '/pages/meals.js',     requiresAuth: true, module: 'meals',     titleKey: 'nav.meals' },
@@ -4426,6 +4427,7 @@ function navItems({ catalog = false } = {}) {
       { path: '/timers', label: t('familyTimer.title'), icon: 'clock', module: 'tasks' },
       { path: '/settings/avatars', label: t('familyAvatar.title'), icon: 'smile', module: 'settings' },
       { path: '/missions', label: t('missions.title'), icon: 'target', module: 'tasks' },
+      { path: '/videogames', label: t('nav.videogames'), icon: 'gamepad', module: 'videogames' },
       { path: '/rewards',  label: t('nav.rewards'),   icon: MODULE_ICON.rewards,   module: 'rewards' },
       // Kueche, Haushalt, Papiere und Notizen: dieselben Server-Scopes. Notizen
       // bleiben serverseitig auf haushaltsweite Zeilen beschraenkt.
@@ -4466,6 +4468,7 @@ function navItems({ catalog = false } = {}) {
     { path: '/tasks',     label: t('nav.tasks'),     module: 'tasks',     section: NAV_SECTION.plan },
     { path: '/timers', icon: 'clock', label: t('familyTimer.title'), module: 'tasks', section: NAV_SECTION.plan },
     { path: '/missions', icon: 'target', label: t('missions.title'), module: 'tasks', section: NAV_SECTION.plan },
+    { path: '/videogames', icon: 'gamepad', label: t('nav.videogames'), module: 'videogames', section: NAV_SECTION.plan },
     { path: '/rewards',   label: t('nav.rewards'),   module: 'rewards',   section: NAV_SECTION.plan },
     { path: '/notes',     label: t('nav.notes'),     module: 'notes',     section: NAV_SECTION.plan },
     { path: '/schedule',  label: t('nav.schedule'),  module: 'schedule',  section: NAV_SECTION.plan },

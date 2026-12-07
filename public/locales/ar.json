@@ -204,7 +204,8 @@
         "rewards": "المكافآت",
         "pantry": "المؤن",
         "inventory": "المقتنيات",
-        "schedule": "جدول المناوبات"
+        "schedule": "جدول المناوبات",
+        "videogames": "ألعاب الفيديو"
     },
     "dashboard": {
         "title": "لوحة التحكم",
@@ -2562,7 +2563,8 @@
             "dashboard": "لوحة التحكم",
             "search": "بحث",
             "inventory": "المقتنيات",
-            "waste": "جمع النفايات"
+            "waste": "جمع النفايات",
+            "videogames": "ألعاب الفيديو"
         },
         "ics": {
             "title": "اشتراكات ICS",
@@ -7428,5 +7430,9 @@
     "familyAvatar": {
         "title": "الصور الرمزية",
         "description": "اختر الشخصيات وحدّث صور الملف الشخصي للأسرة."
+    },
+    "videogames": {
+        "title": "ألعاب الفيديو",
+        "adminModuleLabel": "ألعاب الفيديو (admin)"
     }
 }

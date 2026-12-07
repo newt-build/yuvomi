@@ -195,7 +195,8 @@
         "rewards": "Нагороди",
         "pantry": "Запаси",
         "inventory": "Інвентар",
-        "schedule": "Графік змін"
+        "schedule": "Графік змін",
+        "videogames": "Відеоігри"
     },
     "dashboard": {
         "title": "Огляд",
@@ -2470,7 +2471,8 @@
             "dashboard": "Огляд",
             "search": "Пошук",
             "inventory": "Інвентар",
-            "waste": "Вивезення сміття"
+            "waste": "Вивезення сміття",
+            "videogames": "Відеоігри"
         },
         "ics": {
             "title": "ICS-підписки",
@@ -7255,5 +7257,9 @@
     "familyAvatar": {
         "title": "Аватар",
         "description": "Вибери персонажів і онови фотографії профілю родини."
+    },
+    "videogames": {
+        "title": "Відеоігри",
+        "adminModuleLabel": "Відеоігри (admin)"
     }
 }
