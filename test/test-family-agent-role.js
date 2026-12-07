@@ -551,58 +551,88 @@ test('the client keeps one list: agent only in member administration, never in a
 // Vorbereitete, disabilitierte Agenten-Identitaet (Follow-up Family #49)
 // --------------------------------------------------------------------------
 test('admin provisions two distinct disabled agent identities without any access material', async () => {
-  const first = await call('POST', '/auth/users', {
-    body: { username: 'prov-leo', display_name: 'Prov Leo', family_role: 'agent', provision: 'disabled-agent' },
-  });
-  assert.equal(first.status, 201, JSON.stringify(first.body));
-  const second = await call('POST', '/auth/users', {
-    body: { username: 'prov-yoshi', display_name: 'Prov Yoshi', family_role: 'agent', provision: 'disabled-agent' },
-  });
-  assert.equal(second.status, 201, JSON.stringify(second.body));
+  // Rolle/Agent traegt im Haushalt bewusst ein EXPLIZITES Modul-Grant (tasks
+  // write). Das ist legitim und bleibt bestehen; der Test setzt es fuer diesen
+  // Lauf deterministisch und stellt den vorherigen Stand danach wieder her.
+  // So haengt er weder davon ab, dass eine fruehere Suite das Grant entfernt
+  // hat, noch behauptet er "null Module" als Invariante.
+  const roleRows = db.prepare(`
+    SELECT resource_type, resource_key, access
+      FROM access_permissions WHERE subject_type = 'role' AND subject_id = 'agent'
+  `).all();
+  const restoreRole = () => {
+    db.prepare("DELETE FROM access_permissions WHERE subject_type = 'role' AND subject_id = 'agent'").run();
+    const ins = db.prepare(`
+      INSERT INTO access_permissions (subject_type, subject_id, resource_type, resource_key, access)
+      VALUES ('role', 'agent', ?, ?, ?)
+    `);
+    for (const row of roleRows) ins.run(row.resource_type, row.resource_key, row.access);
+  };
+  db.prepare("DELETE FROM access_permissions WHERE subject_type = 'role' AND subject_id = 'agent'").run();
+  db.prepare(`
+    INSERT INTO access_permissions (subject_type, subject_id, resource_type, resource_key, access)
+    VALUES ('role', 'agent', 'module', 'tasks', 'write')
+  `).run();
 
-  const ids = [first.body.user.id, second.body.user.id];
-  assert.notEqual(ids[0], ids[1], 'zwei eigene Identitaeten, keine Wiederverwendung');
-  for (const [index, res] of [first, second].entries()) {
-    const id = ids[index];
-    assert.equal(res.body.user.family_role, 'agent');
-    assert.equal(res.body.user.role, 'member');
-    assert.ok(res.body.user.deactivated_at, 'die Zeile ist von Anfang an deaktiviert');
-    assert.equal(res.body.user.email, null);
-    const row = db.prepare('SELECT password_hash, deactivated_at, role, family_role FROM users WHERE id = ?').get(id);
-    assert.equal(row.password_hash, DISABLED_AGENT_PASSWORD_SENTINEL, 'kein Passwort, kein SSO-Platzhalter');
-    assert.equal(row.role, 'member');
-    assert.equal(row.family_role, 'agent');
-    assert.ok(row.deactivated_at);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contacts WHERE family_user_id = ?').get(id).n, 0);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM birthdays WHERE family_user_id = ?').get(id).n, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM access_permissions WHERE subject_type = 'user' AND subject_id = ?").get(String(id)).n, 0);
-    assert.equal(isHouseholdMember(id, { db }), false);
-    const resolved = resolvePermissions(db, { id, role: 'member', family_role: 'agent' });
-    assert.equal(resolved.admin, false);
-    assert.ok(Object.values(resolved.modules).every((value) => value === 'none'));
-    assert.ok(Object.values(resolved.capabilities).every((value) => value === 'none'));
-  }
+  try {
+    const first = await call('POST', '/auth/users', {
+      body: { username: 'prov-leo', display_name: 'Prov Leo', family_role: 'agent', provision: 'disabled-agent' },
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const second = await call('POST', '/auth/users', {
+      body: { username: 'prov-yoshi', display_name: 'Prov Yoshi', family_role: 'agent', provision: 'disabled-agent' },
+    });
+    assert.equal(second.status, 201, JSON.stringify(second.body));
 
-  const adminList = await call('GET', '/auth/users');
-  for (const id of ids) {
-    const row = adminList.body.data.find((/** @type {any} */ u) => u.id === id);
-    assert.ok(row, 'Admin sieht die vorbereitete Identitaet');
-    assert.equal(row.family_role, 'agent');
-    assert.ok(row.deactivated_at);
-    assert.equal(row.is_household_member, false);
-  }
-  const memberList = await call('GET', '/auth/users', { as: BEN });
-  for (const id of ids) assert.equal(memberList.body.data.some((/** @type {any} */ u) => u.id === id), false);
+    const ids = [first.body.user.id, second.body.user.id];
+    assert.notEqual(ids[0], ids[1], 'zwei eigene Identitaeten, keine Wiederverwendung');
+    for (const [index, res] of [first, second].entries()) {
+      const id = ids[index];
+      assert.equal(res.body.user.family_role, 'agent');
+      assert.equal(res.body.user.role, 'member');
+      assert.equal(res.body.user.sso_only, false, 'kein SSO-Platzhalter');
+      assert.ok(res.body.user.deactivated_at, 'die Zeile ist von Anfang an deaktiviert');
+      assert.equal(res.body.user.email, null);
+      const row = db.prepare('SELECT password_hash, deactivated_at, role, family_role FROM users WHERE id = ?').get(id);
+      assert.equal(row.password_hash, DISABLED_AGENT_PASSWORD_SENTINEL, 'kein Passwort, kein SSO-Platzhalter');
+      assert.equal(row.role, 'member');
+      assert.equal(row.family_role, 'agent');
+      assert.ok(row.deactivated_at);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contacts WHERE family_user_id = ?').get(id).n, 0);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM birthdays WHERE family_user_id = ?').get(id).n, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM access_permissions WHERE subject_type = 'user' AND subject_id = ?").get(String(id)).n, 0);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE subject_user_id = ?').get(id).n, 0);
+      assert.equal(isHouseholdMember(id, { db }), false);
+      const resolved = resolvePermissions(db, { id, role: 'member', family_role: 'agent' });
+      assert.equal(resolved.admin, false);
+      assert.equal(resolved.modules.tasks, 'write', 'das ausdrueckliche Rollen-Grant bleibt gueltig');
+      // Ein Rollen-Grant gibt dem deaktivierten Konto keinen Zugang; die
+      // Sitzungs-/Token-Sperre steht in den Tests weiter unten.
+    }
 
-  for (const path of ['/family/members']) {
-    const list = await call('GET', path);
-    assert.equal(list.status, 200);
-    for (const id of ids) assert.equal(list.body.data.some((/** @type {any} */ u) => u.id === id), false);
+    const adminList = await call('GET', '/auth/users');
+    for (const id of ids) {
+      const row = adminList.body.data.find((/** @type {any} */ u) => u.id === id);
+      assert.ok(row, 'Admin sieht die vorbereitete Identitaet');
+      assert.equal(row.family_role, 'agent');
+      assert.ok(row.deactivated_at);
+      assert.equal(row.is_household_member, false);
+    }
+    const memberList = await call('GET', '/auth/users', { as: BEN });
+    for (const id of ids) assert.equal(memberList.body.data.some((/** @type {any} */ u) => u.id === id), false);
+
+    for (const path of ['/family/members']) {
+      const list = await call('GET', path);
+      assert.equal(list.status, 200);
+      for (const id of ids) assert.equal(list.body.data.some((/** @type {any} */ u) => u.id === id), false);
+    }
+    const options = await call('GET', '/tasks/meta/options');
+    for (const id of ids) assert.equal(options.body.users.some((/** @type {any} */ u) => u.id === id), false);
+    const people = await call('GET', '/displays/people');
+    for (const id of ids) assert.equal(people.body.data.some((/** @type {any} */ u) => u.id === id), false);
+  } finally {
+    restoreRole();
   }
-  const options = await call('GET', '/tasks/meta/options');
-  for (const id of ids) assert.equal(options.body.users.some((/** @type {any} */ u) => u.id === id), false);
-  const people = await call('GET', '/displays/people');
-  for (const id of ids) assert.equal(people.body.data.some((/** @type {any} */ u) => u.id === id), false);
 });
 
 test('the disabled-agent branch refuses people, credentials, contacts and every privilege', async () => {
@@ -699,6 +729,34 @@ test('an error during deactivation rolls the insertion back and leaves no active
   }
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, before, 'die Transaktion hat die Zeile zurueckgerollt');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE username = 'prov-atomic'").get().n, 0);
+});
+
+test('an admin PATCH with a password cannot make a disabled agent signable or open a session', async () => {
+  const created = await call('POST', '/auth/users', {
+    body: { username: 'prov-patch', display_name: 'Prov Patch', family_role: 'agent', provision: 'disabled-agent' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.user.id;
+  const patched = await call('PATCH', `/auth/users/${id}`, {
+    body: { password: 'fixture-patch-pass-123' },
+  });
+  // Das bestehende PATCH-Verhalten darf die Passwortspalte fuellen; es darf
+  // aber den Account nicht aktivieren. Ein spaeteres Verbot waere ebenso
+  // vertragskonform - beide Ausgaenge werden hier akzeptiert.
+  assert.ok([200, 400].includes(patched.status), JSON.stringify(patched.body));
+  const row = db.prepare('SELECT deactivated_at, role, family_role FROM users WHERE id = ?').get(id);
+  assert.ok(row.deactivated_at, 'PATCH hebt die Deaktivierung nicht auf');
+  assert.equal(row.role, 'member');
+  assert.equal(row.family_role, 'agent');
+
+  const login = await call('POST', '/auth/login', {
+    body: { username: 'prov-patch', password: 'fixture-patch-pass-123' },
+  });
+  assert.notEqual(login.status, 200, 'auch nach PATCH kein Login');
+  assert.ok([401, 403].includes(login.status), JSON.stringify(login.body));
+  const me = await call('GET', '/auth/me', { as: id });
+  assert.equal(me.status, 401, 'keine Sitzung nach PATCH');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE subject_user_id = ?').get(id).n, 0);
 });
 
 test('human creation and password login stay unchanged next to the disabled-agent branch', async () => {
