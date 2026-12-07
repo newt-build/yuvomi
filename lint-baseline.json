@@ -1,7 +1,7 @@
 {
  "docs/assets/site.js\toxlint/no-unused-vars": 3,
  "modules/morning-timer/index.js\toxlint/max-lines-per-function": 1,
- "public/apps/logopedia/assets/logopedia-D5DFd2bd.js\tknip/files": 1,
+ "public/apps/logopedia/assets/logopedia-today-BkQyG0vZ.js\tknip/files": 1,
  "public/components/datepicker.js\toxlint/no-useless-escape": 1,
  "public/components/fasting-dial.js\tknip/exports": 1,
  "public/components/icon-picker.js\tknip/exports": 2,

@@ -1,33 +1,40 @@
 /**
- * Test: Das AUSGELIEFERTE Logopedia-Bundle rendert "Oggi" mit einer
- *       Uebungszeile, nachdem der Proxy die History mit 403 abgewiesen hat
- *       (AG-52, item 42, Revision)
+ * Test: Das AUSGELIEFERTE Logopedia-Oggi-Artefakt, mobil in Chromium - Oggi,
+ *       Uebungen, Fortschritt, Abschluss, Reload, keine History (AG-52, item 42)
  *
- * Zweck: Der vorige Test baute den API-Client von Hand nach und mass nur die
- *        Anfrage. Diese Suite laedt das echte, minifizierte Bundle aus
- *        `public/apps/logopedia/` in Chromium, mit einem echten Display-Cookie
- *        und einem synthetischen AgentOS:
- *          - `GET /session/today?date=YYYY-MM-DD` mit GENAU einem date-Parameter
- *            und dem heutigen Tag in Europe/Rome;
- *          - die History-Anfrage des Bundles wird vom Proxy mit 403 beantwortet
- *            und erreicht AgentOS nicht;
- *          - danach rendert das Bundle wirklich "Oggi", die Ueberschrift
- *            "Un passo alla volta" und eine Uebungszeile aus der Sitzung;
- *          - der Browser hat nur das Display-Cookie, keinen Dienst-Token und
- *            keine Erwachsenen-Sitzung.
+ * Zweck: Der Artefakt-Build (public/apps/logopedia/, gebaut aus AgentOS PR #42)
+ *        ist keine Behauptung auf Papier: diese Suite faehrt ihn in einem echten
+ *        Chromium mit einem echten Display-Cookie und einem synthetischen
+ *        AgentOS, im mobilen Viewport:
  *
- * Die Sitzung und der Fortschritt sind synthetisch und entsprechen dem
- * veroeffentlichten Logopedia-Vertrag (`logopedia.daily-session.v1`,
- * `logopedia.session-progress.v1`); es gibt keine echten Daten. Das Bundle
- * wird NICHT veraendert; es ist ein Build-Artefakt ohne Quelle in diesem Repo.
+ *          - der Browser laedt das Artefakt aus `dist/` (dieselbe Datei, die das
+ *            Image ausliefert), nicht aus einer Testkopie;
+ *          - `GET /api/logopedia/session/today?date=…` mit genau einem date;
+ *          - Oggi und die Uebungszeile werden gerendert, die Elternwahl und der
+ *            Start laufen ueber den ausgelieferten Engine-Pfad;
+ *          - der Fortschritt wird geschrieben (POST …/progress), der Abschluss
+ *            ebenso (POST …/complete), und nach einem RELOAD steht der
+ *            abgeschlossene Zustand wieder da (Server bleibt die Autoritaet);
+ *          - KEINE Anfrage an `/api/logopedia/sessions` (History) und kein
+ *            History-Knopf/Kalender im DOM: der today-only-Target fragt sie
+ *            nicht an, auch ohne Server-Riegel;
+ *          - der Server verweigert History (403) und einen anderen Tag (404)
+ *            trotzdem - der Riegel haengt nicht an der UI;
+ *          - kein Bearer, nur das httpOnly Display-Cookie, keine Erwachsenen-
+ *            Sitzung; kein horizontaler Overflow bei 390px.
+ *
+ * Die Sitzung, der Fortschritt und alle Antworten sind SYNTHETISCH und folgen
+ * dem veroeffentlichten Logopedia-Vertrag. Keine echten Daten, kein AgentOS.
+ *
+ * Grenze: das Docker-Image wird hier NICHT gebaut (kein Docker-Socket auf
+ * dieser Maschine). `dist/` ist der gebaute Baum, den das Image kopiert; die
+ * Bytes sind zusaetzlich per Hash im Manifest gepinnt (test:logopedia-artifact).
  *
  * Ausfuehren: npm run test:logopedia-bundle-today
  */
 // @ts-nocheck - dynamische Fake-Antworten und Browser-Handles, kein Produktionspfad.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import puppeteer from 'puppeteer';
 import { launchBrowser } from '../scripts/lib/chrome-executable.js';
@@ -37,10 +44,12 @@ import { createLogopediaProxyRouter } from '../server/routes/logopedia-proxy.js'
 import {
   DISPLAY_COOKIE, issuePairingCode, redeemPairingCode,
 } from '../server/services/display-accounts.js';
+import { utcDateKey } from '../server/utils/timezone.js';
+import { requireDist } from './dist-build.js';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ZONE = 'Europe/Rome';
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
+const YESTERDAY = utcDateKey(new Date(Date.parse(`${TODAY}T00:00:00Z`) - 86400000));
 const SESSION_ID = 'sess-bundle-today';
 
 function migrate(db) {
@@ -55,7 +64,7 @@ function migrate(db) {
   db.prepare("INSERT INTO sync_config (key, value) VALUES ('household_timezone', ?)").run(ZONE);
 }
 
-// ── Synthetische, vertragsgueltige Sitzung (aus dem AgentOS-Engine-Fixture) ──
+// ── Synthetische, vertragsgueltige Sitzung ──────────────────────────────────
 const TR_DR_WORDS = [
   'treno', 'drago', 'trucco', 'trono', 'tromba', 'tratta', 'drupa', 'drappo', 'tribù', 'truciolo',
   'dritto', 'trifoglio', 'trave', 'dromedario', 'tram', 'dritta', 'trota', 'drone', 'truppa', 'trivella',
@@ -154,7 +163,7 @@ function session(plannedDate) {
   };
 }
 
-
+// ── DB + Display-Kopplung (synthetisch, wie im echten Pairing) ──────────────
 const db = new Database(':memory:');
 db.pragma('foreign_keys = ON');
 migrate(db);
@@ -166,22 +175,30 @@ const pairing = issuePairingCode(owner, owner, { db });
 const device = redeemPairingCode(pairing.code, { db });
 assert.ok(device?.token, 'ein Display-Credential fuer den Browser');
 
+// ── Fake-AgentOS: Sitzung + echter Fortschrittsspeicher ────────────────────
 const upstreamCalls = [];
+const storedProgress = new Map();
 const upstream = express();
 upstream.use(express.json());
 upstream.get('/logopedia/session/today', (req, res) => {
   upstreamCalls.push({ path: req.path, query: req.url.includes('?') ? req.url.split('?')[1] : '', auth: req.headers.authorization });
-  res.json(session(req.query.date));
+  if (req.query.date !== TODAY) return res.status(404).json({ error: 'not found' });
+  res.json(session(TODAY));
 });
-// Kein gespeicherter Fortschritt: die UI zeigt die echte Elternwahl. Der
-// Klick darauf erzeugt den Fortschritt ueber den ausgelieferten Engine-Pfad,
-// nicht ueber ein handgebautes JSON.
 upstream.get('/logopedia/sessions/:id/progress', (req, res) => {
-  upstreamCalls.push({ path: req.path, query: '', auth: req.headers.authorization });
-  res.status(404).json({ error: 'no progress' });
+  upstreamCalls.push({ path: req.path, query: '', auth: req.headers.authorization, method: req.method });
+  const stored = storedProgress.get(req.params.id);
+  if (!stored) return res.status(404).json({ error: 'no progress' });
+  res.json(stored);
 });
 upstream.post('/logopedia/sessions/:id/progress', (req, res) => {
-  upstreamCalls.push({ path: req.path, query: '', auth: req.headers.authorization });
+  upstreamCalls.push({ path: req.path, query: '', auth: req.headers.authorization, method: req.method });
+  storedProgress.set(req.params.id, req.body);
+  res.json(req.body);
+});
+upstream.post('/logopedia/sessions/:id/complete', (req, res) => {
+  upstreamCalls.push({ path: req.path, query: '', auth: req.headers.authorization, method: req.method });
+  storedProgress.set(req.params.id, req.body);
   res.json(req.body);
 });
 upstream.get('/logopedia/sessions', (req, res) => {
@@ -193,12 +210,14 @@ const upstreamServer = await new Promise((resolve) => {
 });
 const upstreamUrl = `http://127.0.0.1:${upstreamServer.address().port}`;
 
+// ── Der Yuvomi-Server: Proxy + das GEBAUTE dist/ (was das Image ausliefert) ─
+const dist = requireDist();
 const app = express();
 app.use(express.json());
 app.use('/api/logopedia', createLogopediaProxyRouter({
   database: db, upstream: upstreamUrl, token: 'test-logopedia-token',
 }));
-app.use(express.static(path.join(ROOT, 'public')));
+app.use(express.static(dist));
 const server = await new Promise((resolve) => {
   const s = app.listen(0, '127.0.0.1', () => resolve(s));
 });
@@ -212,7 +231,32 @@ test.after(async () => {
   db.close();
 });
 
-test('das echte Bundle laedt Oggi mit genau einem date, verliert die History am Proxy und rendert eine Uebungszeile', async () => {
+/** Ein Schritt im ausgelieferten UI: Elternwahl, Frage, oder der Primaerknopf. */
+async function clickStep(page) {
+  return page.evaluate(() => {
+    // `text-transform` schreibt den Text gross: Chrome liefert in innerText
+    // die gerenderte Form.
+    if (/quattro fasi completate/i.test(document.body.innerText)) return 'done';
+    const parent = [...document.querySelectorAll('.lp-parent-choice button')]
+      .find((button) => button.textContent?.includes('Mamma accompagna'));
+    if (parent) { parent.click(); return 'parent'; }
+    const question = document.querySelector('.lp-question');
+    // Erst antworten, wenn noch keine Antwort steht: sonst klickt der Schritt
+    // die naechste Option und pendelt zwischen zwei Antworten hin und her.
+    if (question && !question.querySelector('.lp-feedback')) {
+      const first = question.querySelector('button');
+      if (first) { first.click(); return 'answer'; }
+    }
+    const primary = [...document.querySelectorAll('button.lp-primary:not([disabled])')][0];
+    if (primary) { primary.click(); return primary.textContent?.trim() || 'primary'; }
+    const next = [...document.querySelectorAll('.lp-actions button:not([disabled])')]
+      .find((button) => /Avanti|Continua|Ho letto|Ho finito|Inizia la sessione/.test(button.textContent || ''));
+    if (next) { next.click(); return next.textContent?.trim() || 'next'; }
+    return 'stuck';
+  });
+}
+
+test('mobil: Oggi, Uebungen, Fortschritt, Abschluss und Reload - ohne jede History-Anfrage', async () => {
   const browser = await launchBrowser(puppeteer, {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
@@ -220,6 +264,7 @@ test('das echte Bundle laedt Oggi mit genau einem date, verliert die History am 
   let page;
   try {
     page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await page.emulateTimezone(ZONE);
     await page.setCookie({
       name: DISPLAY_COOKIE,
@@ -229,98 +274,107 @@ test('das echte Bundle laedt Oggi mit genau einem date, verliert die History am 
       sameSite: 'Lax',
     });
 
-    const browserRequests = [];
-    const browserResponses = [];
-    page.on('request', (req) => {
-      if (req.url().includes('/api/logopedia')) browserRequests.push({ url: req.url(), method: req.method(), headers: req.headers() });
+    const apiRequests = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/logopedia')) {
+        apiRequests.push({ url: request.url(), method: request.method(), headers: request.headers() });
+      }
     });
-    page.on('response', (res) => {
-      if (res.url().includes('/api/logopedia')) browserResponses.push({ url: res.url(), status: res.status() });
-    });
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
 
-    const todayResponse = page.waitForResponse(
-      (res) => res.url().includes('/api/logopedia/session/today'),
-      { timeout: 20000 },
-    );
-    const historyResponsePromise = page.waitForResponse(
-      (res) => new URL(res.url()).pathname === '/api/logopedia/sessions',
-      { timeout: 20000 },
-    );
     await page.goto(`${baseUrl}/apps/logopedia/logopedia.html`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-    const response = await todayResponse;
-    assert.equal(response.status(), 200, 'der Proxy laesst den heutigen Aufruf durch');
-    const historyResponse = await historyResponsePromise;
-    assert.equal(historyResponse.status(), 403, 'der Proxy verweigert die History fuer das Kiosk');
-
-    // Der eigentliche Beweis: die Sitzung parsed, die echte Elternwahl wird
-    // gerendert, und nach dem Klick darauf steht die Uebungszeile im Dokument -
-    // nach dem 403 der History. Der Fortschritt entsteht im ausgelieferten
-    // Engine-Pfad, nicht aus einem handgebauten JSON.
     await page.waitForSelector('.lp-parent-choice', { timeout: 20000 });
-    await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.lp-parent-choice button')]
-        .find((candidate) => candidate.textContent?.includes('Mamma accompagna'));
-      if (!button) throw new Error('Mamma-Knopf fehlt');
-      button.click();
-    });
-    await page.waitForSelector('.lp-phase-list', { timeout: 20000 });
-    await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.lp-actions button')]
-        .find((candidate) => candidate.textContent?.includes('Inizia la sessione'));
-      if (!button) throw new Error('Startknopf fehlt');
-      button.click();
-    });
-    await page.waitForSelector('.lp-exercise-name', { timeout: 20000 });
-    const rendered = await page.evaluate(() => ({
+
+    const initial = await page.evaluate(() => ({
       title: document.querySelector('.lp-header h1')?.textContent ?? '',
-      eyebrow: document.querySelector('.lp-header .lp-eyebrow')?.textContent ?? '',
-      exercise: document.querySelector('.lp-exercise-name')?.textContent ?? '',
-      stage: document.querySelector('.lp-stage-title')?.textContent ?? '',
-      hasOggi: [...document.querySelectorAll('button')].some((button) => button.textContent === 'Oggi'),
-      hasHistory: [...document.querySelectorAll('button')].some((button) => button.textContent === 'Date e storico'),
+      buttons: [...document.querySelectorAll('button')].map((button) => button.textContent?.trim()),
+      hasCalendar: Boolean(document.querySelector('.lp-calendar-grid, .lp-history-layout, .lp-history-list')),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
     }));
-    assert.equal(rendered.title, 'Un passo alla volta');
-    assert.match(rendered.eyebrow, /spazio condiviso con un adulto/i);
-    assert.equal(rendered.exercise, 'Lista di Comandi');
-    assert.equal(rendered.stage, 'Riscaldamento');
-    assert.equal(rendered.hasOggi, true);
-    assert.equal(rendered.hasHistory, true, 'der History-Eintrag ist in der UI weiterhin da');
+    assert.equal(initial.title, 'Un passo alla volta', 'der today-only-Target startet auf Oggi');
+    assert.equal(initial.buttons.includes('Date e storico'), false, 'kein History-Knopf im DOM');
+    assert.equal(initial.buttons.includes('Oggi'), false, 'auch kein Umschalter: es gibt nur einen Zielzustand');
+    assert.equal(initial.hasCalendar, false, 'kein Kalender/History-Layout');
+    assert.ok(initial.overflow <= 1, `kein horizontaler Overflow bei 390px (${initial.overflow}px)`);
 
-    const today = browserRequests.filter((r) => new URL(r.url).pathname === '/api/logopedia/session/today');
-    assert.ok(today.length >= 1, 'das Bundle hat Oggi aufgerufen');
-    const first = new URL(today[0].url);
-    assert.equal(today[0].method, 'GET');
-    assert.match(first.search, /^\?date=\d{4}-\d{2}-\d{2}$/, `genau ein date-Parameter, war ${first.search}`);
-    assert.equal(first.searchParams.get('date'), TODAY, 'der Tag ist heute in Europe/Rome');
+    // Den ganzen Fluss ueber die ausgelieferte UI fahren.
+    let steps = 0;
+    for (; steps < 120; steps += 1) {
+      const result = await clickStep(page);
+      if (result === 'done') break;
+      if (result === 'stuck') {
+        const body = await page.evaluate(() => document.body.innerText);
+        assert.fail(`die UI kam nicht weiter (Schritt ${steps}):\n${body}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    assert.ok(steps < 120, 'der Fluss endet innerhalb der Schritte');
+    await page.waitForFunction(() => /quattro fasi completate/i.test(document.body.innerText), { timeout: 20000 });
 
-    // DAS BUNDLE FRAGT DIE HISTORY BEIM LADEN TATSAECHLICH AN. Genau deshalb
-    // sitzt der Riegel am Server: die Anfrage geht hinaus, der Proxy beantwortet
-    // sie mit 403 und schickt sie NICHT an AgentOS weiter.
-    const history = browserRequests.filter((r) => new URL(r.url).pathname === '/api/logopedia/sessions');
-    assert.ok(history.length >= 1, 'das Bundle fragt die History an - das ist der Anlass fuer den Riegel');
+    const completed = await page.evaluate(() => ({
+      title: document.querySelector('.lp-header h1')?.textContent ?? '',
+      text: document.body.innerText,
+      historyButton: [...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Date e storico'),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    assert.equal(completed.title, 'Un passo alla volta');
+    assert.match(completed.text, /quattro fasi completate/i);
+    assert.match(completed.text, /Grazie per aver letto e giocato insieme/);
+    assert.equal(completed.historyButton, false);
+    assert.ok(completed.overflow <= 1, 'auch am Ende kein horizontaler Overflow');
+
+    // Genau eine Sitzung, genau ein date, keine History, kein Bearer.
+    const todayCalls = apiRequests.filter((request) => new URL(request.url).pathname === '/api/logopedia/session/today');
+    assert.equal(todayCalls.length, 1, 'die Sitzung wird einmal geladen');
+    const todayUrl = new URL(todayCalls[0].url);
+    assert.equal(todayCalls[0].method, 'GET');
+    assert.match(todayUrl.search, /^\?date=\d{4}-\d{2}-\d{2}$/, `genau ein date-Parameter, war ${todayUrl.search}`);
+    assert.equal(todayUrl.searchParams.get('date'), TODAY, 'der Tag ist heute in Europe/Rome');
+
+    const historyCalls = apiRequests.filter((request) => new URL(request.url).pathname === '/api/logopedia/sessions');
+    assert.deepEqual(historyCalls, [], 'der today-only-Target fragt die History GAR NICHT an');
+    assert.deepEqual(upstreamCalls.filter((call) => call.path === '/logopedia/sessions'), [], 'auch der Server sieht keine History-Anfrage');
+    assert.equal(apiRequests.some((request) => request.headers.authorization !== undefined), false, 'kein Bearer im Browser');
+
+    const progressWrites = upstreamCalls.filter((call) => call.method === 'POST' && call.path.endsWith('/progress'));
+    const completions = upstreamCalls.filter((call) => call.method === 'POST' && call.path.endsWith('/complete'));
+    assert.ok(progressWrites.length >= 5, `der Fortschritt wird geschrieben (${progressWrites.length} POSTs)`);
+    assert.equal(completions.length, 1, 'der Abschluss wird genau einmal geschrieben');
+
+    // RELOAD: der abgeschlossene Zustand kommt vom Server, nicht aus dem RAM.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => /quattro fasi completate/i.test(document.body.innerText), { timeout: 20000 });
+    const afterReload = await page.evaluate(() => ({
+      text: document.body.innerText,
+      historyButton: [...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Date e storico'),
+    }));
+    assert.match(afterReload.text, /Grazie per aver letto e giocato insieme/);
+    assert.equal(afterReload.historyButton, false);
     assert.equal(
-      browserResponses.find((r) => new URL(r.url).pathname === '/api/logopedia/sessions')?.status,
-      403,
-      'auch die aufgezeichnete Antwort ist die 403',
-    );
-    assert.deepEqual(
-      upstreamCalls.filter((c) => c.path === '/logopedia/sessions'),
-      [],
-      'die History-Anfrage verlaesst den Server nicht',
+      apiRequests.filter((request) => new URL(request.url).pathname === '/api/logopedia/sessions').length,
+      0,
+      'auch der Reload fragt keine History an',
     );
 
-    // Der Browser sieht nur sein Display-Cookie; weder der Dienst-Token noch
-    // eine Erwachsenen-Sitzung gehen mit.
-    assert.equal(today[0].headers.authorization, undefined, 'kein Bearer-Token im Browser');
+    // Der Server-Riegel haengt NICHT an der UI: dieselbe Display-Sitzung bekommt
+    // History 403 und einen anderen Tag 404, auch wenn ein Client es versucht.
+    const probes = await page.evaluate(async ({ yesterday }) => {
+      const attempt = async (url, init) => (await fetch(url, { credentials: 'same-origin', ...init })).status;
+      return {
+        history: await attempt('/api/logopedia/sessions?from=2026-01-01&to=2026-01-02'),
+        otherDay: await attempt(`/api/logopedia/session/today?date=${yesterday}`),
+        todayById: await attempt('/api/logopedia/sessions/sess-bundle-today/progress'),
+      };
+    }, { yesterday: YESTERDAY });
+    assert.equal(probes.history, 403, 'History bleibt fuer das Kiosk gesperrt');
+    assert.equal(probes.otherDay, 404, 'ein anderer Tag ist keine heutige Sitzung');
+    assert.equal(probes.todayById, 200, 'die heutige Sitzung bleibt bedienbar');
+
     const cookies = await page.cookies(baseUrl);
-    assert.ok(cookies.some((c) => c.name === DISPLAY_COOKIE && c.httpOnly), 'das Display-Cookie ist da und httpOnly');
-    assert.equal(cookies.some((c) => c.name === 'yuvomi.sid'), false, 'keine Erwachsenen-Sitzung im Kiosk');
-
-    // Der Server hat den Aufruf mit dem Dienst-Token an AgentOS weitergegeben.
-    assert.ok(upstreamCalls.length >= 1);
-    assert.equal(upstreamCalls[0].auth, 'Bearer test-logopedia-token');
-    assert.equal(upstreamCalls[0].path, '/logopedia/session/today');
-    assert.ok(upstreamCalls.some((c) => c.path === `/logopedia/sessions/${SESSION_ID}/progress`), 'der Fortschritt wurde geladen');
+    assert.ok(cookies.some((cookie) => cookie.name === DISPLAY_COOKIE && cookie.httpOnly), 'nur das httpOnly Display-Cookie');
+    assert.equal(cookies.some((cookie) => cookie.name === 'yuvomi.sid'), false, 'keine Erwachsenen-Sitzung im Kiosk');
+    assert.deepEqual(pageErrors, [], 'keine Skriptfehler');
   } finally {
     await page?.close();
     await browser.close();
