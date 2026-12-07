@@ -122,15 +122,35 @@ docker compose -f /opt/yuvomi/docker-compose.yml up -d
 curl -fsS http://127.0.0.1:<published-port>/health
 ```
 
+The image carries the operator command for the legacy games import, so it can be
+run inside the container (the CSV stays outside the image and is mounted
+read-only for the run):
+
+```sh
+docker run --rm -v /path/games.csv:/csv/games.csv:ro \
+  --env-file /opt/yuvomi/.env -v /opt/yuvomi/data:/data \
+  yuvomi-fork:<version>-<slug>-<short-sha> \
+  npm run import:videogames -- --file /csv/games.csv --dry-run
+```
+
+`--dry-run` writes nothing; without it the import is idempotent by title. It never
+creates an `active` game: everything arrives `paused` (or `wished`) with a note
+saying what it was, so the family chooses the mode and puts it in play.
+
 Before touching compose, take the cold copy as the earlier deploys did
 (`/root/backups/yuvomi-<reason>-<timestamp>/`: compose.before.yml, data copy,
 sha256). Rollback:
 
 1. Put the previous `image:` line back (today: `yuvomi-fork:2.89.14-no-kiosk-logout`,
    which stays on the host) and `docker compose up -d`.
-2. If the data was migrated by the new image and the old image cannot read it,
-   restore the pre-deploy copy of `/opt/yuvomi/data` (the DB key lives in
-   `/opt/yuvomi/.env`; without it the encrypted DB does not reopen).
+2. **From schema 295 (videogames) a rollback always needs the data copy**:
+   migration 295 raises the database to v295, and an image that does not know
+   that version refuses to start (`db-newer-schema`). The old image cannot read
+   the migrated database even though 295 only adds two tables, so restore the
+   pre-deploy copy of `/opt/yuvomi/data` together with the image line. The DB
+   key lives in `/opt/yuvomi/.env`; without it the encrypted DB does not reopen.
+   (Before 295 the same rule applied only when the older image's own schema was
+   lower than the deployed one; with 295 it is unconditional.)
 3. Images are local only (no registry): a rollback needs the old tag to still be
    on the host, so do not prune before the new image has answered `/health`.
 

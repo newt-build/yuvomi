@@ -63,23 +63,25 @@ export function playersFromLegacy(value) {
 }
 
 /**
- * Status aus der alten Bibliothek:
- *   keep_core/installed -> active nur mit Spielerzahl, sonst paused + Notiz
- *   archived/remove/try_before_removing -> paused
- *   wishlist -> wished
+ * Status aus der alten Bibliothek.
+ *
+ * DER IMPORT SETZT NIE `active` (Befund 2026-12-07, blockierend): ein Spiel in
+ * corso braucht nach Migration 295 Spieler UND eine Modalitaet, und die
+ * Modalitaet erfindet der Import nicht - `createGame()` wies die sechs
+ * `keep_core`/`installed`-Zeilen mit Spielerzahl mit
+ * `videogame_modes_required` ab, und die Transaktion rollte zurueck. "In corso"
+ * setzt die Familie, mit ihrer Wahl; der Import sagt nur, was das Spiel WAR
+ * (Notiz) und legt es als "da completare" an.
+ *
+ *   keep_core/installed                -> paused, Notiz "era <status>"
+ *   archived/remove/try_before_removing -> paused, Notiz "era <status>"
+ *   wishlist (oder owned = false)      -> wished
  */
 export function statusFromLegacy(row) {
   const library = String(row.library_status ?? '').trim().toLowerCase();
   const owned = String(row.owned ?? '').trim().toLowerCase();
   if (library === 'wishlist' || owned === 'f') return { status: 'wished', note: null };
-  const players = playersFromLegacy(row.local_players_max);
-  if (library === 'keep_core' || library === 'installed') {
-    const known = players.min !== null;
-    return known
-      ? { status: 'active', note: null }
-      : { status: 'paused', note: `era ${library} (senza numero di giocatori)` };
-  }
-  if (['archived', 'remove', 'try_before_removing'].includes(library)) {
+  if (['keep_core', 'installed', 'archived', 'remove', 'try_before_removing'].includes(library)) {
     return { status: 'paused', note: `era ${library}` };
   }
   return { status: 'paused', note: library ? `era ${library}` : null };
