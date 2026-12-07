@@ -274,10 +274,18 @@ ticked and optional `done_by_user_id`; CalDAV entries keep `source = "caldav"`,
 unchanged for both. The history UI now renders a system entry as
 `Automatic · for <beneficiary>` (localized), never as `<beneficiary> did it`.
 
+AGENTE'S `family_role` IS NOT AN ACTOR. Leo/Yoshi roles are a household/profile
+attribute, not an authenticated identity for closing a task. The transition
+never attributes the effect to Leo, Yoshi or any other member: the only actor is
+the authenticated machine event (`source = system`, `actor_kind = system`); the
+configured assignee is only the beneficiary of the credit and the receipt. A
+caller cannot supply a human principal, and no effect exists without the
+authenticated service path.
+
 ### Durable receipt of the session proof
 
 The opaque session reference is stored in `task_completions.reference`
-(additive migration 295, `TEXT`, nullable). The value is
+(additive migration, `TEXT`, nullable; final number chosen after Agente). The value is
 `logopedia:<sessionId>`; a later audit can trace which Logopedia session closed
 which occurrence without reading session content. The row lives exactly as long
 as the completion/history row: deleting the task still deletes its history by
@@ -291,11 +299,12 @@ Compatibility and rollback:
 - Reverting this PR leaves a nullable column behind; that is harmless. A
   platform with SQLite `DROP COLUMN` can remove it, but the default rollback is
   code-only.
-- Migration number 295 is used by this PR **and** by the Videogames #3 branch.
-  This PR keeps 295 for now; whoever lands second rebases to the first free
-  number and updates its test and schema mirror, in the coordinated merge
-  order. Do not change the number arbitrarily here and do not touch #3. This is
-  a coordination item for merge, not a production schema change.
+- Migration number 295 is already used by Videogames #3, which landed on `main`
+  first. This branch deliberately keeps its pre-#3 base until the coordinated
+  **Agente → Logopedia** step; the final rebase will start from the verified
+  `main` and take the first free number after Agente, updating the test and
+  schema mirror in that rebase. No number is reserved now, #3 is not touched,
+  and no live migration is applied.
 
 ## 3. Upstream contract required before activation
 
@@ -366,7 +375,8 @@ in production. Those are the wiring and authorization items above.
   (item 43).
 - Videogames / item 45 branch and files.
 - Adult profiles and other authorized integrations outside this scope.
-- Migration 295 IS added: `task_completions.reference` (nullable, no backfill). The
+- An additive migration for `task_completions.reference` is added (nullable, no
+  backfill); its final number is chosen after Agente. The
   binding still uses the existing `sync_config` table; no other schema change.
   See the receipt section for compatibility, rollback and the item-45 number
   coordination.
