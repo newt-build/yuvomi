@@ -86,7 +86,7 @@ Einladung oder Session ist nicht moeglich; `canSignIn()` und
 Password-Reset, keine Assertion, keine Credential-Verwaltung und keinen
 Reaktivierungsschalter. Ein spaeterer AG-52-/Release-Schritt muss eine eigene,
 explizit autorisierte Aktion dafuer entwerfen; bis dahin bleibt die Zeile
-disabilitiert. **Ruecknahme:** die Zeile einfach disabilitiert lassen (Default).
+deaktiviert. **Ruecknahme:** die Zeile einfach deaktiviert lassen (Default).
 Wer die Vorbereitung ganz verwerfen will, kann sie ueber den bestehenden
 `DELETE /api/v1/auth/users/:id` entfernen, solange noch keine geteilten Spuren
 daran haengen; danach deaktiviert DELETE nur noch, es loescht keinen Verlauf.
