@@ -77,8 +77,13 @@ with one `date` parameter in the household zone, and it **also** asks for the
 history range (`GET /api/logopedia/sessions?from=…&to=…`) while loading. That
 second call is the reason the gate sits on the server: the browser really asks,
 the proxy answers 403, and AgentOS is never contacted for it. The bundle still
-renders its "Date e storico" entry; hiding it would need the Logopedia source and
-a rebuilt bundle. The server gate makes the data unreachable regardless.
+renders its "Date e storico" entry. After that 403 the fixture exercises the
+real UI path: it renders "Oggi" / "Un passo alla volta", clicks the synthetic
+parent choice, starts the session through the shipped engine, and asserts the
+rendered exercise row (`Lista di Comandi`, stage `Riscaldamento`). A 200 on the
+Today request alone would not prove that. Hiding the history entry still needs
+the Logopedia source and a rebuilt bundle; the server gate makes the data
+unreachable regardless.
 
 ### Which credential the kiosk uses
 
@@ -90,6 +95,67 @@ cookie and an adult session are present, the proxy treats the request as a
 kiosk (the display wins). Removing the display cookie and signing in as an adult
 is an adult principal, not a kiosk bypass. No other scope is widened: guests,
 staff and display accounts without a device do not reach the proxy.
+
+### Provenance of the bundle (read-only qualification)
+
+The bytes came into Yuvomi in the recovery commit `a67ee85d` (image
+`yuvomi-fork:2.89.14-no-kiosk-logout`). They carry no source map, no
+`version.json`, no build SHA/`builtAt` and no `family-build` stamp. The only
+metadata is the hashed filename and the code itself. Current served hashes:
+
+```
+logopedia.html                    f25c70f11f438ad4f7a9819856b3cde39daf71f3e686e51e5715af49be2e8cf7
+assets/logopedia-D5DFd2bd.js      a8431caa457ee0520ae427383c86fdd6bbb1e2c6ed783d935af42203855c463f
+assets/logopedia-ByLUIBJ9.css     6d4daaa7b41720f81f2825a00b5dc3f4a96cfea522e495a081f591afb08847ab
+```
+
+What matches, exactly:
+
+| Bundle evidence | AgentOS source |
+| --- | --- |
+| `gabry-family-kiosk:logopedia` storage key, the client error sentences, base `/api/logopedia`, `getTodaySession`/`getSessions`/`getProgress` endpoints | `apps/family-kiosk/src/data/logopediaClient.ts`, `logopediaStorage.ts`, `logopediaDates.ts` |
+| Italian UI strings (`Un passo alla volta`, `Date e storico`, `Nessuna sessione pronta per oggi`, `Lista di Comandi`, the story fixture strings) and `lp-*` classes | `apps/family-kiosk/src/modules/logopedia/LogopediaModule.tsx` and `.css` |
+
+Those files are byte-identical between AgentOS `origin/main`
+(`7c7b5d15da1e…`) and commit `3122d472ab5d` (2026-10-29, the last commit that
+touched `apps/family-kiosk`); the current blob SHAs are
+`9a54c1a27fc0…` (`LogopediaModule.tsx`), `f005290290cc…` (`.css`),
+`2c92f92bd001…` (`logopediaClient.ts`), `2990e51bb182…`
+(`logopediaStorage.ts`) and `26478c3d23ce…` (`logopediaDates.ts`). So the
+**module/client source** is attributable to that AgentOS revision or a later
+commit with no change to those files. The **entry and build** are not.
+
+The missing piece is exact:
+
+- AgentOS has no `apps/family-kiosk/logopedia.html` and no standalone
+  `logopedia-main.tsx` in any ref or in the repository history (`git log --all
+  --name-only -- '*logopedia.html'` is empty).
+- Current `apps/family-kiosk/index.html` is titled `Family OS`, loads
+  `src/main.tsx` → `App`, and builds a shell containing many modules. Its output
+  is `dist/index.html` + `assets/index-*.js`, not this artifact. The committed
+  `apps/family-kiosk/dist/index-*.js` from 2026-10-25 is also a shell build and
+  has a different hash.
+- Therefore the standalone HTML shell, the Vite base (`/apps/logopedia/`), the
+  `build.rollupOptions.input` and the exact dependency/lockfile state that
+  produced `logopedia-D5DFd2bd.js` were never versioned. The exact revision and
+  bytes cannot be qualified from this repository.
+
+A reproducible build would need, in AgentOS (not done here):
+
+1. `apps/family-kiosk/logopedia.html` (`#root`, title `Logopedia`, module
+   `/src/logopedia-main.tsx`) and a `logopedia-main.tsx` that mounts
+   `LogopediaModule`; or a second Vite config with the same entry.
+2. `base: '/apps/logopedia/'` and a `build.rollupOptions.input` naming that
+   entry, so asset URLs become `/apps/logopedia/assets/…`.
+3. `pnpm --filter @agent-os/family-kiosk build` (same pnpm lockfile/Node
+   version) and a manifest with the AgentOS commit + dependency lock hash.
+4. Copy `dist/logopedia.html` and the hashed `logopedia-*.js/.css` into
+   `public/apps/logopedia/`, then compare sha256 with the Yuvomi bytes.
+
+Until that artifact/entry is recovered, no UI build can be attributed or
+changed. The exact thing to recover is the standalone Vite entry plus the
+AgentOS commit/build environment that produced `logopedia-D5DFd2bd.js`; a
+different rebuild is not proof of the served UI.
 
 ### Why the UI is not patched
 
@@ -225,10 +291,11 @@ Compatibility and rollback:
 - Reverting this PR leaves a nullable column behind; that is harmless. A
   platform with SQLite `DROP COLUMN` can remove it, but the default rollback is
   code-only.
-- Migration number 295 is reserved by this PR. The Videogames branch was at
-  `5b9cf6cd` with no migration at the time of writing; if it adds one, it must
-  use 296+ or rebase so the append-only chain stays linear. This is a
-  coordination item for merge, not a production schema change.
+- Migration number 295 is used by this PR **and** by the Videogames #3 branch.
+  This PR keeps 295 for now; whoever lands second rebases to the first free
+  number and updates its test and schema mirror, in the coordinated merge
+  order. Do not change the number arbitrarily here and do not touch #3. This is
+  a coordination item for merge, not a production schema change.
 
 ## 3. Upstream contract required before activation
 
@@ -269,7 +336,7 @@ of a live automatic closure.
 | System transition | `test/test-logopedia-system-completion.js` | Config validation, event validation, no/ambiguous occurrence, wrong assignee, foreign series, success, next occurrence, replay, two connections, incomplete delivery then recovery, history shape, no impact on another series. |
 | Attribution | `test/test-logopedia-system-completion.js` | System row has `source=system`, `user_id=beneficiary`, `done_by=null`, `actor_kind=system`, `person_*=null`, `beneficiary_*` set; human and CalDAV projections unchanged. |
 | Durable receipt | same suite | `reference='logopedia:<sessionId>'` on the row and in `completionFeed` / `seriesHistory`; no clinical keys. |
-| Shipped bundle | `test/test-logopedia-bundle-today.js` (Chromium) | Real minified bundle sends `GET /api/logopedia/session/today?date=…` with exactly one date and also asks for history; proxy answers history 403 and never calls AgentOS; browser has only the httpOnly display cookie and no Bearer token/adult session. |
+| Shipped bundle | `test/test-logopedia-bundle-today.js` (Chromium) | Real minified bundle sends `GET /api/logopedia/session/today?date=…` with exactly one date and also asks for history; proxy answers history 403 and never calls AgentOS; after that it renders Oggi, clicks the real parent choice/start path and shows the exercise row (`Lista di Comandi`, stage `Riscaldamento`); browser has only the httpOnly display cookie and no Bearer token/adult session. |
 | Native writer | `test/test-tasks-recurrence.js`, `test/test-task-completion-writers.js`, `test:task-rotations` chain | The recurrence writer was moved to `server/services/task-recurrence-writer.js`; the existing suites still pass, so the route behaviour is unchanged. |
 
 ### UI compatibility and who sees what
@@ -299,6 +366,9 @@ in production. Those are the wiring and authorization items above.
   (item 43).
 - Videogames / item 45 branch and files.
 - Adult profiles and other authorized integrations outside this scope.
-- No migration was added. The binding uses the existing `sync_config` table.
+- Migration 295 IS added: `task_completions.reference` (nullable, no backfill). The
+  binding still uses the existing `sync_config` table; no other schema change.
+  See the receipt section for compatibility, rollback and the item-45 number
+  coordination.
 - No SSH, no production database, no real data, no secrets, no grant change, no
   deployment, no job start.
