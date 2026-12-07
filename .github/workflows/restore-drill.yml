@@ -80,6 +80,17 @@ jobs:
         id: choose
         run: |
           set -uo pipefail
+          # EIN REPOSITORY OHNE RELEASE HAT KEINEN KORPUS. Im Fork
+          # newt-build/yuvomi gibt es (Stand 2026-12-07) keine Releases, also
+          # auch keine `yuvomi-<version>-corpus.db`; der Drill haette nichts
+          # einzuspielen und meldete dennoch eine Luecke. Sobald das erste
+          # Release einen Korpus traegt, greift die strenge Regel unveraendert:
+          # ein halbes Paar oder ein Release ohne Datenbank bleibt ein Fehler.
+          if [ ! -s "$RUNNER_TEMP/releases.jsonl" ]; then
+            echo "No published release in this repository - nothing to drill yet."
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           GAP=0
           node scripts/corpus-assets.mjs "$RUNNER_TEMP/releases.jsonl" --repo "$GH_REPO" --out "$RUNNER_TEMP/corpus.txt" || GAP=$?
           touch "$RUNNER_TEMP/corpus.txt"
