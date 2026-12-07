@@ -20,6 +20,7 @@ import { pushService as defaultPushService } from './push.js';
 import { createNotificationChannelStore } from './notification-channels.js';
 import { defaultProviders } from './notifications.js';
 import { householdDisabledModules } from './household-modules.js';
+import { agentAccountSql } from './household-members.js';
 import { recipientDeniedModules } from './reminder-origins.js';
 import { resolveHouseholdLocale, translate } from '../utils/i18n.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
@@ -161,9 +162,16 @@ async function processDueMedicationsUntracked({
   // exactly as when it is entered, not guessed from "is a parent". Until
   // D#1041 the scheduler did not query the table at all: a child without a
   // device got the reminder, the parents did not.
-  const caregiversOf = activeDb.prepare(
-    'SELECT caregiver_id FROM health_care_grants WHERE subject_id = ? ORDER BY caregiver_id'
-  );
+  const caregiversOf = activeDb.prepare(`
+    SELECT g.caregiver_id
+      FROM health_care_grants g
+      JOIN users s ON s.id = g.subject_id
+      JOIN users c ON c.id = g.caregiver_id
+     WHERE g.subject_id = ?
+       AND NOT (${agentAccountSql('s')})
+       AND NOT (${agentAccountSql('c')})
+     ORDER BY g.caregiver_id
+  `);
 
   const findLog = activeDb.prepare(
     'SELECT id FROM medication_logs WHERE medication_id = ? AND schedule_id = ? AND scheduled_at = ?'

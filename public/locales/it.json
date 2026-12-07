@@ -2168,6 +2168,7 @@
         "familyRoleGrandparent": "Nonno/a",
         "familyRoleRelative": "Parente",
         "familyRoleOther": "Membro della famiglia",
+        "familyRoleAgent": "Agente",
         "childStartHint": "I nuovi account bambino partono senza Budget, digiuno e prezzi d’acquisto, vedono l’Aiuto domestico (senza compensi) e i Rifiuti in sola lettura e possono solo leggere ciò che altri hanno creato in Calendario, Note e Inventario, così come l’ordine delle attività. Puoi cambiarlo dopo in «Ruoli e autorizzazioni». Anche il ciclo è nascosto; si può mostrare nelle impostazioni personali del bambino.",
         "systemAdminLabel": "Amministratore di sistema",
         "systemAdminHint": "Gli amministratori di sistema possono gestire impostazioni, integrazioni, token API e account familiari.",

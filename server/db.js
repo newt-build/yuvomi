@@ -12439,6 +12439,136 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_videogame_ratings_user ON videogame_ratings(user_id);
     `,
   },
+  {
+    version: 296,
+    description: 'Family role: non-human agents (Leo/Yoshi)',
+    // EIN NEUER WERT IM CHECK, KEIN NEUES RECHT. SQLite kann einen CHECK nicht
+    // per ALTER erweitern; der Rebuild ist derselbe CREATE+COPY+DROP+RENAME wie
+    // bei jeder anderen CHECK-Erweiterung in dieser Datei. foreignKeysOff ist
+    // PFLICHT: ueber 200 Spalten zeigen auf users(id), viele davon ON DELETE
+    // CASCADE (tasks.created_by, contacts.family_user_id, ...). Ohne die
+    // Abschaltung wuerde das DROP TABLE users den halben Haushalt loeschen; mit
+    // ihr prueft die Migrations-Engine am Ende foreign_key_check und rollt
+    // zurueck, wenn auch nur ein Verweis ins Leere zeigt.
+    //
+    // KEINE DATENAENDERUNG: die bestehenden Rollen werden weder umgeschrieben
+    // noch konvertiert. 'agent' ist additiv, der Standard bleibt 'other'.
+    //
+    // NUMMER: 295 gehoert auf diesem Stand Videogames (#3). Agente nimmt die
+    // naechste freie Nummer; Logopedia (#2) rebast danach und nimmt 297. Nicht
+    // die Nummer einer bereits ausgelieferten Migration aendern.
+    foreignKeysOff: true,
+    up: `
+        CREATE TABLE users_new (
+          id            INTEGER PRIMARY KEY AUTOINCREMENT,
+          username      TEXT    UNIQUE NOT NULL,
+          display_name  TEXT    NOT NULL,
+          password_hash TEXT    NOT NULL,
+          avatar_color  TEXT    NOT NULL DEFAULT '#007AFF',
+          role          TEXT    NOT NULL DEFAULT 'member'
+                                CHECK(role IN ('admin', 'member')),
+          created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          family_role   TEXT    NOT NULL DEFAULT 'other'
+                                CHECK(family_role IN ('dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent')),
+          avatar_data   TEXT,
+          oidc_sub      TEXT,
+          oidc_provider TEXT,
+          calendar_feed_token TEXT,
+          calendar_feed_show_assignees INTEGER NOT NULL DEFAULT 0,
+          inventory_deadlines_feed_token TEXT,
+          onboarding_version INTEGER NOT NULL DEFAULT 0,
+          changelog_seen_version TEXT,
+          changelog_seen_latest  TEXT,
+          cycle_feed_token TEXT,
+          schedule_feed_token TEXT,
+          schedule_reminder_offset_minutes INTEGER,
+          schedule_weekly_hours INTEGER,
+          waste_feed_token TEXT,
+          waste_feed_type_ids TEXT,
+          schedule_overtime_enabled INTEGER,
+          deactivated_at TEXT,
+          sort_order INTEGER,
+          birthday_feed_token TEXT,
+          calendar_feed_include_birthdays INTEGER NOT NULL DEFAULT 1
+            CHECK(calendar_feed_include_birthdays IN (0, 1)),
+          avatar_key TEXT,
+          -- EIN AGENT IST KEIN ADMINISTRATOR (Family #49). Die Admin-
+          -- Kurzschlusslogik haengt an users.role; eine Zeile mit beiden
+          -- Merkmalen waere eine Hintertuer, die nur der Resolver entschaerft.
+          -- Deshalb verbietet schon der CHECK die Kombination - fuer INSERT
+          -- und UPDATE, in beiden Richtungen der Rollenaenderung.
+          CHECK (NOT (family_role = 'agent' AND role = 'admin'))
+        );
+
+        INSERT INTO users_new (
+          id, username, display_name, password_hash, avatar_color, role,
+          created_at, updated_at, family_role, avatar_data, oidc_sub,
+          oidc_provider, calendar_feed_token, calendar_feed_show_assignees,
+          inventory_deadlines_feed_token, onboarding_version,
+          changelog_seen_version, changelog_seen_latest, cycle_feed_token,
+          schedule_feed_token, schedule_reminder_offset_minutes,
+          schedule_weekly_hours, waste_feed_token, waste_feed_type_ids,
+          schedule_overtime_enabled, deactivated_at, sort_order,
+          birthday_feed_token, calendar_feed_include_birthdays, avatar_key
+        )
+        SELECT
+          id, username, display_name, password_hash, avatar_color, role,
+          created_at, updated_at, family_role, avatar_data, oidc_sub,
+          oidc_provider, calendar_feed_token, calendar_feed_show_assignees,
+          inventory_deadlines_feed_token, onboarding_version,
+          changelog_seen_version, changelog_seen_latest, cycle_feed_token,
+          schedule_feed_token, schedule_reminder_offset_minutes,
+          schedule_weekly_hours, waste_feed_token, waste_feed_type_ids,
+          schedule_overtime_enabled, deactivated_at, sort_order,
+          birthday_feed_token, calendar_feed_include_birthdays, avatar_key
+        FROM users;
+
+        DROP TABLE users;
+        ALTER TABLE users_new RENAME TO users;
+
+        -- Alle Indizes und Trigger hingen an der gedroppten Tabelle. Wortlaut
+        -- der frueheren Migrationen, damit ein Bestand nach diesem Lauf dieselbe
+        -- Suche, dieselben Feed-Token und dieselben Avatar-Schluessel hat.
+        CREATE INDEX IF NOT EXISTS idx_users_family_role ON users(family_role);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub
+          ON users(oidc_sub) WHERE oidc_sub IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_calendar_feed_token
+          ON users(calendar_feed_token)
+          WHERE calendar_feed_token IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inventory_deadlines_feed_token
+          ON users(inventory_deadlines_feed_token)
+          WHERE inventory_deadlines_feed_token IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cycle_feed_token
+          ON users(cycle_feed_token)
+          WHERE cycle_feed_token IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_schedule_feed_token
+          ON users(schedule_feed_token)
+          WHERE schedule_feed_token IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_waste_feed_token
+          ON users(waste_feed_token)
+          WHERE waste_feed_token IS NOT NULL;
+        CREATE UNIQUE INDEX idx_users_birthday_feed_token ON users(birthday_feed_token)
+          WHERE birthday_feed_token IS NOT NULL;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_updated_at
+          AFTER UPDATE ON users FOR EACH ROW
+          BEGIN UPDATE users SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = OLD.id; END;
+        CREATE TRIGGER IF NOT EXISTS trg_users_avatar_key_update
+          AFTER UPDATE OF avatar_data ON users FOR EACH ROW
+          WHEN NEW.avatar_data IS NOT OLD.avatar_data
+          BEGIN
+            UPDATE users SET avatar_key = CASE
+              WHEN NEW.avatar_data IS NULL OR NEW.avatar_data = '' THEN NULL
+              ELSE lower(hex(randomblob(16))) END
+            WHERE id = OLD.id;
+          END;
+        CREATE TRIGGER IF NOT EXISTS trg_users_avatar_key_insert
+          AFTER INSERT ON users FOR EACH ROW
+          WHEN NEW.avatar_data IS NOT NULL AND NEW.avatar_data <> ''
+          BEGIN UPDATE users SET avatar_key = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+      `,
+  },
 ];
 
 /**

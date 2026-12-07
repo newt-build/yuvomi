@@ -2158,6 +2158,7 @@
         "familyRoleGrandparent": "Grand-parent",
         "familyRoleRelative": "Proche",
         "familyRoleOther": "Membre de la famille",
+        "familyRoleAgent": "Agent",
         "childStartHint": "Les nouveaux comptes enfant démarrent sans Budget, jeûne ni prix d’achat, voient l’Aide ménagère (sans salaires) et les Déchets en lecture seule et ne font que lire ce que d’autres ont créé dans le Calendrier, les Notes et l’Inventaire, de même que l’ordre des tâches. Vous pouvez le modifier ensuite dans «Rôles et autorisations». Le cycle est également masqué ; il peut être réaffiché dans les réglages personnels de l’enfant.",
         "systemAdminLabel": "Administrateur système",
         "systemAdminHint": "Les administrateurs système peuvent gérer les paramètres, intégrations, jetons API et comptes familiaux.",

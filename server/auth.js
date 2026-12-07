@@ -59,7 +59,7 @@ import {
   resolvePermissions, buildSessionModuleAccess, clientPermissions,
   invitePresetPermissions, isValidInvitePreset, writeSubjectPermissions,
   applyChildStartPermissions, INVITE_PRESET_DEFAULT,
-  userForRequest,
+  userForRequest, AGENT_FAMILY_ROLE, FAMILY_ROLES, HUMAN_FAMILY_ROLES,
 } from './permissions.js';
 import { isAdminRequest, requireAdmin } from './middleware/require-admin.js';
 import { EMAIL_IN_USE_MESSAGE, emailsTakenByOtherAccounts, storedAccountEmails } from './services/contact-identity.js';
@@ -81,7 +81,6 @@ const { version: APP_VERSION } = JSON.parse(
 const API_TOKEN_PREFIX = 'yuvomi_';
 // Ein angemeldetes Geraet laeuft ab wie eine Sitzung, dieselbe Zahl.
 const DEVICE_IDLE_DAYS = Math.round(SESSION_MAX_AGE_MS / (24 * 60 * 60 * 1000));
-const FAMILY_ROLES = ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'];
 // Platzhalter-Hash für den Timing-Attack-Schutz beim Login unbekannter Benutzer.
 const DUMMY_PASSWORD_HASH = '$2b$12$invalidhashfortimingprotection000000000000000000000';
 const MAX_AVATAR_DATA_LENGTH = 768 * 1024;
@@ -136,6 +135,10 @@ function householdSize(database) {
 const INITIALS_ROSTER_SQL = `
   SELECT display_name FROM users
   WHERE NOT EXISTS (SELECT 1 FROM display_accounts da WHERE da.user_id = users.id)
+    -- Agenten sind keine Menschen, deren Initialen eine Scheibe tragen muessen
+    -- (Family #49); ihre Namen bleiben in ihrem eigenen Profil und, wenn sie
+    -- als Akteur in einem sichtbaren Datensatz stehen, an genau dieser Zeile.
+    AND family_role <> 'agent'
   ORDER BY id
 `;
 
@@ -1141,7 +1144,13 @@ function requireAuth(req, res, next) {
     // Ein verlorenes Telefon erreicht so keine Haushaltsverwaltung. Spaetere
     // Admin-Funktionen in der App oeffnen das mit erneuter Anmeldung, nicht hier.
     req.authDeviceId = apiToken.kind === 'device' ? apiToken.id : null;
-    req.authRole = apiToken.kind === 'device' ? 'member' : apiToken.role;
+    // EINE AGENTENZEILE IST NIE ADMIN (Family #49): die Admin-Kurzschluss-
+    // logik liest `req.authRole` an vielen Stellen. Selbst eine inkonsistente
+    // Datenbankzeile (role='admin', family_role='agent') handelt hier als
+    // Mitglied, fail-closed; der Resolver entzieht ihr zusaetzlich jedes Recht.
+    req.authRole = apiToken.kind === 'device' || apiToken.family_role === AGENT_FAMILY_ROLE
+      ? 'member'
+      : apiToken.role;
     // null = kein Scoping (voller rollenbasierter Zugriff, Legacy-Token).
     req.authScopes = parseScopes(apiToken.scopes);
     applyRoleModuleAccess(req);
@@ -1234,7 +1243,7 @@ function requireAuth(req, res, next) {
   // one. `req.authRole` stays the one address every role check reads;
   // `req.session.role` is still written, but no permission decision reads it.
   const sessionAccount = req.session && req.session.userId
-    ? db.get().prepare(`SELECT u.role FROM users u WHERE u.id = ? AND ${activeAccountSql('u')}`).get(req.session.userId)
+    ? db.get().prepare(`SELECT u.role, u.family_role FROM users u WHERE u.id = ? AND ${activeAccountSql('u')}`).get(req.session.userId)
     : null;
   if (req.session && req.session.userId && !sessionAccount) {
     return res.status(401).json({ error: 'Not authenticated.', code: 401 });
@@ -1243,7 +1252,9 @@ function requireAuth(req, res, next) {
   if (sessionAccount) {
     req.authMethod = 'session';
     req.authUserId = req.session.userId;
-    req.authRole = sessionAccount.role;
+    // Dieselbe Grenze wie beim Token: eine Agentenzeile ist nie Admin
+    // (Family #49), auch wenn `users.role` inkonsistent 'admin' traegt.
+    req.authRole = sessionAccount.family_role === AGENT_FAMILY_ROLE ? 'member' : sessionAccount.role;
     // Interaktive Sessions kennen kein Token-Scoping.
     req.authScopes = null;
     refreshSessionCookieIfDue(req, res);
@@ -2196,7 +2207,11 @@ export function buildInviteRoutes(targetRouter, {
       if (displayName.length > 128) {
         return res.status(400).json({ error: 'Display name may be at most 128 characters long.', code: 400 });
       }
-      if (!FAMILY_ROLES.includes(familyRole)) {
+      // EINE EINLADUNG IST KEIN AGENTEN-WEG (Family #49). Der Agent entsteht im
+      // administrativen Benutzerweg mit ausdruecklichem Rollenfeld; ein Link,
+      // der eine nicht-menschliche Identitaet anlegt, waere ein zweiter Weg zu
+      // genau dem Konto, das diese Rolle kontrolliert.
+      if (!HUMAN_FAMILY_ROLES.includes(familyRole)) {
         return res.status(400).json({ error: 'Invalid family role.', code: 400 });
       }
       if (!isValidInvitePreset(preset)) {
@@ -3649,6 +3664,10 @@ router.get('/users', requireAuth, (req, res) => {
                  EXISTS(SELECT 1 FROM housekeeping_workers hw WHERE hw.user_id = users.id) AS is_worker
           FROM users
           WHERE NOT EXISTS (SELECT 1 FROM display_accounts da WHERE da.user_id = users.id)
+            -- Die Agenten-Verwaltung ist Administratorensache (Family #49). Ein
+            -- gewoehnlicher Aufrufer bekommt dieses Konto nicht als Namensliste;
+            -- der Admin-Zweig darueber sieht es weiter fuer die Rollenpflege.
+            AND family_role <> 'agent'
           ORDER BY ${activeAccountSql('users')} DESC, ${memberOrderSql('users')}
         `).all();
     res.json({ data: users.map(publicUser) });
@@ -3997,6 +4016,12 @@ router.post('/users', requireAuth, requireAdmin, csrfMiddleware, async (req, res
     if (!FAMILY_ROLES.includes(family_role)) {
       return res.status(400).json({ error: 'Invalid family role.', code: 400 });
     }
+    // EIN AGENT IST KEIN ADMINISTRATOR (Family #49). Die Rolle ist ein
+    // Profilmerkmal und darf nie der Weg zu Verwaltungsrechten sein; das ist
+    // eine Absage, keine stille Herabstufung.
+    if (family_role === AGENT_FAMILY_ROLE && role === 'admin') {
+      return res.status(400).json({ error: 'An agent cannot be a system administrator.', code: 400, reason: 'agent_not_admin' });
+    }
     const colorError = validateColor(avatar_color, 'avatar_color').error;
     if (colorError) return res.status(400).json({ error: colorError, code: 400 });
 
@@ -4028,15 +4053,22 @@ router.post('/users', requireAuth, requireAdmin, csrfMiddleware, async (req, res
       applyChildStartPermissions(db.get(), {
         id: Number(created.lastInsertRowid), role, family_role,
       });
-      syncFamilyMemberArtifacts(db.get(), created.lastInsertRowid, {
-        displayName: display_name,
-        phone: memberFields.values.phone,
-        email: memberFields.values.email,
-        birthDate: memberFields.values.birth_date,
-        birthYearUnknown: memberFields.values.birth_year_unknown,
-        avatarData: normalizedAvatarData ?? null,
-        actorUserId: req.authUserId,
-      });
+      // EIN AGENT IST KEINE PERSON IM ADRESSBUCH (Family #49). Kontakt und
+      // Geburtstag entstehen aus einem menschlichen Profil; fuer Leo/Yoshi
+      // wuerden sie den Agenten in genau die Listen tragen, aus denen das
+      // Mitglieder-Praedikat ihn heraushaelt. Ein ausdruecklicher Agent legt
+      // deshalb keine dieser Zeilen an.
+      if (family_role !== AGENT_FAMILY_ROLE) {
+        syncFamilyMemberArtifacts(db.get(), created.lastInsertRowid, {
+          displayName: display_name,
+          phone: memberFields.values.phone,
+          email: memberFields.values.email,
+          birthDate: memberFields.values.birth_date,
+          birthYearUnknown: memberFields.values.birth_year_unknown,
+          avatarData: normalizedAvatarData ?? null,
+          actorUserId: req.authUserId,
+        });
+      }
       return created;
     });
 
@@ -4122,6 +4154,9 @@ router.patch('/users/:id', requireAuth, requireAdmin, csrfMiddleware, async (req
     if (!FAMILY_ROLES.includes(familyRole)) {
       return res.status(400).json({ error: 'Invalid family role.', code: 400 });
     }
+    if (familyRole === AGENT_FAMILY_ROLE && nextRole === 'admin') {
+      return res.status(400).json({ error: 'An agent cannot be a system administrator.', code: 400, reason: 'agent_not_admin' });
+    }
     const colorError = validateColor(avatarColor, 'avatar_color').error;
     if (colorError) return res.status(400).json({ error: colorError, code: 400 });
     if (avatarData?.error) {
@@ -4204,15 +4239,20 @@ router.patch('/users/:id', requireAuth, requireAdmin, csrfMiddleware, async (req
         db.get().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newPasswordHash, userId);
       }
 
-      syncFamilyMemberArtifacts(db.get(), userId, {
-        displayName,
-        phone: memberFields.values.phone,
-        email: memberFields.values.email,
-        birthDate: memberFields.values.birth_date,
-        birthYearUnknown: memberFields.values.birth_year_unknown,
-        avatarData: avatarData ?? null,
-        actorUserId: req.authUserId,
-      });
+      // Wie bei der Anlage: ein Agent pflegt kein Adressbuch-Artefakt. Wird ein
+      // bestehendes Konto zum Agenten, BLEIBT ein vorhandener Kontakt/Eintrag
+      // stehen (nichts wird geloescht); er wird nur nicht weiter gespiegelt.
+      if (familyRole !== AGENT_FAMILY_ROLE) {
+        syncFamilyMemberArtifacts(db.get(), userId, {
+          displayName,
+          phone: memberFields.values.phone,
+          email: memberFields.values.email,
+          birthDate: memberFields.values.birth_date,
+          birthYearUnknown: memberFields.values.birth_year_unknown,
+          avatarData: avatarData ?? null,
+          actorUserId: req.authUserId,
+        });
+      }
       if (nextRole !== existing.role || familyRole !== existing.family_role) {
         syncFastingRemindersForUser(db.get(), userId);
         // Herabstufung oder ein Rollenprofil ohne Betraege: die Zahlungs-

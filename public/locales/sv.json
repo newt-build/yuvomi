@@ -2158,6 +2158,7 @@
         "familyRoleGrandparent": "Far-/morförälder",
         "familyRoleRelative": "Släkting",
         "familyRoleOther": "Familjemedlem",
+        "familyRoleAgent": "Agent",
         "childStartHint": "Nya barnkonton startar utan Budget, fasta och inköpspriser, ser Hushållshjälp (utan löner) och Avfall bara för läsning och kan bara läsa det andra har skapat i Kalender, Anteckningar och Inventarier - liksom ordningen på uppgifterna. Du kan ändra det efteråt under “Roller och behörigheter”. Även cykeln är dold; den kan visas i barnets personliga inställningar.",
         "systemAdminLabel": "Systemadministratör",
         "systemAdminHint": "Systemadministratörer kan hantera inställningar, integrationer, API-token och familjekonton.",

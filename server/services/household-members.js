@@ -43,6 +43,7 @@
  */
 import * as dbModule from '../db.js';
 import { activeAccountSql, deactivatedAtColumnSql } from './account-state.js';
+import { AGENT_FAMILY_ROLE } from '../permissions.js';
 
 // Weitergereicht: wer eine Verbindung hat, fragt dieses Modul (siehe account-state.js).
 export { activeAccountSql, deactivatedAtColumnSql };
@@ -95,7 +96,46 @@ export function householdMemberSql(alias, ...rest) {
     // users-Zeile, die kein Mensch im Haushalt ist. Diese eine Klausel nimmt es
     // aus JEDER Mitgliederliste - Zuweisungen, Teilnehmer, Geburtstage,
     // Erwaehnungen -, weil alle durch dieses Praedikat gehen (#1207).
-    + ` AND NOT EXISTS (SELECT 1 FROM display_accounts da WHERE da.user_id = ${a}.id))`;
+    + ` AND NOT EXISTS (SELECT 1 FROM display_accounts da WHERE da.user_id = ${a}.id)`
+    // EIN AGENT IST KEIN MENSCH (Family #49). Leo/Yoshi sind stabile
+    // Identitaeten fuer Werkzeuge, keine Personen, die man zu einer Aufgabe
+    // zuweist, in eine Ausgabengruppe waehlt oder am Kiosk als handelnde Person
+    // antippt. Der Ausschluss steht deshalb HIER, im einen Praedikat, und nicht
+    // in jeder Liste: /family/members, Displays, Aufgaben-Optionen, Belohnungen,
+    // Kalender, Dokumente und jeder Schreibrueckweg (`newNonMembers`) folgen
+    // derselben Grenze. Die Verwaltung sieht Agenten weiter ueber /auth/users
+    // (admin-only); ein gespeicherter alter Verweis bleibt speicherbar, weil
+    // `newNonMembers` den Bestand durchlaesst.
+    + ` AND NOT (${agentAccountSql(a)}))`;
+}
+
+/**
+ * SQL-Bedingung "die users-Zeile unter `alias` ist ein nicht-menschlicher
+ * Agent" (Family #49).
+ *
+ * NICHT als Teil von `householdMemberSql()` exportiert: der Agent ist genau
+ * die Ausnahme, die das Praedikat ausschliesst. Wer die Rolle verwalten oder
+ * einen bereits geschriebenen Aktor aufloesen will, fragt diese Bedingung
+ * ausdruecklich - und nur dort, wo der Aufrufer dafuer autorisiert ist.
+ *
+ * @param {string} alias Tabellenname oder -alias der users-Zeile
+ * @returns {string}
+ */
+export function agentAccountSql(alias) {
+  const a = checkedAlias(alias);
+  return `${a}.family_role = '${AGENT_FAMILY_ROLE}'`;
+}
+
+/**
+ * Ist dieses Konto ein Agent? Die Einzelfrage zu `agentAccountSql()`.
+ * @param {number} userId
+ * @param {{ db?: object }} [options]
+ */
+export function isAgentAccount(userId, { db } = {}) {
+  const database = db || dbModule.get();
+  return Boolean(database.prepare(
+    `SELECT 1 FROM users u WHERE u.id = ? AND ${agentAccountSql('u')}`,
+  ).get(userId));
 }
 
 /**

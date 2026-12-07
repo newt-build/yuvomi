@@ -11,6 +11,7 @@ import { prefersInkText } from '/utils/contrast.js';
 import { USER_COLORS, USER_COLOR_DEFAULT } from '/utils/color.js';
 import { colorPickerHtml, wireColorPicker } from '/utils/color-picker.js';
 import { sortMembers } from '/utils/member-order.js';
+import { HUMAN_FAMILY_ROLES, MEMBER_FAMILY_ROLES } from '/utils/agent-role.js';
 import { makeSortable } from '/utils/sortable.js';
 import { vibrate } from '/utils/ux.js';
 import { rowMenuHtml } from '/utils/row-action.js';
@@ -24,8 +25,6 @@ import { errorSentence, isGone, loadErrorSentence } from '/utils/friendly-error.
 import {
   renderUserMultiSelect, getSelectedUserIds, bindUserMultiSelect,
 } from '/components/user-multi-select.js';
-
-const FAMILY_ROLES = ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'];
 
 // Aus den Familientoenen, die der Farbwaehler auch anbietet (Critique R24 E6):
 // die Vorgabe steht dann als gewaehlter Swatch in der Reihe, nicht als "Eigene".
@@ -86,8 +85,8 @@ function familyRoleLabel(role) {
   return t(`settings.familyRole${String(role || 'other').replace(/(^|_)([a-z])/g, (_, __, c) => c.toUpperCase())}`);
 }
 
-function buildFamilyRoleOptions(selected = 'other') {
-  return FAMILY_ROLES.map((role) => `
+function buildFamilyRoleOptions(selected = 'other', roles = HUMAN_FAMILY_ROLES) {
+  return roles.map((role) => `
     <option value="${role}"${role === selected ? ' selected' : ''}>${familyRoleLabel(role)}</option>
   `).join('');
 }
@@ -307,7 +306,7 @@ function addMemberFormHtml() {
             }),
             formRowHtml({
               label: t('settings.familyRoleLabel'), labelFor: 'new-family-role',
-              control: `<select class="form-input" id="new-family-role">${buildFamilyRoleOptions()}</select>`,
+              control: `<select class="form-input" id="new-family-role">${buildFamilyRoleOptions('other', MEMBER_FAMILY_ROLES)}</select>`,
               extra: childStartHintHtml('new-member-child-hint'),
             }),
             formRowHtml({
@@ -1073,7 +1072,7 @@ async function openEditMemberModal(member, currentUser, users, container) {
         ${formRowsHtml([
           formRowHtml({
             label: t('settings.familyRoleLabel'), labelFor: 'edit-member-family-role',
-            control: `<select class="form-input" id="edit-member-family-role">${buildFamilyRoleOptions(member.family_role)}</select>`,
+            control: `<select class="form-input" id="edit-member-family-role">${buildFamilyRoleOptions(member.family_role, MEMBER_FAMILY_ROLES)}</select>`,
           }),
           formRowHtml({
             label: t('settings.memberPhoneLabel'), labelFor: 'edit-member-phone', field: true,

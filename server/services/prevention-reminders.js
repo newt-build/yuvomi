@@ -53,6 +53,7 @@ import { reminderDateBefore } from '../utils/reminder-schedule.js';
 import { todayKey } from '../utils/timezone.js';
 import { createLogger } from '../logger.js';
 import { computeDueForUser } from './prevention-due.js';
+import { agentAccountSql } from './household-members.js';
 import { lacksHealth } from './cycle-reminders.js';
 import { householdDisabledModules } from './household-modules.js';
 
@@ -218,9 +219,15 @@ export function syncPreventionRemindersForSubject(database, subjectId, now = new
     const notifyCaregivers = database.prepare(
       'SELECT value FROM sync_config WHERE key = ?'
     ).get(`health_prevention_notify_caregivers:user:${subjectId}`)?.value === '1';
-    const caregiverIds = notifyCaregivers ? database.prepare(
-      'SELECT caregiver_id FROM health_care_grants WHERE subject_id = ?'
-    ).all(subjectId).map((r) => r.caregiver_id).filter((id) => !lacksHealth(database, id)) : [];
+    const caregiverIds = notifyCaregivers ? database.prepare(`
+      SELECT g.caregiver_id
+        FROM health_care_grants g
+        JOIN users s ON s.id = g.subject_id
+        JOIN users c ON c.id = g.caregiver_id
+       WHERE g.subject_id = ?
+         AND NOT (${agentAccountSql('s')})
+         AND NOT (${agentAccountSql('c')})
+    `).all(subjectId).map((r) => r.caregiver_id).filter((id) => !lacksHealth(database, id)) : [];
 
     for (const item of items) {
       syncRecordReminder(database, item, subjectId, subjectHasHealth, caregiverIds);

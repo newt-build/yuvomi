@@ -2389,6 +2389,7 @@
         "familyRoleGrandparent": "Prarodič",
         "familyRoleRelative": "Příbuzný/á",
         "familyRoleOther": "Člen rodiny",
+        "familyRoleAgent": "Agent",
         "childStartHint": "Nové dětské účty začínají bez rozpočtu, půstu a kupních cen, pomoc v domácnosti (bez mezd) a odpad vidí jen ke čtení a to, co ostatní vytvořili v kalendáři, poznámkách a inventáři, mohou jen číst - stejně jako pořadí úkolů. Později to změníte v sekci „Role a oprávnění“. Cyklus je také skrytý; zobrazit ho lze v osobním nastavení dítěte.",
         "systemAdminLabel": "Správce systému",
         "systemAdminHint": "Správci systému mohou spravovat nastavení aplikace, integrace, API tokeny a rodinné účty.",

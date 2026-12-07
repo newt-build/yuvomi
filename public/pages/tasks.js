@@ -19,6 +19,7 @@ import { renderMarkdownToolbar, wireMarkdownToolbar } from '/utils/markdown-tool
 import { refresh as refreshReminders } from '/reminders.js';
 import { renderUserMultiSelect, getSelectedUserIds, bindUserMultiSelect, renderAvatarStack } from '/components/user-multi-select.js';
 import { withChosenPeople } from '/utils/people-picker.js';
+import { agentActorLabel } from '/utils/agent-role.js';
 import { resolveReminderPreset, remindAtFromPreset, parseRemindAtAsUtc } from '/utils/reminder-offset.js';
 import { navModuleAccess } from '/permissions.js';
 import { renderPageSearch, wirePageSearch } from '/utils/page-search.js';
@@ -4140,7 +4141,7 @@ function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelP
  * (#1836) - "Nicht mehr im Haushalt" waere fuer den zweiten Fall falsch.
  */
 function historyPersonLabel(entry) {
-  if (entry.person_name) return entry.person_name;
+  if (entry.person_name) return agentActorLabel(entry.person_name, entry.person_family_role, t);
   return entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember');
 }
 
@@ -4157,7 +4158,7 @@ function historyPersonLabel(entry) {
 function renderHistoryEntry(entry) {
   const name = historyPersonLabel(entry);
   const tickedBy = entry.done_by_user_id && entry.done_by_user_id !== entry.user_id
-    ? (entry.user_name || t('tasks.historyUnknownMember'))
+    ? agentActorLabel(entry.user_name, entry.user_family_role, t) || t('tasks.historyUnknownMember')
     : null;
   const avatar = renderAvatarStack(
     [{ display_name: name, color: entry.person_color, avatar_data: entry.person_avatar }],

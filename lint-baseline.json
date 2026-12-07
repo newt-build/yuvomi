@@ -179,7 +179,7 @@
  "server/openapi/paths/shopping.js\toxlint/max-lines-per-function": 1,
  "server/openapi/paths/waste.js\toxlint/max-lines-per-function": 1,
  "server/openapi/schemas.js\toxlint/max-lines": 1,
- "server/permissions.js\tknip/exports": 5,
+ "server/permissions.js\tknip/exports": 4,
  "server/permissions.js\toxlint/no-restricted-syntax/TX-MANUAL": 3,
  "server/routes/backup.js\toxlint/no-restricted-syntax/LOG-PLUS-500": 4,
  "server/routes/birthday-feed.js\toxlint/no-restricted-syntax/LOG-PLUS-500": 3,

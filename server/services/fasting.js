@@ -3,6 +3,7 @@ import { summarizeFastingRows, fastingStreaks, weeklyFastingSeries } from './fas
 import { fastingDateKeyFactory, parseFastingDateRange, rowMatchesFastingDateRange } from './fasting-dates.js';
 import { householdTimeZone, shiftDateKey, todayKey } from '../utils/timezone.js';
 import { syncFastingRemindersForUser } from './fasting-reminders.js';
+import { agentAccountSql } from './household-members.js';
 
 export class FastingError extends Error {
   constructor(status, reason, message, current = undefined) {
@@ -17,6 +18,20 @@ export class FastingError extends Error {
 const MAX_GOAL_MINUTES = 14 * 24 * 60;
 const MAX_NOTE = 2000;
 const MIN_FASTING_INSTANT = Date.UTC(1900, 0, 1);
+
+// Eine alte, per direktem DB-Zugriff verbliebene Betreuungszeile gibt einem
+// Agenten weder als Betreuer noch als betreute Person Zugriff (Family #49).
+/** @param {any} database @param {number} subjectId @param {number} caregiverId @returns {boolean} */
+function hasHumanCareGrant(database, subjectId, caregiverId) {
+  return Boolean(database.prepare(`
+    SELECT 1 FROM health_care_grants g
+      JOIN users s ON s.id = g.subject_id
+      JOIN users c ON c.id = g.caregiver_id
+     WHERE g.subject_id = ? AND g.caregiver_id = ?
+       AND NOT (${agentAccountSql('s')})
+       AND NOT (${agentAccountSql('c')})
+  `).get(subjectId, caregiverId));
+}
 
 function fail(status, reason, message, current) {
   throw new FastingError(status, reason, message, current);
@@ -60,9 +75,7 @@ function ensureSubject(database, actorId, subjectId, { read = false } = {}) {
   if (!capabilityAllowed(database, subjectId)) {
     fail(403, 'FASTING_SUBJECT_FORBIDDEN', read ? 'This person does not permit fasting access.' : 'You cannot record fasting for this person.');
   }
-  const grant = database.prepare(
-    'SELECT 1 FROM health_care_grants WHERE subject_id = ? AND caregiver_id = ?'
-  ).get(subjectId, actorId);
+  const grant = hasHumanCareGrant(database, subjectId, actorId);
   // An ungranted viewer may still read family-visible rows. The visibility
   // query below filters the result; only private access needs the grant.
   if (read && !grant) return;
@@ -179,7 +192,7 @@ function validateRange(startAt, endAt, now = new Date()) {
 
 function visibleFilter(database, actorId, subjectId) {
   const isOwner = actorId === subjectId;
-  const grant = !isOwner && database.prepare('SELECT 1 FROM health_care_grants WHERE subject_id = ? AND caregiver_id = ?').get(subjectId, actorId);
+  const grant = !isOwner && hasHumanCareGrant(database, subjectId, actorId);
   return isOwner || grant ? 'user_id = ?' : "user_id = ? AND visibility = 'family'";
 }
 
@@ -274,7 +287,7 @@ export function getFastingState(database, actor, subjectId = Number(actor?.id)) 
   const actorId = asActor(actor);
   const subject = Number(subjectId);
   const history = getFastingHistory(database, actor, subject);
-  const canWrite = actorId === subject || !!database.prepare('SELECT 1 FROM health_care_grants WHERE subject_id = ? AND caregiver_id = ?').get(subject, actorId);
+  const canWrite = actorId === subject || hasHumanCareGrant(database, subject, actorId);
   return {
     server_now: new Date().toISOString(),
     active: database.prepare(`SELECT * FROM health_fasts WHERE ${visibleFilter(database, actorId, subject)} AND end_at IS NULL`).get(subject) || null,
@@ -376,7 +389,7 @@ function loadWritable(database, actorId, id) {
   const row = database.prepare('SELECT * FROM health_fasts WHERE id = ?').get(id);
   if (!row) fail(404, 'FASTING_NOT_FOUND', 'Fasting record not found.');
   if (actorId !== row.user_id && row.visibility === 'private') {
-    const grant = database.prepare('SELECT 1 FROM health_care_grants WHERE subject_id = ? AND caregiver_id = ?').get(row.user_id, actorId);
+    const grant = hasHumanCareGrant(database, row.user_id, actorId);
     if (!grant) fail(404, 'FASTING_NOT_FOUND', 'Fasting record not found.');
   }
   ensureSubject(database, actorId, row.user_id);

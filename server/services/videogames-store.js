@@ -1,4 +1,4 @@
-import { memberOrderSql } from './household-members.js';
+import { householdMemberSql, isHouseholdMember, memberOrderSql } from './household-members.js';
 
 /**
  * Modul: Videogiochi della famiglia (Familien-Fork)
@@ -22,6 +22,9 @@ export class VideogameError extends Error {
 }
 
 const fail = (status, code, message) => { throw new VideogameError(status, code, message); };
+// Eigener Grund fuer die Personen-Grenze (Family #49); als Konstante, damit die
+// 403-Absage den Grund nicht als Satz in die Zeile schreibt.
+const PERSON_ONLY = 'videogame_person_only';
 
 export const GAME_STATUSES = Object.freeze(['active', 'paused', 'abandoned', 'wished']);
 export const STORY_STATES = Object.freeze(['not_started', 'playing', 'paused', 'finished', 'abandoned']);
@@ -90,10 +93,15 @@ export function needsDetails(game) {
  * Stimme mit Namen (der Kiosk zeigt "chi ha gia' votato") und das eigene Votum.
  */
 function decorate(database, row, viewerId) {
+  // NUR MENSCHEN STIMMEN AB (Family #49). Ein Agent ist keine Person im
+  // Haushalt; eine alte Zeile bleibt in der Tabelle stehen (nichts wird
+  // geloescht), aber sie erscheint nicht als Stimme und zaehlt nicht in den
+  // Durchschnitt. Dieselbe Grenze wie jede Personenliste.
   const ratings = database.prepare(`
     SELECT r.user_id, r.score, u.display_name
     FROM videogame_ratings r JOIN users u ON u.id = r.user_id
-    WHERE r.game_id = ? ORDER BY ${memberOrderSql('u')}
+    WHERE r.game_id = ? AND ${householdMemberSql('u')}
+    ORDER BY ${memberOrderSql('u')}
   `).all(row.id);
   const sum = ratings.reduce((total, entry) => total + entry.score, 0);
   return {
@@ -324,6 +332,12 @@ export function setPlayers(database, id, input = {}) {
 export function rate(database, id, userId, score) {
   const current = gameRow(database, id);
   assertOwned(current);
+  // DAS GRADIMENTO IST PERSOENLICH (Family #49). Auch ein direkter Aufruf mit
+  // einer Agenten-ID - nicht nur der Picker - wird abgewiesen; die Route prueft
+  // dieselbe Grenze fuer den angemeldeten Token.
+  if (!isHouseholdMember(userId, { db: database })) {
+    fail(403, PERSON_ONLY, 'Il gradimento spetta alle persone del nucleo familiare.');
+  }
   if (!Number.isInteger(score) || score < 1 || score > 5) {
     fail(400, 'videogame_invalid', 'Il voto va da 1 a 5.');
   }
