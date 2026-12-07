@@ -26,6 +26,7 @@ import {
   classifyLogopediaKioskRequest, createTodaySessionCache, LOGOPEDIA_SESSION_ID,
 } from '../services/logopedia-kiosk-scope.js';
 import { todayKey } from '../utils/timezone.js';
+import { isHouseholdMember } from '../services/household-members.js';
 
 const ALLOWED = new Set(['GET', 'POST']);
 
@@ -88,8 +89,17 @@ export function createLogopediaProxyRouter({
   router.use((/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
     const credential = displayTokenFromRequest(req);
     const device = credential ? authenticateDisplayDevice(credential, { db: database }) : null;
-    const human = Number(req.session?.userId) > 0;
-    if (!device && !human) return res.status(401).json({ error: 'Accesso non autorizzato.', code: 401 });
+    const humanId = Number(req.session?.userId);
+    // EIN HAUSHALTSMITGLIED, NICHT JEDER ANGEMELDETE KONTO-HABER. Der alte
+    // Riegel fragte nur `session.userId > 0`; damit kam auch ein geteilter
+    // Ausgaben-Gast oder ein Hauspersonal-Konto an die Familien-History. Die
+    // Grenze ist dieselbe wie im Proxy-Kopf und im Rest des Haushalts (#1207).
+    const human = Number.isSafeInteger(humanId) && humanId > 0
+      && isHouseholdMember(humanId, { db: database });
+    if (!device && !human) {
+      if (Number(req.session?.userId) > 0) return res.status(403).json({ error: 'Not authorized.', code: 403 });
+      return res.status(401).json({ error: 'Accesso non autorizzato.', code: 401 });
+    }
     if (!ALLOWED.has(req.method)) return res.status(405).json({ error: 'Metodo non consentito.', code: 405 });
     if (!token) return res.status(503).json({ error: 'Logopedia non configurata su questo server.', code: 503 });
     req.logopediaKiosk = Boolean(device);

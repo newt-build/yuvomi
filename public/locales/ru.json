@@ -634,6 +634,7 @@
         "historyUnknownMember": "Больше не в семье",
         "historyViaSync": "Через синхронизацию",
         "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Пока ничего не записано",
         "historyEmptyPersonTitle": "Для этого участника ничего не записано",
         "historyEmptyDescription": "Здесь видно, кто и когда выполнил какую задачу.",
