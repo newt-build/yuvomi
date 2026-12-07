@@ -1,4 +1,14 @@
+/* DER APP-KNOPF STEHTS UNTER DEN QUITTUNGEN (2026-12-07, gemessen): er lag mit
+ * z-index 1201 UEBER dem Toaster (--z-toast: 300) und deckte auf dem Telefon
+ * den "Rueckgaengig"-Knopf der untersten Quittung zu - ein Tipp dort traf den
+ * App-Knopf, und die Aktion lief nie. Ein schwebender Knopf ist nie wichtiger
+ * als die Quittung zu einer Handlung. Der Heim-Knopf bleibt darueber: er fuehrt
+ * aus einem eingebetteten App-Rahmen (z-index 1200) heraus, den es nur dort
+ * gibt. */
 .family-apps__toggle, .family-apps__home { position: fixed; z-index: 1201; right: max(1rem, env(safe-area-inset-right)); display: grid; place-items: center; width: 3.5rem; height: 3.5rem; padding: 0; border: 1px solid var(--color-border, #dedbd4); border-radius: var(--radius-full); background: var(--color-accent); color: #fff; box-shadow: 0 4px 18px #0002; cursor: pointer; }
+
+/* Nach der Basisregel, sonst gewinnt dort ihr z-index (gleiche Spezifitaet). */
+.family-apps__toggle { z-index: calc(var(--z-toast) - 1); }
 /* Der App-Knopf sitzt jetzt deutlich tiefer: ueber der mobilen Tab-Kapsel
  * (deren Token die Safe-Area schon enthaelt) statt 6rem darueber, auf dem
  * Desktop nah an der Unterkante. Kein Ueberlappen mit der Navigation. */
