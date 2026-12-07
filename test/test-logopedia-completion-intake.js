@@ -23,8 +23,7 @@
  *          - Replay/doppelte Zustellung: 200 `already_done`, kein zweiter
  *            Effekt; manueller Haken zuerst gewinnt; ungewisser Ausgang (502)
  *            laesst keinen Halbzustand und der Retry schliesst genau einmal;
- *          - statischer Waechter: keine Route importiert die Aufnahme, und
- *            `server/index.js` mountet sie nicht.
+ *            (die Nicht-Montage prueft `test:logopedia-intake-unmounted`).
  *
  * WAS HIER NICHT BEWIESEN WIRD: dass AgentOS den Abschluss tatsaechlich
  * persistiert und den Event schickt. Das ist der fehlende End-to-End-Teil; die
@@ -36,9 +35,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3-multiple-ciphers';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { MIGRATIONS } from '../server/db.js';
 import { todayKey } from '../server/utils/timezone.js';
 import { completionFeed } from '../server/services/task-completions.js';
@@ -48,7 +44,6 @@ import {
   createLogopediaCompletionIntake, validateCompletionEvent,
 } from '../server/services/logopedia-completion-intake.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ZONE = 'Europe/Rome';
 const EMITTER = 'agentos.logopedia';
 const SECRET = 'fixture-service-credential';
@@ -402,21 +397,4 @@ test('ungewisser Ausgang: 502 ohne Halbzustand, der Retry schliesst genau einmal
   assert.equal(retry.body.status, 'completed');
   assert.equal(earnsOf(occurrence).length, 1);
   assert.equal(followupsOf(occurrence).length, 1);
-});
-
-// --------------------------------------------------------
-// Waerter: keine Route, kein Mount
-// --------------------------------------------------------
-const serverFiles = (dir) => readdirSync(dir).flatMap((name) => {
-  const path = join(dir, name);
-  if (statSync(path).isDirectory()) return serverFiles(path);
-  return name.endsWith('.js') ? [path] : [];
-});
-
-test('Waechter: keine Route importiert die Aufnahme, server/index.js mountet sie nicht', () => {
-  const importers = serverFiles(join(ROOT, 'server'))
-    .filter((file) => !/logopedia-completion-intake\.js$/.test(file))
-    .filter((file) => readFileSync(file, 'utf8').includes('logopedia-completion-intake'))
-    .map((file) => relative(ROOT, file));
-  assert.deepEqual(importers, [], 'die Aufnahme ist in keinem Serverpfad verdrahtet');
 });
