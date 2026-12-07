@@ -7,6 +7,7 @@ const workflow = readFileSync(
   'utf8'
 );
 const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const installation = readFileSync(new URL('../docs/installation.md', import.meta.url), 'utf8');
 
@@ -230,4 +231,23 @@ test('the build stage copies every file the Vite config imports, before npm run 
   assert.ok(seen.size >= 5, `only ${seen.size} files in the config graph - the reader does not follow imports`);
   const missing = [...seen].filter((rel) => !copiedBy(rel) || ignored(rel));
   assert.deepEqual(missing, [], 'npm run build in the image needs these files, the build stage does not copy them (or .dockerignore drops them)');
+});
+
+/**
+ * DIE IMAGE MUSS DIE DOKUMENTIERTEN BEFEHLE AUCH AUSFUEHREN KOENNEN (2026-12-07).
+ *
+ * `npm run import:videogames` stand in `package.json` und im Deploy-Dokument,
+ * aber das Skript lag nur im Build-Baum: `docker run … npm run import:videogames`
+ * endete mit ERR_MODULE_NOT_FOUND auf /app/scripts/import-videogames.mjs. Ein
+ * Befehl, den die eigene Anleitung nennt, ist Teil der Zusage - und ein
+ * fehlender COPY ist genau die Sorte Fehler, die kein Node-Test sieht.
+ */
+test('the release image ships the documented videogames import command', () => {
+  const script = packageJson.scripts?.['import:videogames'] ?? '';
+  assert.match(script, /scripts\/import-videogames\.mjs/, 'package.json points the command at the script');
+  assert.match(
+    dockerfile,
+    /^COPY scripts\/import-videogames\.mjs \.\/scripts\/\s*$/m,
+    'the runtime stage copies scripts/import-videogames.mjs - without it the documented command cannot run in the image',
+  );
 });
