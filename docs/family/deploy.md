@@ -133,3 +133,17 @@ sha256). Rollback:
    `/opt/yuvomi/.env`; without it the encrypted DB does not reopen).
 3. Images are local only (no registry): a rollback needs the old tag to still be
    on the host, so do not prune before the new image has answered `/health`.
+
+## CI on the fork
+
+The fork's Actions were disabled when it was created; the PR surfaces them
+(Actions → the workflows run again). Two things are fork-specific and are
+documented where they live:
+
+- `lint-baseline.json` records the fork's lint debt on the recovered code, and
+  `public/apps/` (the prebuilt Logopedia bundle) is outside oxlint, like
+  `public/vendor/`.
+- `restore-drill.yml` skips the corpus step when the repository has **no
+  published release** (a fork has none, so it has no `-corpus.db`). Once a
+  release carries a corpus, the strict rule applies unchanged: half a pair or a
+  release without a database is a failure.
