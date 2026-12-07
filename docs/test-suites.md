@@ -26,6 +26,10 @@ npm run test:family-timer-plan    # Planung der Timer-Routinen: Wiederholung, Su
 npm run test:family-timer-routes  # Routen des nativen Timers gegen echten Router und migrierte DB
 npm run test:family-timer-store   # Store: unveraenderliche Laeufe, Betriebs-Quittungen, Revisionen
 npm run test:inventory-containers # Behaelter im Inventar: Ort geerbt, Umzug, Loeschen mit Inhalt (409)
+npm run test:videogames-store    # Videogiochi: Zustaende, Presets, Gradimento (UPSERT), Ableitung "Storia abbandonata", Wunschliste nie in der Liste
+npm run test:videogames-routes   # Videogiochi-API: Verwaltung nur Admin, eigenes Votum fuer Mitglieder, Validierung vor der Schreibung
+npm run test:videogames-display  # Videogiochi am Kiosk: keine Wunschliste, ohne Person keine Schreibung, Person ohne Recht 403, fuenf Schreibwege
+npm run test:videogames-import   # Import der Alt-CSV: Zuordnung der Zustaende, Spieler-Preset, Notiz-Zeilen, --dry-run
 ```
 
 npm run test:fasting-browser       # Baut zuerst die Testanordnung (`pretest:fasting-browser` = `npm run build:browser-tests`, wie test:document-guards; die CI baut im Job selbst vorher). Journal/Auswertung sowie test-fasting-reminders-browser und Dashboard im echten Browser; laeuft als eigener CI-Job (`fasting-browser` in `.github/workflows/ci.yml`, Node 24.x, parallel zu den Tests) und weiter in `test:document-guards`. Sie ist die einzige Browser-Suite in der CI, weil ihr Bruch seit 05e6ef250 unbemerkt blieb: 4 von 15 Journal-Tests waren rot, und niemand fuhr die Kette.

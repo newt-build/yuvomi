@@ -75,7 +75,9 @@ test('setup: Katalog liefert Module/Widgets/Rollen/Mitglieder', async () => {
     WIDGET_LEVEL = CATALOG.widgetAccessLevels.find((l) => l !== CATALOG.defaults.widget);
   }
   CAPABILITY_KEY = CATALOG.capabilities[0]?.key;
-  assert.equal(CAPABILITY_KEY, 'notes_manage_household_categories');
+  // Familien-Fork: die Katalogpflege der Videogiochi steht als erste Capability
+  // (Standard `none`); die Suite schreibt/loescht eine beliebige von ihnen.
+  assert.equal(CAPABILITY_KEY, 'videogames-admin');
 });
 
 // --------------------------------------------------------------------------

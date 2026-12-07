@@ -187,7 +187,8 @@
         "rewards": "Rewards",
         "pantry": "Pantry",
         "inventory": "Inventory",
-        "schedule": "Schedule"
+        "schedule": "Schedule",
+        "videogames": "Video games"
     },
     "dashboard": {
         "title": "Overview",
@@ -2445,7 +2446,8 @@
             "dashboard": "Overview",
             "search": "Search",
             "inventory": "Inventory",
-            "waste": "Waste collection"
+            "waste": "Waste collection",
+            "videogames": "Video games"
         },
         "ics": {
             "title": "ICS Subscriptions",
@@ -6913,5 +6915,9 @@
         "body": "Yuvomi needs a few features this browser does not have yet. Your data is not affected.",
         "versions": "Yuvomi runs on Chrome and Edge {{chrome}}, Firefox {{firefox}} and Safari {{safari}} or newer, and on iPhone and iPad from iOS {{ios}}.",
         "action": "Update the browser or the device, then try again. If that is not possible, open Yuvomi in another browser."
+    },
+    "videogames": {
+        "title": "Video games",
+        "adminModuleLabel": "Video games (admin)"
     }
 }

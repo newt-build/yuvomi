@@ -177,7 +177,8 @@
         "rewards": "ごほうび",
         "pantry": "在庫",
         "inventory": "持ち物",
-        "schedule": "シフト表"
+        "schedule": "シフト表",
+        "videogames": "ビデオゲーム"
     },
     "dashboard": {
         "title": "ダッシュボード",
@@ -2288,7 +2289,8 @@
             "dashboard": "ダッシュボード",
             "search": "検索",
             "inventory": "持ち物",
-            "waste": "ゴミ収集"
+            "waste": "ゴミ収集",
+            "videogames": "ビデオゲーム"
         },
         "ics": {
             "title": "ICSサブスクリプション",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "アバター",
         "description": "キャラクターを選び、家族のプロフィール画像を更新します。"
+    },
+    "videogames": {
+        "title": "ビデオゲーム",
+        "adminModuleLabel": "ビデオゲーム (admin)"
     }
 }

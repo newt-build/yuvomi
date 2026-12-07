@@ -1658,7 +1658,7 @@
              in der ersten Zeile. Das Skript hinter dem Hero blendet den Punkt am
              Anfang jeder Zeile aus. -->
         <span class="pi"><span id="gh-stars-proof" data-gh-stars>★ 2.1k</span></span>
-        <span class="pi"><b>20</b> <span data-t="proof_modules">modules</span></span>
+        <span class="pi"><b>21</b> <span data-t="proof_modules">modules</span></span>
         <span class="pi"><b>27</b> <span data-t="proof_langs">languages</span></span>
         <!-- "0 trackers" is the strongest claim on the page for a privacy product and
              stays on phones, where it used to be the one that got dropped. It links
@@ -1784,6 +1784,7 @@
       f_health_k:'Health', f_health_t:'Health that stays in the family.', f_health_d:'Vitals, medications, preventive care, lab results, activity, cycles, fasting and nutrition, tracked per member, private by default, and stored only on your server.',
       f_health_l1:'Cycle ring with period and fertile-window predictions', f_health_l2:'Medication reminders with refill alerts', f_health_l3:'Per-entry visibility: private or shared', f_health_l4:'Parents can record a child\u2019s fever and medication',
       m_sched_t:'Schedule', m_sched_d:'Rotating shifts and fixed weekly timetables, with changes for single days and an explicit day off. The calendar shows them as a layer of their own, so changing a pattern never leaves old appointments behind. Off by default; households turn it on.',
+      m_video_t:'Videogames', m_video_d:'The household\'s games: status, player count, casual or story mode, story state and a 1-5 rating per person. The wall display completes ratings and state with taps only; the wishlist stays admin-only.',
       m_waste_t:'Waste collection', m_waste_d:'Weekly, monthly or nth-weekday pickup rhythms, or a municipal ICS calendar imported once or subscribed by URL, with per-occurrence moves and skips, personal reminders, a Dashboard widget and a switchable Calendar layer. Off by default; households turn it on.',
       grp_plan:'Plan', grp_household:'Household', grp_people:'People', grp_finance:'Finance', grp_settings:'Settings',
       mods_more:'Show what each module does', mods_less:'Hide the details',
@@ -1924,6 +1925,7 @@
       f_health_k:'Gesundheit', f_health_t:'Gesundheit, die in der Familie bleibt.', f_health_d:'Vitalwerte, Medikamente, Vorsorge, Laborwerte, Aktivität, Zyklen, Fasten und Ernährung, pro Mitglied erfasst, standardmäßig privat und nur auf eurem Server gespeichert.',
       f_health_l1:'Zyklus-Ring mit Prognose für Periode und fruchtbare Tage', f_health_l2:'Medikamenten-Erinnerungen mit Nachfüll-Warnung', f_health_l3:'Sichtbarkeit pro Eintrag: privat oder geteilt', f_health_l4:'Eltern tragen Fieber und Medikamente ihres Kindes ein',
       m_sched_t:'Schichtplan', m_sched_d:'Wechselschichten und feste Wochenpläne, mit Änderungen für einzelne Tage und einem ausdrücklichen freien Tag. Der Kalender zeigt sie als eigene Ebene, eine Musteränderung lässt also keine alten Termine zurück. Standardmäßig aus; Haushalte schalten es ein.',
+      m_video_t:'Videospiele', m_video_d:'Die Spiele des Haushalts: Zustand, Spielerzahl, Casual- oder Story-Modus, Story-Stand und ein Gradimento 1-5 je Person. Das Wandtablett pflegt Gradimento und Zustand mit Tipps; die Wunschliste bleibt Admin-Sache.',
       m_waste_t:'Entsorgung', m_waste_d:'Wöchentliche, monatliche oder Wochentag-Abholrhythmen oder ein kommunaler ICS-Kalender, einmal importiert oder per URL abonniert, mit Verschieben/Ausfallenlassen je Termin, persönlichen Erinnerungen, einem Dashboard-Widget und einer schaltbaren Kalender-Ebene. Standardmäßig aus; Haushalte schalten es ein.',
       grp_plan:'Planen', grp_household:'Haushalt', grp_people:'Menschen', grp_finance:'Finanzen', grp_settings:'Einstellungen',
       mods_more:'Zeigen, was jedes Modul kann', mods_less:'Details ausblenden',
@@ -2419,6 +2421,9 @@
           <div class="mod-list">
           <div class="mod-card" style="--m: var(--m-calendar)">
             <h4><span class="mod-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span><span data-t="m_cal_t">Calendar</span></h4><p data-t="m_cal_d">Two-way sync with Google and CalDAV, one-way push to Outlook.com via Microsoft Graph, public ICS subscriptions, recurring events, holiday overlays and per-event visibility.</p>
+          </div>
+          <div class="mod-card" style="--m: var(--m-tasks)">
+            <h4><span class="mod-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="6"/></svg></span><span data-t="m_video_t">Videogames</span></h4><p data-t="m_video_d">The household's games: status, player count, casual or story mode, story state and a 1-5 rating per person. The wall display completes ratings and state with taps only; the wishlist stays admin-only.</p>
           </div>
           <div class="mod-card" style="--m: var(--m-rewards)">
             <h4><span class="mod-ico"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg></span><span data-t="m_rewards_t">Rewards</span></h4><p data-t="m_rewards_d">Points on tasks go to whoever did it, with a configurable default for new tasks, a parent-approved catalog, an auditable ledger and pocket money per child.</p>

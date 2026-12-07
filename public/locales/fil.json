@@ -177,7 +177,8 @@
         "rewards": "Mga Gantimpala",
         "pantry": "Paminggalan",
         "inventory": "Imbentaryo",
-        "schedule": "Iskedyul ng shift"
+        "schedule": "Iskedyul ng shift",
+        "videogames": "Mga video game"
     },
     "search": {
         "emptyHint": "Mag-type para pumunta sa isang bahagi o gumawa ng bago. Mula 2 karakter, makikita mo rin ang iyong mga entry, pati sa bahagi ng salita.",
@@ -2480,7 +2481,8 @@
             "dashboard": "Pangkalahatang-tanaw",
             "search": "Paghahanap",
             "inventory": "Imbentaryo",
-            "waste": "Koleksyon ng basura"
+            "waste": "Koleksyon ng basura",
+            "videogames": "Mga video game"
         },
         "ics": {
             "title": "Mga ICS Subscription",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Pumili ng mga karakter at i-update ang mga profile picture ng pamilya."
+    },
+    "videogames": {
+        "title": "Mga video game",
+        "adminModuleLabel": "Mga video game (admin)"
     }
 }

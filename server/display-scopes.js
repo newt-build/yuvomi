@@ -66,6 +66,10 @@ export const DISPLAY_SCOPES = Object.freeze([
   // Suche: die Route filtert ueber hiddenModulesFor() + tokenAllows() und
   // findet damit nur Module, die dieses Profil lesen darf.
   'search:read',
+  // Videogiochi: das Tablet zeigt die eigenen Spiele und darf Gradimento,
+  // Zustand, Modi und Spielerzahl schreiben (fuenf Routen darunter) - die
+  // Wunschliste sieht es nie, und `wished` faellt im Router aus jeder Antwort.
+  'videogames:read',
 ]);
 
 /**
@@ -107,6 +111,14 @@ export const DISPLAY_WRITE_ROUTES = Object.freeze([
   Object.freeze({ method: 'POST', pattern: /^\/tasks\/timers\/runs\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/steps$/i }),
   // Inventar-Kiosk: genau diese eine Schreibroute (G-1825). Policy bleibt Pflicht.
   Object.freeze({ method: 'POST', pattern: /^\/inventory\/kiosk\/moves$/ }),
+  // Videogiochi (Familien-Fork, 2026-12-07): die fuenf Handlungen der Kiosk-
+  // Tabelle. Keine legt an oder loescht; `wished` weist die Route mit 400 ab
+  // und ohne gewaehlte Person antwortet sie 400 (displayActingPerson).
+  Object.freeze({ method: 'PUT', pattern: /^\/videogames\/\d+\/rating$/ }),
+  Object.freeze({ method: 'POST', pattern: /^\/videogames\/\d+\/status$/ }),
+  Object.freeze({ method: 'PATCH', pattern: /^\/videogames\/\d+\/story-state$/ }),
+  Object.freeze({ method: 'PATCH', pattern: /^\/videogames\/\d+\/modes$/ }),
+  Object.freeze({ method: 'PATCH', pattern: /^\/videogames\/\d+\/players$/ }),
 ]);
 
 /** Die Module daraus, ohne Zugriffsart - fuer die Rechteaufloesung. */
@@ -173,6 +185,8 @@ export const DISPLAY_READ_PATHS = Object.freeze([
   // „Person, um die es geht" braucht. Das Kontenverzeichnis (`/auth/users`)
   // bleibt fuer ein Display gesperrt; die Seite kommt ohne aus.
   '/family/members',
+  // Videogiochi lesen (die Seite selbst holt die Liste ueber /videogames).
+  '/videogames',
 ]);
 
 /**
@@ -274,6 +288,9 @@ export const DISPLAY_KIOSK_READ_ROUTES = Object.freeze([
   /^\/inventory\/kiosk\/items$/,
   /^\/inventory\/kiosk\/items\/\d+$/,
   /^\/inventory\/kiosk\/destinations$/,
+  // Videogiochi: Liste und Einzelspiel (nur lesen).
+  /^\/videogames$/,
+  /^\/videogames\/\d+$/,
 ]);
 
 export function displayMayRead(method, path, { screensaver = false } = {}) {

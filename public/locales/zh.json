@@ -177,7 +177,8 @@
         "rewards": "奖励",
         "pantry": "库存",
         "inventory": "物品",
-        "schedule": "排班"
+        "schedule": "排班",
+        "videogames": "电子游戏"
     },
     "dashboard": {
         "title": "概览",
@@ -2288,7 +2289,8 @@
             "dashboard": "概览",
             "search": "搜索",
             "inventory": "物品",
-            "waste": "垃圾收集"
+            "waste": "垃圾收集",
+            "videogames": "电子游戏"
         },
         "ics": {
             "title": "ICS 订阅",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "头像",
         "description": "选择角色并更新家庭成员的个人资料照片。"
+    },
+    "videogames": {
+        "title": "电子游戏",
+        "adminModuleLabel": "电子游戏 (admin)"
     }
 }

@@ -44,6 +44,10 @@ const SCOPE_MODULES = [
   // unbekannte Module) und damit auch fuer das, das die Uebersicht lesen darf.
   { key: 'dashboard',    prefixes: ['dashboard', 'quick-links'] },
   { key: 'search',       prefixes: ['search'] },
+  // Familien-Fork: Videogiochi. `videogames` besitzt die Route; das
+  // Verwaltungsmodul traegt keinen Pfad, weil seine Routen unter derselben
+  // Praefix liegen und die Route selbst `isAdminRequest()` fragt.
+  { key: 'videogames',       prefixes: ['videogames'] },
 ];
 
 const MODULE_KEYS = SCOPE_MODULES.map((m) => m.key);

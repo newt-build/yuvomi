@@ -177,7 +177,8 @@
         "rewards": "Hadiah",
         "pantry": "Persediaan",
         "inventory": "Inventaris",
-        "schedule": "Jadwal shift"
+        "schedule": "Jadwal shift",
+        "videogames": "Video game"
     },
     "search": {
         "emptyHint": "Ketik untuk membuka bagian atau membuat sesuatu. Mulai 2 karakter, entri kamu juga ditemukan, bahkan dengan potongan kata.",
@@ -2443,7 +2444,8 @@
             "dashboard": "Ringkasan",
             "search": "Cari",
             "inventory": "Inventaris",
-            "waste": "Pengumpulan sampah"
+            "waste": "Pengumpulan sampah",
+            "videogames": "Video game"
         },
         "ics": {
             "title": "Langganan ICS",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Pilih karakter dan perbarui foto profil keluarga."
+    },
+    "videogames": {
+        "title": "Video game",
+        "adminModuleLabel": "Video game (admin)"
     }
 }

@@ -14,6 +14,7 @@ const CORE_SCOPE_MODULE_KEYS = [
   'tasks', 'shopping', 'meals', 'pantry', 'inventory', 'calendar', 'schedule', 'notes', 'contacts', 'budget',
   'documents', 'health', 'rewards', 'housekeeping', 'waste', 'weather', 'family',
   'dashboard', 'search',
+  'videogames',
 ];
 
 function formatTokenTime(value) {

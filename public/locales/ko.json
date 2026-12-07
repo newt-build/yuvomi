@@ -177,7 +177,8 @@
         "rewards": "보상",
         "pantry": "재고",
         "inventory": "소지품",
-        "schedule": "근무표"
+        "schedule": "근무표",
+        "videogames": "비디오 게임"
     },
     "search": {
         "emptyHint": "입력해서 영역으로 이동하거나 새로 만드세요. 2자부터는 내 항목도 찾을 수 있고, 단어의 일부로도 됩니다.",
@@ -2443,7 +2444,8 @@
             "dashboard": "개요",
             "search": "검색",
             "inventory": "소지품",
-            "waste": "쓰레기 수거"
+            "waste": "쓰레기 수거",
+            "videogames": "비디오 게임"
         },
         "ics": {
             "title": "ICS 구독",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "아바타",
         "description": "캐릭터를 고르고 가족 프로필 사진을 업데이트하세요."
+    },
+    "videogames": {
+        "title": "비디오 게임",
+        "adminModuleLabel": "비디오 게임 (admin)"
     }
 }

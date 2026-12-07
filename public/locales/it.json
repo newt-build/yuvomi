@@ -187,7 +187,8 @@
         "rewards": "Ricompense",
         "pantry": "Dispensa",
         "inventory": "Inventario",
-        "schedule": "Turni"
+        "schedule": "Turni",
+        "videogames": "Videogiochi"
     },
     "dashboard": {
         "title": "Panoramica",
@@ -2298,7 +2299,8 @@
             "dashboard": "Panoramica",
             "search": "Cerca",
             "inventory": "Inventario",
-            "waste": "Raccolta rifiuti"
+            "waste": "Raccolta rifiuti",
+            "videogames": "Videogiochi"
         },
         "ics": {
             "title": "Abbonamenti ICS",
@@ -6913,5 +6915,9 @@
         "body": "Yuvomi ha bisogno di alcune funzioni che questo browser non conosce ancora. I tuoi dati non ne sono toccati.",
         "versions": "Yuvomi funziona da Chrome ed Edge {{chrome}}, Firefox {{firefox}} e Safari {{safari}}, e su iPhone e iPad da iOS {{ios}}.",
         "action": "Aggiorna il browser o il dispositivo, poi riprova. Se non è possibile, apri Yuvomi in un altro browser."
+    },
+    "videogames": {
+        "title": "Videogiochi",
+        "adminModuleLabel": "Videogiochi (admin)"
     }
 }

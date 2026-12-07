@@ -858,6 +858,8 @@ const REASONS_WITHOUT_SENTENCE = new Set([
   // Missioni und nativer Timer: der Satz steht in der Fehlerklasse, die Route
   // reicht nur den Code durch - die Seiten lesen ihn nicht, sie zeigen `error`.
   'MISSION_SUBJECT_FORBIDDEN', 'TIMER_ROUTINE_FORBIDDEN',
+  // Videogiochi: der Satz der Katalogpflege steht in der Fehlerklasse.
+  'VIDEOGAMES_ADMIN_ONLY',
   // Taschengeld am Wandtablett (#1734): die Seite fragt dort gar nicht erst nach Geld.
   'money_not_on_display',
   // Rueckgaengig einer Entscheidung (R23, D6): der Toast bietet es nur dem an,
@@ -900,6 +902,10 @@ const REASONS_PASSED_THROUGH = new Map([
     why: 'displayActingPerson: 400 ohne Grund oder 403 mit diesem' }],
   ['routes/rewards.js: actor.reason', { sites: 1, at403: [['acting_person_no_access', 'services/display-acting.js']],
     why: 'displayActingPerson, wie in tasks.js' }],
+  ['routes/videogames.js: error.code', { sites: 1, at403: [
+    ['VIDEOGAMES_ADMIN_ONLY', 'routes/videogames.js'],
+    ['acting_person_no_access', 'services/display-acting.js'],
+  ], why: 'VideogameError: 403 fuer die Katalogpflege und fuer die Person ohne Schreibrecht, sonst 400/404' }],
   ['routes/tasks.js: gate.reason', { sites: 1, at403: [['display_not_assignee', 'services/display-acting.js']],
     why: 'displayAssigneeGate: die Zustaendigkeit am Kiosk (#1209)' }],
   ['services/family-streaks.js: `streak:${rule.id}`', { sites: 1, at403: [],

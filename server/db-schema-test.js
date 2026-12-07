@@ -1600,6 +1600,40 @@ const MIGRATIONS_SQL = {
   278: `ALTER TABLE display_accounts ADD COLUMN device_settings TEXT CHECK(device_settings IS NULL OR json_valid(device_settings));`,
   279: `ALTER TABLE tasks ADD COLUMN external_rrule TEXT;`,
   281: `ALTER TABLE calendar_events ADD COLUMN provider_status TEXT CHECK(provider_status IS NULL OR provider_status IN ('TENTATIVE', 'CONFIRMED', 'CANCELLED'));`,
+  295: `
+    CREATE TABLE IF NOT EXISTS videogames (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      title       TEXT    NOT NULL,
+      status      TEXT    NOT NULL DEFAULT 'paused'
+                          CHECK(status IN ('active','paused','abandoned','wished')),
+      players_min INTEGER,
+      players_max INTEGER,
+      casual      INTEGER NOT NULL DEFAULT 0 CHECK(casual IN (0,1)),
+      story       INTEGER NOT NULL DEFAULT 0 CHECK(story IN (0,1)),
+      story_state TEXT    CHECK(story_state IN ('not_started','playing','paused','finished','abandoned')),
+      notes       TEXT,
+      cover_path  TEXT,
+      sort_index  INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+      CHECK(players_min IS NULL OR players_min >= 1),
+      CHECK(players_max IS NULL OR players_min IS NULL OR players_max >= players_min),
+      CHECK(status <> 'active' OR (players_min IS NOT NULL AND players_max IS NOT NULL)),
+      CHECK(casual = 1 OR story = 1 OR status IN ('paused','wished')),
+      CHECK(status <> 'active' OR casual = 1 OR story = 1),
+      CHECK(story = 1 OR story_state IS NULL)
+    );
+    CREATE INDEX IF NOT EXISTS idx_videogames_status ON videogames(status);
+    CREATE INDEX IF NOT EXISTS idx_videogames_sort_index ON videogames(sort_index);
+    CREATE TABLE IF NOT EXISTS videogame_ratings (
+      game_id    INTEGER NOT NULL REFERENCES videogames(id) ON DELETE CASCADE,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      score      INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5),
+      updated_at TEXT    NOT NULL,
+      PRIMARY KEY(game_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_videogame_ratings_user ON videogame_ratings(user_id);
+  `,
   292: `
     CREATE TABLE IF NOT EXISTS calendar_event_rdates (
       event_id   INTEGER NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,

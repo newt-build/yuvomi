@@ -136,6 +136,7 @@ const ALLOWED = new Map([
   ['server/routes/family-timers.js -> handle', [1, 'instanceof TimerError, the route\'s own refusal class']],
   ['server/routes/intentions.js -> handle', [1, 'instanceof IntentionError, the route\'s own refusal class']],
   ['server/routes/missions.js -> handle', [1, 'instanceof MissionError, the route\'s own refusal class']],
+  ['server/routes/videogames.js -> handle', [1, 'instanceof VideogameError, the route\'s own refusal class']],
 ]);
 
 /**

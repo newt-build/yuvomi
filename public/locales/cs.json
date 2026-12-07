@@ -186,7 +186,8 @@
         "rewards": "Odměny",
         "pantry": "Spíž",
         "inventory": "Inventář",
-        "schedule": "Rozpis směn"
+        "schedule": "Rozpis směn",
+        "videogames": "Videohry"
     },
     "dashboard": {
         "title": "Přehled",
@@ -2520,7 +2521,8 @@
             "dashboard": "Přehled",
             "search": "Hledat",
             "inventory": "Inventář",
-            "waste": "Svoz odpadu"
+            "waste": "Svoz odpadu",
+            "videogames": "Videohry"
         },
         "ics": {
             "title": "ICS odběry",
@@ -7095,5 +7097,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Vyber postavy a aktualizuj profilové obrázky rodiny."
+    },
+    "videogames": {
+        "title": "Videohry",
+        "adminModuleLabel": "Videohry (admin)"
     }
 }

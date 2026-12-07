@@ -177,7 +177,8 @@
         "rewards": "獎勵",
         "pantry": "庫存",
         "inventory": "物品",
-        "schedule": "排班"
+        "schedule": "排班",
+        "videogames": "電子遊戲"
     },
     "dashboard": {
         "title": "概覽",
@@ -2288,7 +2289,8 @@
             "dashboard": "概覽",
             "search": "搜尋",
             "inventory": "物品",
-            "waste": "垃圾收集"
+            "waste": "垃圾收集",
+            "videogames": "電子遊戲"
         },
         "ics": {
             "title": "ICS 訂閱",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "頭像",
         "description": "選擇角色並更新家庭成員的個人資料照片。"
+    },
+    "videogames": {
+        "title": "電子遊戲",
+        "adminModuleLabel": "電子遊戲 (admin)"
     }
 }

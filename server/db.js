@@ -12388,6 +12388,57 @@ const MIGRATIONS = [
       db.prepare("INSERT INTO sync_config (key, value) VALUES ('disabled_modules', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')").run(JSON.stringify(disabled));
     },
   },
+  {
+    version: 295,
+    description: 'Videogames: owned games, per-person ratings and story state',
+    // PUNTI NON ESISTONO (Gabry, 2026-12-07): un gioco non e' una moneta. Il
+    // gradimento e' per PERSONA (PRIMARY KEY game_id,user_id, ultimo vince),
+    // niente revision e niente ledger: due tablet che votano insieme scrivono
+    // due righe diverse.
+    up: `
+      CREATE TABLE IF NOT EXISTS videogames (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        title       TEXT    NOT NULL,
+        status      TEXT    NOT NULL DEFAULT 'paused'
+                            CHECK(status IN ('active','paused','abandoned','wished')),
+        players_min INTEGER,
+        players_max INTEGER,
+        casual      INTEGER NOT NULL DEFAULT 0 CHECK(casual IN (0,1)),
+        story       INTEGER NOT NULL DEFAULT 0 CHECK(story IN (0,1)),
+        story_state TEXT    CHECK(story_state IN ('not_started','playing','paused','finished','abandoned')),
+        notes       TEXT,
+        cover_path  TEXT,
+        sort_index  INTEGER NOT NULL DEFAULT 0,
+        created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+        updated_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+        CHECK(players_min IS NULL OR players_min >= 1),
+        CHECK(players_max IS NULL OR players_min IS NULL OR players_max >= players_min),
+        -- Un gioco in corso DEVE avere il numero di giocatori: senza, la
+        -- lavagna del kiosk mostrerebbe una card "in corso" che nessuno sa
+        -- quanti siedono a giocarla.
+        CHECK(status <> 'active' OR (players_min IS NOT NULL AND players_max IS NOT NULL)),
+        -- ALMENO UNA MODALITA, UND DIE AUSNAHME, DIE DER IMPORT BRAUCHT:
+        -- die 73 Alt-Games kommen OHNE Klassifikation an (der Import erfindet
+        -- keine), liegen dann als paused da und tragen 'da completare'.
+        -- Ein SPIEL IN KURS dagegen darf keine Modalitaet raten lassen.
+        CHECK(casual = 1 OR story = 1 OR status IN ('paused','wished')),
+        CHECK(status <> 'active' OR casual = 1 OR story = 1),
+        -- Uno stato della storia esiste solo per un gioco con la storia.
+        CHECK(story = 1 OR story_state IS NULL)
+      );
+      CREATE INDEX IF NOT EXISTS idx_videogames_status ON videogames(status);
+      CREATE INDEX IF NOT EXISTS idx_videogames_sort_index ON videogames(sort_index);
+
+      CREATE TABLE IF NOT EXISTS videogame_ratings (
+        game_id    INTEGER NOT NULL REFERENCES videogames(id) ON DELETE CASCADE,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        score      INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5),
+        updated_at TEXT    NOT NULL,
+        PRIMARY KEY(game_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_videogame_ratings_user ON videogame_ratings(user_id);
+    `,
+  },
 ];
 
 /**

@@ -55,6 +55,7 @@ const MODULE_ACCENT = {
   waste: 'var(--module-waste)',
   rewards: 'var(--module-rewards)',
   health: 'var(--module-health)',
+  videogames: 'var(--module-tasks)',
 };
 
 const WIDGET_LABEL_KEYS = {

@@ -374,6 +374,9 @@ test('permissionCatalog liefert Module, Widgets, Rollen, Levels', () => {
   // `allow` - jedes bestehende Konto sieht sie weiter.
   // R23 (D5, D15): Fremdes aendern, Kaufpreise, Handordnung - Standard `allow`.
   assert.deepEqual(PERMISSION_CAPABILITIES.map((item) => item.key), [
+    // Familien-Fork: Katalogpflege der Videogiochi (Standard `none`, nur Admin
+    // oder ausdrueckliche Freigabe).
+    'videogames-admin',
     'notes_manage_household_categories', 'health_use_fasting', 'housekeeping_view_amounts',
     'calendar_edit_others', 'notes_edit_others', 'inventory_edit_others', 'inventory_view_prices', 'tasks_reorder_family',
   ]);

@@ -1909,6 +1909,7 @@ Kernseite fuehrt es. Die Zuordnung aller Seiten:
 | `family-timers.js` Timer | Flaeche | `full`: zwei Bahnen nebeneinander (je Kind eine), die Uhr als Kopf |
 | `missions.js` Missioni | Flaeche | `full`: Kartenliste mit Serie und Punkten, Reiter ueber die geteilte Kapsel |
 | `family-avatars.js` Avatar | Flaeche | `full`: Raster der Figuren; Einstiegsseite des Familien-Tabletts |
+| `videogames.js` Videogiochi | Flaeche | `full`: Karten (Copertine) in der App, am Kiosk zusaetzlich eine Tabelle aus Knopfzellen (Zeile 56px, Treffer 44px, kein waagerechter Bildlauf) |
 
 **Einstellungen (R10, 2026-09-27).** Drei Bereiche: Konto (fuer alle), Haushalt (Admin) und
 Module. Je Modul EIN Blatt wie Apples "Einstellungen > App": oben eine Statuszeile (Zustand

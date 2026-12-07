@@ -67,6 +67,11 @@ export const PERMISSION_MODULES = Object.freeze([
   { key: 'rewards',      labelKey: 'nav.rewards',      icon: 'award',         navIds: ['rewards'] },
   { key: 'health',       labelKey: 'nav.health',       icon: 'heart-pulse',   navIds: ['health'] },
   { key: 'schedule',     labelKey: 'nav.schedule',     icon: 'calendar-clock', navIds: ['schedule'] },
+  // Familien-Fork: Videogiochi. `videogames` ist das Modul der Familie (und des
+  // Kiosks, nur eigene Spiele). Katalog, Notizen, Loeschen, Cover und
+  // Wunschliste haengen an der Capability `videogames-admin` - eine Seite, zwei
+  // Handlungen, kein zweites Navigationsmodul.
+  { key: 'videogames',   labelKey: 'nav.videogames',   icon: 'gamepad',       navIds: ['videogames'] },
 ]);
 
 // Dashboard-Widgets mit ihrem Trägermodul (aus dashboard.js MODULE_FOR_WIDGET).
@@ -123,6 +128,16 @@ export const PERMISSION_WIDGETS = Object.freeze([
 // Notiz-Kategorien bleiben immer Sache ihres Besitzers; dieser Schalter
 // betrifft ausschliesslich den gemeinsamen Haushaltskatalog.
 export const PERMISSION_CAPABILITIES = Object.freeze([
+  // Katalogpflege der Videogiochi (Familien-Fork, 2026-12-07): Anlegen, Titel,
+  // Notizen, Loeschen, Cover, Import und die Wunschliste. Ein eigenes Recht und
+  // KEIN zweites Navigationsmodul - die Seite ist eine, die Handlungen sind
+  // zwei. `none` als Standard: nur wer es bekommt (oder ein Admin) pflegt.
+  {
+    key: 'videogames-admin',
+    module: 'videogames',
+    labelKey: 'videogames.adminModuleLabel',
+    default: 'none',
+  },
   {
     key: 'notes_manage_household_categories',
     module: 'notes',

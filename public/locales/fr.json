@@ -177,7 +177,8 @@
         "rewards": "Récompenses",
         "pantry": "Réserve",
         "inventory": "Inventaire",
-        "schedule": "Planning"
+        "schedule": "Planning",
+        "videogames": "Jeux vidéo"
     },
     "dashboard": {
         "title": "Accueil",
@@ -2288,7 +2289,8 @@
             "dashboard": "Accueil",
             "search": "Recherche",
             "inventory": "Inventaire",
-            "waste": "Collecte des déchets"
+            "waste": "Collecte des déchets",
+            "videogames": "Jeux vidéo"
         },
         "ics": {
             "title": "Abonnements ICS",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Choisis des personnages et mets à jour les photos de profil de la famille."
+    },
+    "videogames": {
+        "title": "Jeux vidéo",
+        "adminModuleLabel": "Jeux vidéo (admin)"
     }
 }

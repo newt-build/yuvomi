@@ -177,7 +177,8 @@
         "rewards": "Belønninger",
         "pantry": "Spiskammer",
         "inventory": "Inventar",
-        "schedule": "Planlegging"
+        "schedule": "Planlegging",
+        "videogames": "Videospill"
     },
     "dashboard": {
         "title": "Oversikt",
@@ -2435,7 +2436,8 @@
             "dashboard": "Oversikt",
             "search": "Søk",
             "inventory": "Inventar",
-            "waste": "Avfallshåndtering"
+            "waste": "Avfallshåndtering",
+            "videogames": "Videospill"
         },
         "ics": {
             "title": "ICS-abonnementer",
@@ -6913,5 +6915,9 @@
     "familyAvatar": {
         "title": "Avatar",
         "description": "Velg figurer og oppdater familiens profilbilder."
+    },
+    "videogames": {
+        "title": "Videospill",
+        "adminModuleLabel": "Videospill (admin)"
     }
 }

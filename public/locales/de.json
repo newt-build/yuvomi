@@ -187,7 +187,8 @@
         "rewards": "Belohnungen",
         "pantry": "Vorrat",
         "inventory": "Inventar",
-        "schedule": "Schichtplan"
+        "schedule": "Schichtplan",
+        "videogames": "Videospiele"
     },
     "search": {
         "emptyHint": "Tippe, um zu einem Bereich zu springen oder etwas anzulegen. Ab 2 Zeichen findest du auch deine Einträge, sogar über Wortteile.",
@@ -2490,7 +2491,8 @@
             "dashboard": "Übersicht",
             "search": "Suche",
             "inventory": "Inventar",
-            "waste": "Entsorgung"
+            "waste": "Entsorgung",
+            "videogames": "Videospiele"
         },
         "ics": {
             "title": "ICS-Abonnements",
@@ -6913,5 +6915,9 @@
         "body": "Yuvomi braucht ein paar Funktionen, die dieser Browser noch nicht kennt. Deine Daten sind davon nicht betroffen.",
         "versions": "Yuvomi läuft ab Chrome und Edge {{chrome}}, Firefox {{firefox}} und Safari {{safari}}, auf iPhone und iPad ab iOS {{ios}}.",
         "action": "Aktualisiere den Browser oder das Gerät und versuche es dann erneut. Geht das nicht, öffne Yuvomi in einem anderen Browser."
+    },
+    "videogames": {
+        "title": "Videospiele",
+        "adminModuleLabel": "Videospiele (admin)"
     }
 }
