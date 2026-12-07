@@ -16,7 +16,7 @@ untouched.
 | --- | --- |
 | The Logopedia session, its activity, progress and completion | Logopedia / AgentOS |
 | The task, its series, its assignees, its rewards and history | Yuvomi |
-| Who may see history | Yuvomi (private Control Center, signed-in human) |
+| Who may see history | Yuvomi. The Logopedia proxy gives the full history to a signed-in **household member** (not only an administrator) and today only to a paired kiosk. The Yuvomi task history follows task visibility and module read permission, not admin status. Guests, housekeeping staff and display accounts are not household members and are denied by the proxy; this is a tightened contract, see the access note below. |
 
 Yuvomi writes **no second archive of progress**, does not use TimeOS, and does
 not touch the AgentOS database.
@@ -30,8 +30,12 @@ with a server-side token. It now distinguishes a paired display from a signed-in
 human:
 
 - **Paired display (kiosk):** only the current day can be consumed.
-- **Signed-in human:** full view, unchanged. The Control Center is private and
-  online.
+- **Signed-in household member:** full view (not only administrators; this is
+  the family app, not the private admin surface). The Control Center remains
+  private and online, but it is not the only surface that talks to Logopedia.
+- **Guest / housekeeping / display account without a valid display device:**
+  401. The old proxy checked only `session.userId > 0`; it now uses the same
+  `householdMemberSql()` predicate as the rest of the household (#1207).
 
 The pure decision is in `server/services/logopedia-kiosk-scope.js`:
 
@@ -58,6 +62,34 @@ authoritatively:
 
 A response to `/session/today` whose `plannedDate` is not today is **not**
 forwarded (502): the gate may not become a claim.
+
+### What the shipped bundle actually does
+
+A Chromium fixture loads the real minified bundle from
+`public/apps/logopedia/` against a fake AgentOS and a real display cookie. On
+"Oggi" it sends exactly:
+
+```
+GET /api/logopedia/session/today?date=YYYY-MM-DD
+```
+
+with one `date` parameter in the household zone, and it **also** asks for the
+history range (`GET /api/logopedia/sessions?from=…&to=…`) while loading. That
+second call is the reason the gate sits on the server: the browser really asks,
+the proxy answers 403, and AgentOS is never contacted for it. The bundle still
+renders its "Date e storico" entry; hiding it would need the Logopedia source and
+a rebuilt bundle. The server gate makes the data unreachable regardless.
+
+### Which credential the kiosk uses
+
+The kiosk authenticates with the httpOnly `yuvomi.display` device cookie. The
+browser never sees `FAMILY_LOGOPEDIA_TOKEN`; the proxy adds it server-side. The
+pairing route destroys a pre-existing adult session before redeeming the code,
+so the wall tablet normally has the display cookie only. If both a display
+cookie and an adult session are present, the proxy treats the request as a
+kiosk (the display wins). Removing the display cookie and signing in as an adult
+is an adult principal, not a kiosk bypass. No other scope is widened: guests,
+staff and display accounts without a device do not reach the proxy.
 
 ### Why the UI is not patched
 
@@ -112,8 +144,9 @@ write path.
 - `completed` must be the boolean `true`.
 - `occurredOn` must be exactly today in the household zone.
 - `sessionId` must match the Logopedia session-ID shape
-  (`^[a-z0-9][a-z0-9._:-]{1,96}$`). It is only returned in the result; it is not
-  stored and no clinical data is written.
+  (`^[a-z0-9][a-z0-9._:-]{1,96}$`). It is returned in the result and stored as
+  the opaque reference `logopedia:<sessionId>` on the completion row. No
+  session content, word, stage or clinical data is written.
 - Missing, ambiguous, different date, wrong principal or wrong assignee → no
   effect.
 
@@ -129,17 +162,21 @@ write path.
 3. In **one transaction**: conditional `UPDATE … SET status = 'done' WHERE id =
    ? AND status != 'done'`, then the existing `syncTaskRewards` (points and
    series cap), the existing `syncTaskCompletion` with
-   `source = 'system'` and `done_by_user_id = assigneeUserId`, then the existing
-   recurrence writer `spawnRecurrenceFollowup`.
+   `source = 'system'`, `user_id = assigneeUserId`, `done_by_user_id = NULL`,
+   then the existing recurrence writer `spawnRecurrenceFollowup`.
 4. Returns `completed` or a reason (`already_done`, `no_occurrence`,
    `ambiguous_occurrence`, `wrong_assignee`, `date_mismatch`, `not_completed`,
    `foreign_series`, `no_config`, …).
 
-The history therefore distinguishes a system transition (`source: "system"`)
-from a human tick (`source: null`) and from the CalDAV sync
-(`source: "caldav"`), while showing the beneficiary assignee as the person. No
-payment, no new reward and no extra notification is created: the assignee
-receives the points and the streak the series already provides, at most once.
+The history therefore distinguishes a system transition (`source: "system"`,
+`actor_kind: "system"`) from a human tick (`source: null`, `actor_kind:
+"human"`) and from the CalDAV sync (`source: "caldav"`, `actor_kind: "sync"`).
+For a system entry the beneficiary is **not** reported as the actor:
+`done_by_user_id` and `person_*` are null, while `user_id` / `beneficiary_*`
+name the member who receives the credit. `reference` carries the opaque event
+reference. No payment, no new reward and no extra notification is created: the
+assignee receives the points and the streak the series already provides, at
+most once.
 
 ### Idempotency
 
@@ -150,6 +187,48 @@ receives the points and the streak the series already provides, at most once.
 - The driver is synchronous, so a replay or a second connection sees `done` and
   returns `already_done`. A simultaneous manual tick wins the same race: the
   automation does not overwrite it or book again.
+
+### Attribution: actor, beneficiary and credit are three different facts
+
+A system completion is recorded as:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `source` | `"system"` | the event that caused the transition |
+| `actor_kind` (read projection) | `"system"` | no human actor; the system transition acted |
+| `user_id` | configured `assigneeUserId` | beneficiary: receives the points and the streak (existing `rewardTargets` rule) |
+| `done_by_user_id` | `NULL` | no human was named as having done it |
+| `person_user_id` / `person_*` (read projection) | `NULL` | the beneficiary is not presented as the actor |
+| `beneficiary_user_id` / `beneficiary_*` (read projection) | configured assignee | the member credited for the task |
+| `reference` | `logopedia:<sessionId>` | opaque, durable event reference |
+
+Human entries keep `source = NULL`, `actor_kind = "human"`, `user_id` = who
+ticked and optional `done_by_user_id`; CalDAV entries keep `source = "caldav"`,
+`actor_kind = "sync"`, both people null. The existing `person_*` projection is
+unchanged for both. The history UI now renders a system entry as
+`Automatic · for <beneficiary>` (localized), never as `<beneficiary> did it`.
+
+### Durable receipt of the session proof
+
+The opaque session reference is stored in `task_completions.reference`
+(additive migration 295, `TEXT`, nullable). The value is
+`logopedia:<sessionId>`; a later audit can trace which Logopedia session closed
+which occurrence without reading session content. The row lives exactly as long
+as the completion/history row: deleting the task still deletes its history by
+design, and this is not a second archive of progress.
+
+Compatibility and rollback:
+
+- Old code ignores the new column; old rows read `NULL`. No backfill, no data
+  rewrite, no index required for correctness (the completion row is found by
+  `task_id`).
+- Reverting this PR leaves a nullable column behind; that is harmless. A
+  platform with SQLite `DROP COLUMN` can remove it, but the default rollback is
+  code-only.
+- Migration number 295 is reserved by this PR. The Videogames branch was at
+  `5b9cf6cd` with no migration at the time of writing; if it adds one, it must
+  use 296+ or rebase so the append-only chain stays linear. This is a
+  coordination item for merge, not a production schema change.
 
 ## 3. Upstream contract required before activation
 
@@ -188,7 +267,27 @@ of a live automatic closure.
 | Real proxy + fake AgentOS | same suite | Display: today allowed, history 403 without upstream call, foreign ID 404 without upstream call, progress/complete allowed, query variants 400. Human: history and other IDs still 200. No credential: 401. No token: 503. |
 | Midnight/DST | same suite | `todayKey` in Europe/Rome at 23:30 UTC and around both DST boundaries. |
 | System transition | `test/test-logopedia-system-completion.js` | Config validation, event validation, no/ambiguous occurrence, wrong assignee, foreign series, success, next occurrence, replay, two connections, incomplete delivery then recovery, history shape, no impact on another series. |
+| Attribution | `test/test-logopedia-system-completion.js` | System row has `source=system`, `user_id=beneficiary`, `done_by=null`, `actor_kind=system`, `person_*=null`, `beneficiary_*` set; human and CalDAV projections unchanged. |
+| Durable receipt | same suite | `reference='logopedia:<sessionId>'` on the row and in `completionFeed` / `seriesHistory`; no clinical keys. |
+| Shipped bundle | `test/test-logopedia-bundle-today.js` (Chromium) | Real minified bundle sends `GET /api/logopedia/session/today?date=…` with exactly one date and also asks for history; proxy answers history 403 and never calls AgentOS; browser has only the httpOnly display cookie and no Bearer token/adult session. |
 | Native writer | `test/test-tasks-recurrence.js`, `test/test-task-completion-writers.js`, `test:task-rotations` chain | The recurrence writer was moved to `server/services/task-recurrence-writer.js`; the existing suites still pass, so the route behaviour is unchanged. |
+
+### UI compatibility and who sees what
+
+The shipped bundle is not patched (no source, no source map, no build script in
+this repo). It still renders "Date e storico"; the proxy answers that call with
+403, and the data never reaches the kiosk. This is a server-enforced limitation,
+not a hidden UI deletion.
+
+`/api/logopedia` full history is available to **any signed-in household
+member**, not only an administrator. The admin privacy of the Control Center is
+a different surface and is unchanged. The proxy now uses the household-member
+predicate, so a split-expenses guest or housekeeping account that previously got
+through the old `session.userId > 0` check is denied. That is an intentional,
+documented tightening, not a silent role change; it matches the proxy's own
+header comment ("a signed-in household member of this fork"). The Yuvomi task
+history endpoint is still governed by task visibility plus `tasks` read
+permission, not by admin status.
 
 Not proven here: that AgentOS emits the event, that the credential is configured,
 that the bundle hides the history entry, or that anything closes automatically

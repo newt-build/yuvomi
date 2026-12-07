@@ -63,6 +63,9 @@ import { todayKey } from '../utils/timezone.js';
 /** Die Quelle, die der Verlauf fuer diese Transition ausweist. */
 export const SYSTEM_COMPLETION_SOURCE = 'system';
 
+/** Praefix der opaken Referenz; die Sitzungs-ID folgt nach dem Doppelpunkt. */
+const SYSTEM_COMPLETION_REFERENCE_PREFIX = 'logopedia';
+
 const SESSION_ID = /^[a-z0-9][a-z0-9._:-]{1,96}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -202,6 +205,7 @@ function assigneeOf(d, taskId, userId) {
  * @returns {{ok: true, reason: 'completed', taskId: number, seriesId: number,
  *            beneficiaryUserId: number, sessionId: string}
  *          |{ok: false, reason: string}}
+ *          completed: taskId, seriesId, beneficiaryUserId, sessionId, reference
  */
 export function applyLogopediaSystemCompletion({ database, config, event, now = new Date() }) {
   const d = database;
@@ -254,10 +258,14 @@ export function applyLogopediaSystemCompletion({ database, config, event, now = 
     // gehandelt hat.
     syncTaskRewards(d, current.id, current.status, 'done', null, /** @type {any} */ (binding.assigneeUserId), { now });
     // Der Verlauf unterscheidet die Transition von einem Haken: source
-    // 'system', done_by_user_id = beguenstigter Assignee.
-    syncTaskCompletion(d, current.id, current.status, 'done', null, /** @type {any} */ (binding.assigneeUserId), {
+    // 'system', `user_id` = beguenstigter Assignee, `done_by_user_id` = NULL.
+    // Der Assignee ist der Empfaenger der Gutschrift/Serie, NICHT der Akteur:
+    // kein Mensch hat hier abgehakt. `reference` bewahrt die opake Sitzungs-ID
+    // als dauerhafte Spur auf, ohne Sitzungsinhalte zu speichern.
+    syncTaskCompletion(d, current.id, current.status, 'done', /** @type {any} */ (binding.assigneeUserId), null, {
       source: SYSTEM_COMPLETION_SOURCE,
       completedAt,
+      reference: `${SYSTEM_COMPLETION_REFERENCE_PREFIX}:${sessionId}`,
     });
 
     const updated = d.prepare('SELECT * FROM tasks WHERE id = ?').get(current.id);
@@ -270,6 +278,7 @@ export function applyLogopediaSystemCompletion({ database, config, event, now = 
       seriesId: updated.recurrence_series_id ?? binding.seriesTaskId,
       beneficiaryUserId: binding.assigneeUserId,
       sessionId,
+      reference: `${SYSTEM_COMPLETION_REFERENCE_PREFIX}:${sessionId}`,
     };
   })();
 }

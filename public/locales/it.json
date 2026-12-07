@@ -551,6 +551,7 @@
         "historyUnknownMember": "Non fa più parte della casa",
         "historyViaSync": "Tramite sincronizzazione",
         "historySystem": "Automatico",
+        "historyBeneficiary": "per {{name}}",
         "historyEmptyTitle": "Ancora nulla di registrato",
         "historyEmptyPersonTitle": "Nessuna registrazione per questa persona",
         "historyEmptyDescription": "Qui vedi chi ha svolto quale attività e quando.",

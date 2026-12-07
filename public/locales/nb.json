@@ -566,6 +566,7 @@
         "historyUnknownMember": "Ikke lenger i husholdningen",
         "historyViaSync": "Via synkronisering",
         "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Ingenting registrert ennå",
         "historyEmptyPersonTitle": "Ingenting registrert for denne personen",
         "historyEmptyDescription": "Her ser du hvem som gjorde hvilken oppgave, og når.",

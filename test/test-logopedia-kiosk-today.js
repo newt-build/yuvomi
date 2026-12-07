@@ -367,6 +367,22 @@ test('Kiosk: die Methoden der Sitzung bleiben eng', async () => {
   assert.equal((await kiosk('DELETE', `/sessions/${TODAY_ID}/progress`)).status, 405);
 });
 
+test('Gast: ein angemeldeter Split-Ausgaben-Gast sieht die Familien-History nicht', async () => {
+  const created = await fetch(`${BASE}/api/v1/auth/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: admin.cookie, 'X-CSRF-Token': admin.csrfToken },
+    body: JSON.stringify({ username: 'guest', display_name: 'Guest', password: 'guestpass12345', role: 'member' }),
+  });
+  assert.equal(created.status, 201, JSON.stringify(await created.clone().json().catch(() => null)));
+  const guestId = (await created.json()).user.id;
+  const guest = await login('guest', 'guestpass12345');
+  // Erst das Konto, dann die Gast-Markierung: die Sitzung bleibt bestehen, der
+  // Haushaltsbegriff aendert sich - dieselbe Frage, die der Proxy stellt.
+  serverDb.prepare('INSERT INTO split_expense_guest_users (user_id) VALUES (?)').run(guestId);
+  const res = await asHuman(guest)('GET', `/sessions?from=${YESTERDAY}&to=${TODAY}`);
+  assert.equal(res.status, 403, 'ein Gast ist kein Haushaltsmitglied');
+});
+
 test('Mensch: das Control Center behaelt die History und jede Sitzungs-ID', async () => {
   upstreamCalls.length = 0;
   const history = await human('GET', `/sessions?from=${YESTERDAY}&to=${TODAY}`);

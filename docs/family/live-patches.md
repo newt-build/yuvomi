@@ -45,7 +45,7 @@ German-commented upstream style, with Italian product names.
 
 ### Server changes to existing files
 
-- `server/db.js`: migrations 287–294.
+- `server/db.js`: migrations 287–295.
   - 287: `missions`, `mission_subjects`, `mission_completions`, `streak_rules`, `streak_awards`.
   - 288: `intentions`.
   - 289: monotonic `revision` columns and triggers on inventory items/locations (container moves and location edits bump inheriting rows).
@@ -54,6 +54,7 @@ German-commented upstream style, with Italian product names.
   - 292: `calendar_event_rdates` (RDATE, RFC 5545 3.8.5.2).
   - 293: `family_document_subjects` (several subjects per document, backfilled from `subject_user_id`).
   - 294: `housekeeping` shipped disabled (like `schedule`, migration 165).
+  - 295: `task_completions.reference` (AG-52): opaque reference of the non-human event that closed the task; see `docs/family/logopedia-system-completion.md`.
 - `server/index.js`: mounts `/missions`, `/intentions`, `/api/logopedia`; wires the completion observer (`setCompletionObserver` → `reconcileObjective`) so streaks follow task completions without an import cycle.
 - `server/display-scopes.js`: display read scopes for documents/meals/shopping/pantry/waste/notes/search; write allowlist entries for mission completions, intentions and `POST /inventory/kiosk/moves`; read paths `/missions`, `/intentions`, `/family/members`; kiosk inventory read routes.
 - `server/routes/tasks.js`: attaches `intentions` badges to `GET /tasks`.

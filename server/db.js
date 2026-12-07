@@ -12569,6 +12569,17 @@ const MIGRATIONS = [
           BEGIN UPDATE users SET avatar_key = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
       `,
   },
+  {
+    version: 297,
+    description: 'task_completions: an opaque reference to the non-human event that closed the task',
+    // Die Transition einer Systemquelle (Logopedia/AgentOS) braucht eine
+    // dauerhafte Spur, die nicht behauptet, ein Mensch habe gehandelt. Der
+    // Verlauf traegt `source = 'system'`, `user_id` = Beguenstigter und
+    // `done_by_user_id` = NULL; die opake Referenz nennt den ausloesenden
+    // Vorgang (z. B. `logopedia:<sessionId>`), ohne Sitzungsinhalte zu
+    // speichern. Kein Nachtrag: NULL heisst "kein Systemvorgang".
+    up: 'ALTER TABLE task_completions ADD COLUMN reference TEXT;',
+  },
 ];
 
 /**
@@ -12925,6 +12936,10 @@ const CRITICAL_COLUMNS = [
   // Aufgabenaenderung rollt mit zurueck) und jeder Verlauf (er liest sie). Kein
   // Nachtrag: NULL heisst "in Yuvomi abgehakt".
   { table: 'task_completions', column: 'source', type: 'TEXT' },
+  // v295 traegt die opake Referenz einer System-Transition nach; ohne die
+  // Spalte scheitert die System-Transition (sie schreibt sie) und der Verlauf
+  // (er liest sie). Kein Nachtrag: NULL heisst "kein Systemvorgang".
+  { table: 'task_completions', column: 'reference', type: 'TEXT' },
   // #2095: v254 traegt "Jahr unbekannt" an Geburtstag und Kontakt nach; ohne die
   // Spalten scheitern Kalender, Uebersicht und Geburtstagsliste (sie lesen sie,
   // um Jahr und Alter wegzulassen). MIT NACHTRAG: Apples Platzhalterjahr 1604

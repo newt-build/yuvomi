@@ -570,6 +570,7 @@
         "historyUnknownMember": "Nicht mehr im Haushalt",
         "historyViaSync": "Per Synchronisierung",
         "historySystem": "Automatisch",
+        "historyBeneficiary": "für {{name}}",
         "historyEmptyTitle": "Noch nichts aufgezeichnet",
         "historyEmptyPersonTitle": "Von dieser Person nichts aufgezeichnet",
         "historyEmptyDescription": "Hier steht, wer wann welche Aufgabe erledigt hat.",

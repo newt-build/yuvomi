@@ -25,7 +25,7 @@ import { tempDir } from './tmp-dir.js';
 import { todayKey } from '../server/utils/timezone.js';
 import { syncTaskRewards } from '../server/services/rewards.js';
 import { syncTaskCompletion } from '../server/services/task-completions.js';
-import { completionFeed } from '../server/services/task-completions.js';
+import { completionFeed, recordCompletion, seriesHistory } from '../server/services/task-completions.js';
 import {
   applyLogopediaSystemCompletion, readLogopediaCompletionConfig,
   SYSTEM_COMPLETION_SOURCE, validateLogopediaCompletionConfig,
@@ -255,6 +255,7 @@ test('Erfolg: heute wird erledigt, der Verlauf nennt system und den Assignee, di
   assert.equal(out.taskId, todayTask);
   assert.equal(out.beneficiaryUserId, kid);
   assert.equal(out.sessionId, 'logopedia-session-abc');
+  assert.equal(out.reference, 'logopedia:logopedia-session-abc');
 
   const done = taskOf(todayTask);
   assert.equal(done.status, 'done');
@@ -263,8 +264,9 @@ test('Erfolg: heute wird erledigt, der Verlauf nennt system und den Assignee, di
   const entry = completionOf(todayTask);
   assert.ok(entry, 'der Verlaufseintrag entsteht');
   assert.equal(entry.source, SYSTEM_COMPLETION_SOURCE);
-  assert.equal(entry.user_id, null, 'kein Mensch hat gehandelt');
-  assert.equal(entry.done_by_user_id, kid, 'der Assignee ist der beguenstigte Erlediger');
+  assert.equal(entry.user_id, kid, 'user_id ist der Beguenstigte (Gutschrift/Serie)');
+  assert.equal(entry.done_by_user_id, null, 'kein Mensch hat gehandelt');
+  assert.equal(entry.reference, 'logopedia:logopedia-session-abc');
   assert.equal(entry.series_id, root);
 
   const earns = earnsOf(todayTask);
@@ -428,7 +430,7 @@ test('Familie kurz nicht da: der erste (unvollstaendige) Zustellversuch laesst n
 // --------------------------------------------------------
 // Der Verlauf, wie ihn das Control Center liest
 // --------------------------------------------------------
-test('Verlauf: source system und der Assignee als Person, ohne klinische Daten', () => {
+test('Verlauf: Akteur ist system, Beneficiaer ist der Assignee, die Sitzung bleibt opak', () => {
   const { root, todayTask } = series();
   const out = applyLogopediaSystemCompletion({
     database: db, config: configFor(root), event: event(), now: NOW,
@@ -438,12 +440,42 @@ test('Verlauf: source system und der Assignee als Person, ohne klinische Daten',
   const entry = entries.find((e) => e.task_id === todayTask);
   assert.ok(entry);
   assert.equal(entry.source, 'system');
-  assert.equal(entry.person_user_id, kid);
-  assert.equal(entry.person_name, 'Kid');
-  assert.equal(entry.user_id, null);
-  // Kein Sitzungsdatum, kein Sitzungsinhalt: der Verlauf kennt nur die Aufgabe.
+  assert.equal(entry.actor_kind, 'system');
+  assert.equal(entry.person_user_id, null, 'der Assignee ist nicht der Akteur');
+  assert.equal(entry.person_name, null);
+  assert.equal(entry.beneficiary_user_id, kid);
+  assert.equal(entry.beneficiary_name, 'Kid');
+  assert.equal(entry.user_id, kid);
+  assert.equal(entry.done_by_user_id, null);
+  assert.equal(entry.reference, 'logopedia:logopedia-session-abc');
+  // Kein Sitzungsdatum, kein Sitzungsinhalt: der Verlauf kennt nur die Aufgabe
+  // und eine opake Referenz.
   assert.deepEqual(Object.keys(entry).filter((k) => /session|clinical|word|stage/i.test(k)), []);
   assert.equal(out.sessionId.startsWith('logopedia-session'), true, 'die Sitzungs-ID bleibt opak');
+  const seriesRows = seriesHistory(db, { me: kid, taskId: todayTask, limit: 20 });
+  assert.equal(seriesRows.find((e) => e.task_id === todayTask)?.reference, 'logopedia:logopedia-session-abc');
+});
+
+test('menschlich und CalDAV: die neue Projektion laesst ihre Bedeutung unveraendert', () => {
+  const human = insertTask({ title: 'Human', due: TODAY, assignees: [kid] });
+  recordCompletion(db, human, other, null);
+  const caldav = insertTask({ title: 'CalDAV', due: TODAY, assignees: [kid] });
+  syncTaskCompletion(db, caldav, 'open', 'done', null, null, { source: 'caldav' });
+
+  const { entries } = completionFeed(db, { me: parent, limit: 200 });
+  const h = entries.find((e) => e.task_id === human);
+  assert.equal(h.actor_kind, 'human');
+  assert.equal(h.person_user_id, other);
+  assert.equal(h.person_name, 'Other');
+  assert.equal(h.beneficiary_user_id, null);
+  assert.equal(h.reference, null);
+
+  const c = entries.find((e) => e.task_id === caldav);
+  assert.equal(c.actor_kind, 'sync');
+  assert.equal(c.person_user_id, null);
+  assert.equal(c.person_name, null);
+  assert.equal(c.beneficiary_user_id, null);
+  assert.equal(c.reference, null);
 });
 
 // --------------------------------------------------------

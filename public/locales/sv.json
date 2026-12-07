@@ -541,6 +541,7 @@
         "historyUnknownMember": "Inte längre i hushållet",
         "historyViaSync": "Via synkronisering",
         "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Inget registrerat än",
         "historyEmptyPersonTitle": "Inget registrerat för den här personen",
         "historyEmptyDescription": "Här ser du vem som gjorde vilken uppgift och när.",

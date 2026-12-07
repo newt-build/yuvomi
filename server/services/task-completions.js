@@ -74,6 +74,13 @@ export function seriesRootOf(d, taskId) {
  * die Angabe korrigieren will, nimmt das Abhaken zurück und hakt neu ab; das
  * ist derselbe Weg, den auch die Punkte gehen (reverseTaskEarnings).
  *
+ * EIN SYSTEMEINTRAG HAT KEINEN MENSCHLICHEN AKTEUR. Für `source = 'system'`
+ * übergibt der Aufrufer den Begünstigten als `actingUserId` (damit `user_id`
+ * die Gutschrift trägt) und `doneByUserId = null`. Der Verlauf projiziert
+ * `person_*` dann auf NULL und weist den Vorgang über `actor_kind = 'system'`
+ * aus; `reference` hält die opake Herkunft fest. Der Begünstigte wird dadurch
+ * nirgends als die Person gelesen, die abgehakt hat.
+ *
  * @param {object}      d             better-sqlite3-Connection
  * @param {number}      taskId
  * @param {number|null} actingUserId  wer abgehakt hat
@@ -82,6 +89,9 @@ export function seriesRootOf(d, taskId) {
  * @param {string|null} [opts.source]       null = in Yuvomi abgehakt, 'caldav' = vom
  *                                          eingehenden Sync übernommen (#1836)
  * @param {string|null} [opts.completedAt]  ISO-Zeitpunkt (UTC, `...Z`), sonst jetzt
+ * @param {string|null} [opts.reference]    opake Referenz des ausloesenden
+ *                                          Systemvorgangs (z. B. `logopedia:<id>`);
+ *                                          nur fuer source === 'system'
  */
 /** Boot-time hook: the streak engine listens to completion changes without a service import cycle. */
 let completionObserver = null;
@@ -92,7 +102,7 @@ function notifyObserver(d, taskId, userIds) {
   catch { /* a streak bookkeeping failure must not undo the task itself */ }
 }
 
-export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, { source = null, completedAt = null } = {}) {
+export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, { source = null, completedAt = null, reference = null } = {}) {
   const task = d.prepare('SELECT id, parent_task_id, recurrence_origin_id FROM tasks WHERE id = ?').get(taskId);
   if (!task || task.parent_task_id) return;
 
@@ -110,8 +120,8 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
   // COALESCE statt zweier Statements: ohne Zeitpunkt gilt derselbe Default wie
   // in der Spalte, der Normalfall (ein Klick in Yuvomi) bleibt unverändert.
   d.prepare(`
-    INSERT OR IGNORE INTO task_completions (task_id, series_id, user_id, done_by_user_id, source, completed_at)
-    VALUES (?, ?, ?, ?, ?, COALESCE(?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))
+    INSERT OR IGNORE INTO task_completions (task_id, series_id, user_id, done_by_user_id, source, completed_at, reference)
+    VALUES (?, ?, ?, ?, ?, COALESCE(?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), ?)
   `).run(
     taskId,
     inherited?.series_id ?? seriesRootOf(d, taskId),
@@ -119,6 +129,7 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
     doneByUserId || null,
     source || null,
     completedAt || null,
+    reference || null,
   );
   notifyObserver(d, taskId, [actingUserId, doneByUserId]);
 }
@@ -194,9 +205,15 @@ const VISIBLE_SQL = visibilityWhere('t', 'task_assignments', 'task_id', '@me');
  * `person_user_id` IST DIE EINE AUTORITÄT DAFÜR, WEN DER VERLAUF ZEIGT (#1205).
  * Sie ist die benannte erledigende Person, und ohne Angabe die abhakende - die
  * Rückfallregel steht damit genau einmal, im SQL, statt in jedem Renderer
- * einzeln. `user_id` daneben behält seine alte Bedeutung unverändert: wer
- * abgehakt hat. Beide Spalten gehen mit, weil die Oberfläche beides
- * unterscheiden können muss ("A hat für B abgehakt").
+ * einzeln. `user_id` daneben behält für menschliche und CalDAV-Einträge seine
+ * alte Bedeutung unverändert: wer abgehakt hat.
+ *
+ * SYSTEMEINTRÄGE HABEN EINEN ANDEREN AKTEUR. Bei `source = 'system'` ist
+ * `user_id` der BEGUENSTIGTE (Gutschrift/Serie), nicht der Akteur;
+ * `done_by_user_id` ist NULL, und `person_*` wird im SELECT bewusst auf NULL
+ * projiziert. `actor_kind` sagt "system"; `beneficiary_*` nennt den Empfänger.
+ * So kann kein Leser den Assignee als die Person lesen, die abgehakt hat.
+ * `reference` trägt die opake Referenz des auslösenden Vorgangs.
  */
 const SELECT_SQL = `
   SELECT c.id, c.task_id, c.series_id, c.completed_at,
@@ -207,11 +224,20 @@ const SELECT_SQL = `
          ${personAvatarUrlSql('u')} AS user_avatar,
          c.done_by_user_id,
          c.source,
-         COALESCE(c.done_by_user_id, c.user_id) AS person_user_id,
-         p.display_name  AS person_name,
-         p.family_role   AS person_family_role,
-         p.avatar_color  AS person_color,
-         ${personAvatarUrlSql('p')} AS person_avatar,
+         c.reference,
+         CASE WHEN c.source = 'system' THEN 'system'
+              WHEN c.source = 'caldav' THEN 'sync'
+              ELSE 'human' END AS actor_kind,
+         CASE WHEN c.source = 'system' THEN c.user_id ELSE NULL END AS beneficiary_user_id,
+         CASE WHEN c.source = 'system' THEN u.display_name ELSE NULL END AS beneficiary_name,
+         CASE WHEN c.source = 'system' THEN u.family_role ELSE NULL END AS beneficiary_family_role,
+         CASE WHEN c.source = 'system' THEN u.avatar_color ELSE NULL END AS beneficiary_color,
+         CASE WHEN c.source = 'system' THEN ${personAvatarUrlSql('u')} ELSE NULL END AS beneficiary_avatar,
+         CASE WHEN c.source = 'system' THEN NULL ELSE COALESCE(c.done_by_user_id, c.user_id) END AS person_user_id,
+         CASE WHEN c.source = 'system' THEN NULL ELSE p.display_name END AS person_name,
+         CASE WHEN c.source = 'system' THEN NULL ELSE p.family_role END AS person_family_role,
+         CASE WHEN c.source = 'system' THEN NULL ELSE p.avatar_color END AS person_color,
+         CASE WHEN c.source = 'system' THEN NULL ELSE ${personAvatarUrlSql('p')} END AS person_avatar,
          t.title, t.category, t.points, t.is_recurring, t.visibility
     FROM task_completions c
     JOIN tasks t ON t.id = c.task_id
@@ -250,7 +276,8 @@ export function completionFeed(d, { me, limit = 50, userId = null, beforeAt = nu
   // einer Person tippt, erwartet die Einträge, die ihren Namen tragen. Würde
   // hier weiter `c.user_id` stehen, zeigte der Verlauf nach dem Filtern Namen,
   // die nicht der gefilterten Person gehören - dieselbe Art Widerspruch wie
-  // zwischen einem Diagramm und der Liste darunter.
+  // zwischen einem Diagramm und der Liste darunter. Für Systemeinträge trifft
+  // der Filter den Beguenstigten, weil `user_id` dort genau das ist.
   if (userId != null) {
     where.push('COALESCE(c.done_by_user_id, c.user_id) = @user_id');
     params.user_id = userId;

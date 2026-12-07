@@ -541,6 +541,7 @@
         "historyUnknownMember": "世帯に在籍していません",
         "historyViaSync": "同期経由",
         "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "まだ記録がありません",
         "historyEmptyPersonTitle": "この人の記録はありません",
         "historyEmptyDescription": "誰がどのタスクをいつやったかがここに表示されます。",
