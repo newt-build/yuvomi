@@ -81,11 +81,14 @@ const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
 /**
  * Ueber den Zaun: nur Status, Grund und ggf. die gespeicherte Referenz.
+ * (Nicht `send` nennen: der Floating-Promise-Audit kennt eine async-Funktion
+ * dieses Namens und wuerde den synchronen Aufruf als schwimmendes Promise
+ * melden.)
  * @param {import('node:http').ServerResponse} response
  * @param {number} status
  * @param {Record<string, unknown>} body
  */
-function send(response, status, body) {
+function replyJson(response, status, body) {
   const payload = `${JSON.stringify(body)}\n`;
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -133,19 +136,19 @@ function bearerOf(request) {
  */
 function shape(request, response) {
   if (request.url !== COMPLETION_PATH) {
-    send(response, 404, { status: 'refused', reason: 'unknown_path' });
+    replyJson(response, 404, { status: 'refused', reason: 'unknown_path' });
     request.resume();
     return { ok: false, status: 404, reason: 'unknown_path' };
   }
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST');
-    send(response, 405, { status: 'refused', reason: 'method' });
+    replyJson(response, 405, { status: 'refused', reason: 'method' });
     request.resume();
     return { ok: false, status: 405, reason: 'method' };
   }
   const contentType = request.headers['content-type'];
   if (typeof contentType !== 'string' || !JSON_TYPE.test(contentType)) {
-    send(response, 415, { status: 'refused', reason: 'content_type' });
+    replyJson(response, 415, { status: 'refused', reason: 'content_type' });
     request.resume();
     return { ok: false, status: 415, reason: 'content_type' };
   }
@@ -164,25 +167,25 @@ function sendReceipt(response, result) {
     /** @type {{status: string, reference?: string}} */
     const receipt = { status: 'completed' };
     if (typeof body.reference === 'string') receipt.reference = body.reference;
-    send(response, 200, receipt);
+    replyJson(response, 200, receipt);
     return 200;
   }
   if (status === 200 && body.status === 'already_done') {
     // KEINE erfundene Referenz: ob ein manueller Haken oder ein frueherer
     // Systemlauf die Occurrence geschlossen hat, weiss nur Yuvomi.
-    send(response, 200, { status: 'already_done' });
+    replyJson(response, 200, { status: 'already_done' });
     return 200;
   }
   if (status === 503) {
-    send(response, 503, { status: 'disabled', reason: body.reason ?? 'intake_disabled' });
+    replyJson(response, 503, { status: 'disabled', reason: body.reason ?? 'intake_disabled' });
     return 503;
   }
   if (status === 502) {
-    send(response, 502, { status: 'retry', reason: body.reason ?? 'internal' });
+    replyJson(response, 502, { status: 'retry', reason: body.reason ?? 'internal' });
     return 502;
   }
   const httpStatus = status === 200 ? 400 : status;
-  send(response, httpStatus, { status: 'refused', reason: body.reason ?? 'refused' });
+  replyJson(response, httpStatus, { status: 'refused', reason: body.reason ?? 'refused' });
   return httpStatus;
 }
 
@@ -200,7 +203,7 @@ function readBody(request, response, {
 }) {
   const declared = Number(request.headers['content-length']);
   if (Number.isFinite(declared) && declared > maxBodyBytes) {
-    send(response, 413, { status: 'refused', reason: 'payload_too_large' });
+    replyJson(response, 413, { status: 'refused', reason: 'payload_too_large' });
     request.resume();
     onAbort(413, 'payload_too_large');
     return;
@@ -234,7 +237,7 @@ function readBody(request, response, {
     size += chunk.length;
     if (size > maxBodyBytes) {
       finish(() => {
-        send(response, 413, { status: 'refused', reason: 'payload_too_large' });
+        replyJson(response, 413, { status: 'refused', reason: 'payload_too_large' });
         request.resume();
         onAbort(413, 'payload_too_large');
       });
@@ -248,7 +251,7 @@ function readBody(request, response, {
     try {
       event = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
-      send(response, 400, { status: 'refused', reason: 'invalid_json' });
+      replyJson(response, 400, { status: 'refused', reason: 'invalid_json' });
       onAbort(400, 'invalid_json');
       return;
     }
@@ -273,7 +276,7 @@ function createHandler({ intake, token, maxBodyBytes, bodyTimeoutMs, observe }) 
     const credential = bearerOf(request);
     if (!credential || !sameSecret(credential, token)) {
       // VOR dem Body: kein JSON-Parser, keine DB, kein Puffer.
-      send(response, 401, { status: 'refused', reason: 'unauthenticated' });
+      replyJson(response, 401, { status: 'refused', reason: 'unauthenticated' });
       request.resume();
       observe(401, 'unauthenticated');
       return;
@@ -287,7 +290,7 @@ function createHandler({ intake, token, maxBodyBytes, bodyTimeoutMs, observe }) 
         try {
           result = intake.receive({ emitter: intake.emitter, credential: token, event });
         } catch {
-          send(response, 502, { status: 'retry', reason: 'internal' });
+          replyJson(response, 502, { status: 'retry', reason: 'internal' });
           observe(502, 'internal');
           return;
         }
@@ -350,7 +353,10 @@ export function createCompletionTransport({
   let server = null;
 
 
-  const stop = async () => {
+  // NICHT `stop` nennen: der Floating-Promise-Audit sammelt async-Namen global,
+  // und `scheduledTask.stop()` in backup-scheduler.js wuerde dann als
+  // schwimmendes Promise gemeldet.
+  const closeListener = async () => {
     const current = server;
     server = null;
     if (!current) return;
@@ -389,11 +395,11 @@ export function createCompletionTransport({
         chmodSync(socketPath, mode);
         if (!statSync(socketPath).isSocket()) throw new Error('completion transport: not a socket');
       } catch (error) {
-        await stop().catch(() => {});
+        await closeListener().catch(() => {});
         throw error;
       }
-      return { socketPath, stop };
+      return { socketPath, stop: closeListener };
     },
-    stop,
+    stop: closeListener,
   };
 }

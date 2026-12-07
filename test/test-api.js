@@ -915,6 +915,18 @@ const REASONS_PASSED_THROUGH = new Map([
   // ihn an der 403 fuer die gesperrte History.
   ['routes/logopedia-proxy.js: decision.reason', { sites: 1, at403: [['history', 'services/logopedia-kiosk-scope.js']],
     why: 'logopedia-kiosk-scope: 403 nur fuer history, sonst 400/404/405' }],
+  // Logopedia-Empfang: der private Transport gibt die Gruende des Empfangs
+  // (geschlossene Liste: invalid_event/forbidden_field, date_mismatch,
+  // no_occurrence, ambiguous_occurrence, wrong_assignee, no_series,
+  // not_a_series, not_completed, foreign_series) als 4xx/5xx weiter. Der Weg
+  // hat keine 403, keinen Browser und keine Route; die Liste selbst steht in
+  // services/logopedia-completion-intake.js.
+  [`services/logopedia-completion-transport.js: body.reason ?? 'intake_disabled'`, { sites: 1, at403: [],
+    why: 'Transport: 503 intake_disabled ist ein Aktivierungsgate, keine 403' }],
+  [`services/logopedia-completion-transport.js: body.reason ?? 'internal'`, { sites: 1, at403: [],
+    why: 'Transport: 502 retry bei Infrastruktur, keine 403' }],
+  [`services/logopedia-completion-transport.js: body.reason ?? 'refused'`, { sites: 1, at403: [],
+    why: 'Transport: 400/409/422 mit dem dokumentierten Grund des Empfangs, keine 403' }],
   ['services/family-streaks.js: `streak:${rule.id}`', { sites: 1, at403: [],
     why: 'Grund einer Ledger-Zeile (Bonus), nie ein Antwortgrund' }],
   // Familie-Module des Forks: die typisierte Fehlerklasse traegt Code, Status
