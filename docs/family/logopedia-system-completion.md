@@ -474,7 +474,9 @@ Order for the writer slot after the coordinator's receipt and gate:
   | `checkBackupFile()` on a 297 backup | **refuses** with `backup_newer_version` |
   | `checkBackupFile()` on a 296 backup | accepts (version 296) |
 
-  Commands (reproducible; the fixture databases are synthetic, no live data):
+  Measured 2026-12-07 on this machine, in isolation, with no Docker, no live
+  database and no secrets. Commands (reproducible; the fixture databases are
+  synthetic, no live data):
 
   ```sh
   git worktree add --detach /tmp/yv5483 5483bb1f
