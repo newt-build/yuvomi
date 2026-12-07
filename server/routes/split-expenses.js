@@ -70,6 +70,9 @@ function parseBudgetCategory(value, keep = null) {
   if (!known) throw new Refusal(400, 'Unknown budget category.', 'unknown_budget_category');
   return key;
 }
+// NUR MENSCHEN. Ein geteilter-Ausgaben-Gast ist ein externes Konto, kein
+// Agent (Family #49); das Rollenfeld ist hier kosmetisch, darf aber nicht der
+// zweite Weg zur nicht-menschlichen Rolle sein.
 const FAMILY_ROLES = ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'];
 
 function userId(req) {

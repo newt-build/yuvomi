@@ -23,6 +23,7 @@
 import { api, auth } from '/api.js';
 import { t } from '/i18n.js';
 import { esc } from '/utils/html.js';
+import { AGENT_FAMILY_ROLE } from '/utils/agent-role.js';
 import { initials } from '/utils/initials.js';
 import { prefersInkText } from '/utils/contrast.js';
 import { confirmModal, refocusAfterRender } from '/components/modal.js';
@@ -115,6 +116,7 @@ const state = {
   subjectId: null,     // familyRole (role) | userId (user)
   draft: { modules: {}, widgets: {}, capabilities: {} },
   inherited: { modules: {}, widgets: {}, capabilities: {} },
+  inheritedAgent: false, // das gewaehlte Mitglied traegt die Rolle 'agent'
   loadedFor: null,     // subjectKey(), dessen Rechte in draft/inherited stehen
   expanded: new Set(), // aufgeklappte Modulzeilen (Widgets + Zusatzrechte)
   loadFailed: false,   // das Laden der Rechte fuer das aktuelle Subjekt scheiterte
@@ -145,12 +147,25 @@ const generalWidgets = () => state.catalog.widgets.filter((w) => !w.module);
 const capabilitiesForModule = (moduleKey) => (state.catalog.capabilities || []).filter((item) => item.module === moduleKey);
 const capabilityLabel = (item) => t(item.labelKey);
 
-// Effektiver Modul-Zugriff (Draft ?? geerbt ?? Standard 'write').
+// Der Standard des gewaehlten Rollenprofils. Fuer Menschen ist er 'write'
+// (bzw. Widgets 'allow'); die Rolle 'agent' startet auf 'none' - der Server
+// loest sie genauso auf (server/permissions.js), und eine ausdrueckliche
+// Freigabe steht dann als gespeicherte Zeile im Entwurf.
+function roleDefaultModuleAccess() {
+  return state.mode === 'role' && state.subjectId === AGENT_FAMILY_ROLE ? 'none' : 'write';
+}
+function roleDefaultWidgetAccess() {
+  return state.mode === 'role' && state.subjectId === AGENT_FAMILY_ROLE ? 'none' : 'allow';
+}
+
+// Effektiver Modul-Zugriff (Draft ?? geerbt ?? Rollenstandard).
 function effectiveModuleAccess(moduleKey) {
   const d = state.draft.modules[moduleKey];
   if (d && d !== 'inherit') return d;
-  if (state.mode === 'user') return state.inherited.modules[moduleKey] ?? 'write';
-  return 'write';
+  if (state.mode === 'user') {
+    return state.inherited.modules[moduleKey] ?? (state.inheritedAgent ? 'none' : 'write');
+  }
+  return roleDefaultModuleAccess();
 }
 
 // Effektiver Widget-Zustand ('none' | 'allow'); Modulsperre schlägt durch.
@@ -158,8 +173,10 @@ function effectiveWidgetAccess(w) {
   if (w.module && effectiveModuleAccess(w.module) === 'none') return 'none';
   const d = state.draft.widgets[w.id];
   if (d && d !== 'inherit') return d;
-  if (state.mode === 'user') return state.inherited.widgets[w.id] ?? 'allow';
-  return 'allow';
+  if (state.mode === 'user') {
+    return state.inherited.widgets[w.id] ?? (state.inheritedAgent ? 'none' : 'allow');
+  }
+  return roleDefaultWidgetAccess();
 }
 
 function effectiveCapabilityAccess(item, view = {}) {
@@ -546,6 +563,7 @@ async function selectSubject(container, mode, id) {
   state.loadFailed = false;
   state.draft = { modules: {}, widgets: {}, capabilities: {} };
   state.inherited = { modules: {}, widgets: {}, capabilities: {} };
+  state.inheritedAgent = false;
   // Bis die Rechte da sind, ist die stehende Matrix nicht bedienbar: sie zeigt
   // noch das vorige Subjekt, und ein Klick liefe ins Leere.
   lockMatrix(container);
@@ -567,6 +585,7 @@ async function selectSubject(container, mode, id) {
         if (generation !== loadGeneration) return;
         state.draft = { modules: { ...ov.data.modules }, widgets: { ...ov.data.widgets }, capabilities: { ...ov.data.capabilities } };
         state.inherited = { modules: { ...roleRes.data.modules }, widgets: { ...roleRes.data.widgets }, capabilities: { ...roleRes.data.capabilities } };
+        state.inheritedAgent = member?.family_role === AGENT_FAMILY_ROLE;
       }
       markLoaded();
     } catch (err) {
@@ -869,6 +888,7 @@ export async function render(container, { user } = {}) {
   state.subjectId = null;
   state.draft = { modules: {}, widgets: {}, capabilities: {} };
   state.inherited = { modules: {}, widgets: {}, capabilities: {} };
+  state.inheritedAgent = false;
   state.expanded = new Set();
 
   bindEvents(container);

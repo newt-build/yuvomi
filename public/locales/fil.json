@@ -2313,6 +2313,7 @@
         "familyRoleGrandparent": "Lolo/Lola",
         "familyRoleRelative": "Kamag-anak",
         "familyRoleOther": "Miyembro ng pamilya",
+        "familyRoleAgent": "Ahente",
         "childStartHint": "Ang mga bagong account ng bata ay nagsisimula nang walang Budget, pag-aayuno at presyo ng pagbili, nakikita ang Kasambahay (walang sahod) at Basura na pangbasa lang, at nababasa lang ang ginawa ng iba sa Kalendaryo, Mga Tala at Imbentaryo - pati ang pagkakasunod-sunod ng mga gawain. Mababago mo ito pagkatapos sa “Mga papel at pahintulot”. Nakatago rin ang siklo; maipapakita ito sa mga personal na setting ng bata.",
         "systemAdminLabel": "System admin",
         "systemAdminHint": "Napapamahalaan ng mga system admin ang mga setting ng aplikasyon, integrasyon, API token at account ng pamilya.",

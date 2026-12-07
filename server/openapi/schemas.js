@@ -1661,7 +1661,12 @@ export const schemas = {
             avatar_color: { type: 'string' },
             avatar_data: { type: ['string', 'null'], description: 'PNG, JPEG, or WebP data URL.' },
             role: { type: 'string', enum: ['admin', 'member'] },
-            family_role: { type: 'string', enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'] },
+            family_role: {
+              type: 'string',
+              enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent'],
+              description: '`agent` is a non-human member (Family #49): no admin rights and no module access '
+                + 'unless one is granted explicitly. Agents are not household members for people lists.',
+            },
             access_scope: {
               type: 'string',
               description: 'What kind of account this is, for example `family`, `split_guest` or `display`.',
@@ -1842,8 +1847,13 @@ export const schemas = {
             },
             avatar_color: { type: 'string' },
             avatar_data: { type: ['string', 'null'], description: 'PNG, JPEG, or WebP data URL.' },
-            family_role: { type: 'string', enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'] },
-            system_admin: { type: 'boolean' },
+            family_role: {
+              type: 'string',
+              enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent'],
+              description: '`agent` creates a non-human identity; it never grants admin. The role cannot be '
+                + 'assigned through invitations or the ordinary profile.',
+            },
+            system_admin: { type: 'boolean', description: '`family_role: agent` together with true is refused.' },
             phone: { type: ['string', 'null'] },
             email: { type: ['string', 'null'] },
             birth_date: { type: ['string', 'null'], format: 'date' },
@@ -1865,8 +1875,13 @@ export const schemas = {
             },
             avatar_color: { type: 'string' },
             avatar_data: { type: ['string', 'null'], description: 'PNG, JPEG, or WebP data URL. Use null to remove.' },
-            family_role: { type: 'string', enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other'] },
-            system_admin: { type: 'boolean' },
+            family_role: {
+              type: 'string',
+              enum: ['dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent'],
+              description: '`agent` marks a non-human identity; it never grants admin. An agent cannot be a '
+                + 'system administrator; changing the role to `agent` leaves the previous permissions as stored.',
+            },
+            system_admin: { type: 'boolean', description: '`family_role: agent` together with true is refused.' },
             phone: { type: ['string', 'null'] },
             email: { type: ['string', 'null'] },
             birth_date: { type: ['string', 'null'], format: 'date' },

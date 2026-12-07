@@ -25,6 +25,10 @@
 
 // Grundschema (Migration v1, plus einzelne später ergänzte Spalten - siehe oben).
 // Änderungen in db.js MIGRATIONS müssen hier synchron gehalten werden.
+// `family_role 'agent'` steht hier seit Migration 296: Real kommt der Wert aus
+// dem users-Rebuild, und die Suiten, die eine Agenten-Zeile einfuegen, brauchen
+// ihn im Grundschema; die Migration selbst hat ein Funktions-`up` und wird
+// deshalb nicht gespiegelt (test:schema-mirror vergleicht nur Text-Updates).
 const MIGRATIONS_SQL = {
   1: `
     CREATE TABLE IF NOT EXISTS users (
@@ -38,7 +42,7 @@ const MIGRATIONS_SQL = {
       role          TEXT    NOT NULL DEFAULT 'member'
                             CHECK(role IN ('admin', 'member')),
       family_role   TEXT    NOT NULL DEFAULT 'other'
-                            CHECK(family_role IN ('dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other')),
+                            CHECK(family_role IN ('dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent')),
       created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );

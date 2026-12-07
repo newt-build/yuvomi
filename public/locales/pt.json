@@ -2158,6 +2158,7 @@
         "familyRoleGrandparent": "Avô/Avó",
         "familyRoleRelative": "Parente",
         "familyRoleOther": "Membro da família",
+        "familyRoleAgent": "Agente",
         "childStartHint": "As novas contas de criança começam sem Orçamento, jejum e preços de compra, veem a Ajuda doméstica (sem salários) e os Resíduos só para leitura e só leem o que outras pessoas criaram em Calendário, Notas e Inventário - tal como a ordem das tarefas. Pode alterar isto depois em «Funções e permissões». O ciclo também fica oculto; pode ser mostrado nas definições pessoais da criança.",
         "systemAdminLabel": "Administrador do sistema",
         "systemAdminHint": "Administradores do sistema podem gerenciar configurações, integrações, tokens de API e contas da família.",

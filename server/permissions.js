@@ -44,9 +44,27 @@ import { isAdminRequest } from './middleware/require-admin.js';
 
 // Familienrollen (Subjekt-Achse „role"). Spiegelt den CHECK-Constraint der
 // users.family_role-Spalte (Migration, db.js).
+//
+// 'agent' ist die Rolle NICHT-MENSCHLICHER Mitglieder (Leo/Yoshi, Family #49).
+// Sie ist eine PROFIL-EIGENSCHAFT, kein Recht: der Wert allein gibt weder Admin
+// noch ein Modul. Die Aufloesung unten startet fuer sie auf 'none'; was ein
+// Agent tun darf, steht als ausdrueckliche Zeile im Rollenprofil oder als
+// Mitglied-Override da. Menschen behalten ihre bisherigen Standards.
 export const FAMILY_ROLES = Object.freeze([
-  'dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other',
+  'dad', 'mom', 'parent', 'child', 'grandparent', 'relative', 'other', 'agent',
 ]);
+
+/** Die Rolle, die ein nicht-menschliches Mitglied traegt. */
+export const AGENT_FAMILY_ROLE = 'agent';
+
+/**
+ * Rollen, die ein Mensch im Haushalt tragen kann - dieselbe Liste ohne 'agent'.
+ * Einladungen und Gastprofile fuehren nur diese: die Agenten-Identitaet entsteht
+ * ausschliesslich im autorisierten administrativen Benutzerweg.
+ */
+export const HUMAN_FAMILY_ROLES = Object.freeze(
+  FAMILY_ROLES.filter((role) => role !== AGENT_FAMILY_ROLE),
+);
 
 // Gateable, nutzer-sichtbare Module. `key` === Scope-Modulschlüssel (scopes.js),
 // `navIds` = zugehörige Navigations-/Kitchen-IDs im Frontend (für die Nav-Filterung;
@@ -359,11 +377,16 @@ function loadSubjectRows(database, subjectType, subjectId) {
  */
 export function resolvePermissions(database, user, { isDisplay = false } = {}) {
   const isAdmin = user?.role === 'admin';
+  // EIN AGENT BEKOMMT NICHTS IMPLIZIT (Family #49). Der Standard eines
+  // Mitglieds ist 'write'; fuer ein nicht-menschliches Profil waere das ein
+  // Grant allein durch das Anlegen der Rolle. Es startet deshalb auf 'none' und
+  // bekommt nur, was als Rolle oder Mitglied ausdruecklich gespeichert ist.
+  const isAgent = user?.family_role === AGENT_FAMILY_ROLE;
   const modules = {};
   const widgets = {};
   const capabilities = {};
-  for (const m of allPermissionModules()) modules[m.key] = isAdmin ? 'write' : MODULE_DEFAULT;
-  for (const w of allPermissionWidgets()) widgets[w.id] = isAdmin ? 'allow' : WIDGET_DEFAULT;
+  for (const m of allPermissionModules()) modules[m.key] = isAdmin ? 'write' : (isAgent ? 'none' : MODULE_DEFAULT);
+  for (const w of allPermissionWidgets()) widgets[w.id] = isAdmin ? 'allow' : (isAgent ? 'none' : WIDGET_DEFAULT);
   for (const item of PERMISSION_CAPABILITIES) capabilities[item.key] = isAdmin ? 'allow' : (item.default ?? CAPABILITY_DEFAULT);
   if (isAdmin) return { admin: true, modules, widgets, capabilities };
 
@@ -659,7 +682,7 @@ export function getSubjectPermissions(database, subjectType, subjectId) {
  */
 export function normalizePermissionInput(
   { modules = {}, widgets = {}, capabilities = {} } = {},
-  { subjectType = 'role' } = {},
+  { subjectType = 'role', moduleDefault = MODULE_DEFAULT, widgetDefault = WIDGET_DEFAULT } = {},
 ) {
   const rows = [];
   const MODULE_KEY_SET = moduleKeySet();
@@ -667,13 +690,13 @@ export function normalizePermissionInput(
   for (const [key, access] of Object.entries(modules || {})) {
     if (!MODULE_KEY_SET.has(key)) throw new Error(`Unknown module: ${key}`);
     if (!MODULE_ACCESS_SET.has(access)) throw new Error(`Invalid module access: ${access}`);
-    if (access === MODULE_DEFAULT) continue; // Standard nicht speichern
+    if (access === moduleDefault) continue; // Standard nicht speichern
     rows.push({ resource_type: 'module', resource_key: key, access });
   }
   for (const [id, access] of Object.entries(widgets || {})) {
     if (!WIDGET_ID_SET.has(id)) throw new Error(`Unknown widget: ${id}`);
     if (!WIDGET_ACCESS_SET.has(access)) throw new Error(`Invalid widget access: ${access}`);
-    if (access === WIDGET_DEFAULT) continue;
+    if (access === widgetDefault) continue;
     rows.push({ resource_type: 'widget', resource_key: id, access });
   }
   for (const [key, access] of Object.entries(capabilities || {})) {
@@ -724,7 +747,25 @@ export function replaceSubjectPermissions(database, subjectType, subjectId, inpu
  * waere verbraucht.
  */
 export function writeSubjectPermissions(database, subjectType, subjectId, input) {
-  const rows = normalizePermissionInput(input, { subjectType });
+  // Der Standard, gegen den gespeichert wird, haengt am Subjekt: fuer die Rolle
+  // 'agent' und fuer einen Agenten als Mitglied ist er 'none' (siehe
+  // resolvePermissions). Ohne diese Zeile fielen genau die ausdruecklichen
+  // Freigaben ('write'/'read') als "Standard" weg, und ein Agent liesse sich
+  // ueber die Rechte-Matrix nie freischalten.
+  let memberIsAgent = false;
+  if (subjectType === 'user') {
+    try {
+      memberIsAgent = database.prepare('SELECT family_role FROM users WHERE id = ?').get(subjectId)?.family_role === AGENT_FAMILY_ROLE;
+    } catch {
+      // Handgebaute Testschemata ohne family_role: dann ist das Subjekt kein
+      // Agent, und der bisherige Standard gilt unveraendert.
+      memberIsAgent = false;
+    }
+  }
+  const agentSubject = (subjectType === 'role' && subjectId === AGENT_FAMILY_ROLE) || memberIsAgent;
+  const moduleDefault = agentSubject ? 'none' : MODULE_DEFAULT;
+  const widgetDefault = agentSubject ? 'none' : WIDGET_DEFAULT;
+  const rows = normalizePermissionInput(input, { subjectType, moduleDefault, widgetDefault });
   const deleteModulesAndWidgets = database.prepare(`
     DELETE FROM access_permissions
     WHERE subject_type = ? AND subject_id = ?

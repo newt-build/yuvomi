@@ -572,12 +572,14 @@ export function authPaths() {
           + 'Within the active and within the deactivated accounts the list follows the household member order (see `GET /api/v1/family/members`): '
           + '`sort_order` is the position of a household member, `null` for an unplaced member and for every account that is no household member; `is_household_member` tells the two apart. '
           + 'Administrators additionally get sso_only per member; how someone else signs in is not a detail every '
-          + 'member needs, for the same reason the 2FA overview is a separate admin endpoint.',
+          + 'member needs, for the same reason the 2FA overview is a separate admin endpoint. '
+          + 'Accounts with `family_role: agent` (non-human members) are listed to administrators only; an ordinary '
+          + 'caller gets the human accounts, because the agent role is managed in user administration.',
       }),
       post: op({
         summary: 'Create user',
         tag: 'Auth',
-        description: 'A new account with `family_role: child` that is not an administrator starts with the child defaults as member overrides: `budget` none, `housekeeping` and `waste` read, the capabilities `health_use_fasting`, `housekeeping_view_amounts`, `calendar_edit_others`, `notes_edit_others`, `inventory_edit_others`, `inventory_view_prices` and `tasks_reorder_family` none - only where the role profile is not already stricter. Existing accounts and a later change of the family role keep their rights.',
+        description: 'A new account with `family_role: child` that is not an administrator starts with the child defaults as member overrides: `budget` none, `housekeeping` and `waste` read, the capabilities `health_use_fasting`, `housekeeping_view_amounts`, `calendar_edit_others`, `notes_edit_others`, `inventory_edit_others`, `inventory_view_prices` and `tasks_reorder_family` none - only where the role profile is not already stricter. Existing accounts and a later change of the family role keep their rights. `family_role: agent` creates a non-human identity (Family #49): it never grants admin and starts with no module access; `system_admin: true` together with it is refused (`agent_not_admin`).',
         admin: true,
         stateChanging: true,
         requestBody: jsonBody('#/components/schemas/UserCreateRequest'),
@@ -833,6 +835,7 @@ const NOT_ENABLED = '`not_enabled` (409, two-factor authentication is not turned
 const DEACTIVATED_SUBJECT = '`account_deactivated` (400, the chosen account is deactivated)';
 const USERNAME_INVALID = '`members_username_invalid` (400, 3-64 letters, numbers, dots, hyphens or underscores)';
 const USERNAME_TAKEN = '`members_username_taken` (409, another account has this username)';
+const AGENT_NOT_ADMIN = '`agent_not_admin` (400, a non-human agent cannot be a system administrator)';
 const SSO_ONLY_REASONS = '`members_sso_email_required` (400, an account without a password needs an email address), '
   + '`members_sso_email_ambiguous` (400, that email address already belongs to another member)';
 const CASE_REASONS = {
@@ -851,11 +854,11 @@ const CASE_REASONS = {
   '/api/v1/auth/setup': { post: '`setup_completed` (403, setup has already been completed)' },
   // #1909: was ein Admin beim Anlegen, Bearbeiten und Einladen eines Mitglieds erreicht.
   '/api/v1/auth/invites': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}` },
-  '/api/v1/auth/users': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}` },
+  '/api/v1/auth/users': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}, ${AGENT_NOT_ADMIN}` },
   '/api/v1/auth/users/{id}': {
     patch: '`account_deactivated` (400, a deactivated account cannot become an administrator), '
       + '`members_member_not_found` (404, the member no longer exists), '
-      + `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}, `
+      + `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}, ${AGENT_NOT_ADMIN}, `
       + '`last_admin` (400, at least one system admin must remain), '
       + '`last_sso_admin` (400, the last administrator linked to SSO cannot be demoted while password login is off)',
   },

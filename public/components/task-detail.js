@@ -48,6 +48,7 @@ import { pathAccess } from '/utils/module-access.js';
 import { installPopoverMenus, showPopoverMenuAt } from '/utils/popover-menu.js';
 import { zonedDateKey } from '/utils/timezone.js';
 import { historyDayLabel } from '/utils/day-label.js';
+import { agentActorLabel } from '/utils/agent-role.js';
 import {
   FALLBACK_CATEGORY, PRIORITY_LABELS, STATUS_LABELS, statusLabel,
   isArchived, canEditTaskDefinition, catLabel, normalizeTagList,
@@ -1768,13 +1769,18 @@ function seriesHistoryNode(task) {
       // Zeile im Haushaltsverlauf "Lea - abgehakt von Mama" ist und hier bloss
       // "Lea": genau die Auskunft, die diese Aenderung neu aufbewahrt, ginge in
       // der einen der beiden Ansichten wieder verloren (Review Runde 1).
-      who.textContent = entry.person_name
-        || (entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember'));
+      who.textContent = agentActorLabel(
+        entry.person_name,
+        entry.person_family_role,
+        t,
+      ) || (entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember'));
       row.append(when, who);
       if (entry.done_by_user_id && entry.done_by_user_id !== entry.user_id) {
         const by = document.createElement('span');
         by.className = 'detail-history__by';
-        by.textContent = t('tasks.historyTickedBy', { name: entry.user_name || t('tasks.historyUnknownMember') });
+        by.textContent = t('tasks.historyTickedBy', {
+          name: agentActorLabel(entry.user_name, entry.user_family_role, t) || t('tasks.historyUnknownMember'),
+        });
         row.append(by);
       }
       list.appendChild(row);
