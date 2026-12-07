@@ -550,6 +550,7 @@
         "historyPersonFilter": "Filtrar por pessoa",
         "historyUnknownMember": "Não pertence mais à casa",
         "historyViaSync": "Via sincronização",
+        "historySystem": "Automatic",
         "historyEmptyTitle": "Ainda nada registrado",
         "historyEmptyPersonTitle": "Nada registrado para esta pessoa",
         "historyEmptyDescription": "Aqui você vê quem fez cada tarefa e quando.",
