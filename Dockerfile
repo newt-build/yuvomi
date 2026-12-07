@@ -43,11 +43,6 @@ RUN npm prune --omit=dev
 # und der Container startete nie (#2006). Das Skript laedt alles aus
 # `dependencies` per import() und bricht den Build ab, wenn eines fehlt.
 COPY scripts/check-runtime-deps.mjs ./scripts/
-# The documented operator command `npm run import:videogames` must exist IN the
-# image, not only in the build tree (a release runs this script against the
-# family's old CSV; the build-only tools under scripts/ stay out - npm prune and
-# the copy above are deliberate).
-COPY scripts/import-videogames.mjs ./scripts/
 RUN node scripts/check-runtime-deps.mjs
 
 # ---- Runtime stage ----
@@ -72,6 +67,11 @@ COPY package.json package-lock.json setup.js LICENSE CHANGELOG.md ./
 COPY server/ ./server/
 COPY public/ ./public/
 COPY scripts/check-runtime-deps.mjs ./scripts/
+# The documented operator command `npm run import:videogames` must exist IN the
+# image, not only in the build tree: a release runs this script against the
+# family's old CSV (mounted read-only). It belongs to the RUNTIME stage - the
+# build stage has no use for it, and a COPY there would never reach /app.
+COPY scripts/import-videogames.mjs ./scripts/
 
 # Daten-Volume-Verzeichnisse anlegen (Permissions werden zur Laufzeit gesetzt)
 RUN mkdir -p /data /backups /app/modules /documents
