@@ -721,7 +721,8 @@
         "errorTagGone": "이 태그는 더 이상 존재하지 않습니다.",
         "foreignSeries": "다른 앱에서 반복됨",
         "foreignSeriesDetail": "시리즈가 이어지도록 그 앱에서 완료하세요",
-        "errorForeignSeries": "이 할 일은 다른 앱에서 반복됩니다. 시리즈가 이어지도록 그 앱에서 완료하세요."
+        "errorForeignSeries": "이 할 일은 다른 앱에서 반복됩니다. 시리즈가 이어지도록 그 앱에서 완료하세요.",
+        "errorDisplayNotAssignee": "이 할 일은 다른 사람에게 배정되어 있습니다. 벽면 디스플레이에서는 배정된 사람만 완료할 수 있습니다."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}}개 항목이 삭제되었습니다.",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "이 위치는 여기에 이미 있습니다. 다른 이름을 선택하세요.",
         "errorLocationGone": "이 위치는 더 이상 존재하지 않습니다.",
         "errorCategoryGone": "이 카테고리는 더 이상 존재하지 않습니다.",
-        "editItem": "물건 편집"
+        "editItem": "물건 편집",
+        "kindLabel": "종류",
+        "kindItem": "물품",
+        "kindContainer": "컨테이너",
+        "noContainer": "컨테이너 없음",
+        "containerLabel": "컨테이너",
+        "locationInheritedHint": "{{container}}에서 상속된 위치: {{location}}",
+        "containerNotEmpty": "컨테이너에 아직 {{count}}개의 물품이 있습니다.",
+        "containerDetachConfirm": "컨테이너를 삭제하고 안의 물품을 컨테이너 없이 남길까요?",
+        "inContainer": "{{container}} 안",
+        "containerChildren": "안에 {{count}}개",
+        "quantityLabel": "수량",
+        "tagsLabel": "태그",
+        "tagsHint": "쉼표로 구분, 예: Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "첨부",
@@ -6889,5 +6903,15 @@
         "body": "Yuvomi에는 이 브라우저가 아직 지원하지 않는 기능이 필요합니다. 데이터에는 영향이 없습니다.",
         "versions": "Yuvomi는 Chrome 및 Edge {{chrome}}, Firefox {{firefox}}, Safari {{safari}} 이상, iPhone과 iPad에서는 iOS {{ios}} 이상에서 작동합니다.",
         "action": "브라우저나 기기를 업데이트한 뒤 다시 시도하세요. 업데이트할 수 없다면 다른 브라우저에서 Yuvomi를 여세요."
+    },
+    "familyTimer": {
+        "title": "타이머"
+    },
+    "missions": {
+        "title": "미션"
+    },
+    "familyAvatar": {
+        "title": "아바타",
+        "description": "캐릭터를 고르고 가족 프로필 사진을 업데이트하세요."
     }
 }

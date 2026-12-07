@@ -158,6 +158,51 @@ export function storeImportedExceptions(database, eventId, ev, { healCheckBudget
 }
 
 /**
+ * Legt die eingelesenen zusaetzlichen Einzeltermine einer Serie ab (RDATE,
+ * RFC 5545 3.8.5.2, #G1823). Gegenstueck zu `storeImportedExceptions`: dort
+ * faellt ein Vorkommen weg, hier kommt eines hinzu. Der Rohwert wird ueber die
+ * Uhr der Serie zum Schluessel in Format A, wo moeglich - sonst bleibt er in
+ * der alten Form und wirkt wie ein Tag derselben Serie.
+ *
+ * Nur fuer eine gespeicherte Serie: ein Einzeltermin hat keine Vorkommen, an
+ * denen ein RDATE haengen koennte. Synchron wie das Gegenstueck.
+ *
+ * @param {object} database  better-sqlite3-Connection
+ * @param {number} eventId   die gespeicherte Serie
+ * @param {object} ev        Ergebnis von `normalizeRecurrenceOverrides` (`rdateRaws`, `rdates`)
+ * @returns {number}  neu angelegte Zeilen
+ */
+export function storeImportedRdates(database, eventId, ev) {
+  const raws = Array.isArray(ev?.rdateRaws)
+    ? ev.rdateRaws
+    : (Array.isArray(ev?.rdates) ? ev.rdates.map((legacy) => ({ value: null, legacy })) : []);
+  if (!raws.length) return 0;
+  const series = database.prepare('SELECT * FROM calendar_events WHERE id = ?').get(eventId);
+  if (!series || !series.recurrence_rule) return 0;
+  let householdZone = null;
+  let clock = null;
+  try {
+    householdZone = seriesReadingZone(database, series);
+    clock = occurrenceClock(series, householdZone);
+  } catch { /* ohne Uhr bleibt der Rohwert in der alten Form */ }
+  const insert = database.prepare(
+    'INSERT OR IGNORE INTO calendar_event_rdates (event_id, rdate) VALUES (?, ?)',
+  );
+  let changes = 0;
+  const keys = new Set();
+  for (const raw of raws) {
+    if (!raw || !raw.legacy) continue;
+    const key = clock
+      ? occurrenceKeyFromRaw(raw, series, { householdZone, clock }).key
+      : raw.legacy;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    changes += insert.run(eventId, key).changes;
+  }
+  return changes;
+}
+
+/**
  * Darf die alte Zeile `legacy` beim Empfang von `key` fort?
  *
  * Eine alte Zeile verraet nicht, wer sie schrieb: derselbe Tag kann die Absage

@@ -703,7 +703,8 @@
         "errorTagGone": "Thẻ này không còn tồn tại.",
         "foreignSeries": "Lặp lại trong ứng dụng khác",
         "foreignSeriesDetail": "Đánh dấu hoàn thành ở đó để chuỗi tiếp tục",
-        "errorForeignSeries": "Việc này lặp lại trong một ứng dụng khác. Hãy đánh dấu hoàn thành ở đó để chuỗi tiếp tục."
+        "errorForeignSeries": "Việc này lặp lại trong một ứng dụng khác. Hãy đánh dấu hoàn thành ở đó để chuỗi tiếp tục.",
+        "errorDisplayNotAssignee": "Nhiệm vụ này được giao cho người khác. Trên màn hình treo tường, chỉ người được giao mới có thể đánh dấu hoàn thành."
     },
     "shopping": {
         "itemsRemovedToast_one": "Đã xóa {{count}} mục.",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "Vị trí này đã có ở đây. Hãy chọn tên khác.",
         "errorLocationGone": "Vị trí này không còn tồn tại.",
         "errorCategoryGone": "Danh mục này không còn tồn tại.",
-        "editItem": "Sửa món đồ"
+        "editItem": "Sửa món đồ",
+        "kindLabel": "Loại",
+        "kindItem": "Đồ vật",
+        "kindContainer": "Hộp đựng",
+        "noContainer": "Không có hộp đựng",
+        "containerLabel": "Hộp đựng",
+        "locationInheritedHint": "Vị trí thừa hưởng từ {{container}}: {{location}}",
+        "containerNotEmpty": "Hộp đựng vẫn còn {{count}} đồ vật.",
+        "containerDetachConfirm": "Xóa hộp đựng và để các đồ vật bên trong không có hộp?",
+        "inContainer": "trong {{container}}",
+        "containerChildren": "{{count}} đồ vật bên trong",
+        "quantityLabel": "Số lượng",
+        "tagsLabel": "Thẻ",
+        "tagsHint": "Phân tách bằng dấu phẩy, ví dụ Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Tệp đính kèm",
@@ -6889,5 +6903,15 @@
         "body": "Yuvomi cần một số tính năng mà trình duyệt này chưa hỗ trợ. Dữ liệu của bạn không bị ảnh hưởng.",
         "versions": "Yuvomi chạy từ Chrome và Edge {{chrome}}, Firefox {{firefox}} và Safari {{safari}}, trên iPhone và iPad từ iOS {{ios}}.",
         "action": "Hãy cập nhật trình duyệt hoặc thiết bị rồi thử lại. Nếu không thể, hãy mở Yuvomi trong một trình duyệt khác."
+    },
+    "familyTimer": {
+        "title": "Hẹn giờ"
+    },
+    "missions": {
+        "title": "Sứ mệnh"
+    },
+    "familyAvatar": {
+        "title": "Ảnh đại diện",
+        "description": "Chọn nhân vật và cập nhật ảnh hồ sơ của gia đình."
     }
 }

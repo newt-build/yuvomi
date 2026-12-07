@@ -37,7 +37,7 @@ import { normalizeCalColor, calendarDisplayName } from '../utils/calendar-meta.j
 import { authoredAfterInbound, outboundEvent, outboundRecurrenceRule } from './outbound-dtstart.js';
 import { icsReading, icsSnapshot, isEcho } from './outbound-echo.js';
 import { followInboundStartChange } from './calendar-occurrence-overrides.js';
-import { storeImportedExceptions } from './imported-occurrence-key.js';
+import { storeImportedExceptions, storeImportedRdates } from './imported-occurrence-key.js';
 
 const APPLE_COLOR = '#FC3C44';
 
@@ -673,6 +673,10 @@ async function runSync({ makeClient } = {}) {
           // (#2000, #2034 Schritt 5).
           if (ev.rrule && Array.isArray(ev.exdates) && ev.exdates.length) {
             storeImportedExceptions(db.get(), eventId, ev);
+          }
+          // RDATE: zusaetzliche Einzeltermine derselben Serie (#G1823).
+          if (ev.rrule && Array.isArray(ev.rdates) && ev.rdates.length) {
+            storeImportedRdates(db.get(), eventId, ev);
           }
         } catch (err) {
           log.error(`Upsert error for UID ${ev.uid}:`, err.message);

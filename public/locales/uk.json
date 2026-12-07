@@ -821,7 +821,8 @@
         "errorTagGone": "Цього тегу більше немає.",
         "foreignSeries": "Повторюється в іншому застосунку",
         "foreignSeriesDetail": "Позначте її там, щоб серія тривала",
-        "errorForeignSeries": "Це завдання повторюється в іншому застосунку. Позначте його виконаним там, щоб серія тривала."
+        "errorForeignSeries": "Це завдання повторюється в іншому застосунку. Позначте його виконаним там, щоб серія тривала.",
+        "errorDisplayNotAssignee": "Це завдання призначено іншій людині. На настінному дисплеї позначити його може лише призначена людина."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} прийоми їжі",
@@ -6894,7 +6895,20 @@
         "errorLocationExists": "Таке місце тут уже є. Виберіть іншу назву.",
         "errorLocationGone": "Цього місця більше немає.",
         "errorCategoryGone": "Цієї категорії більше немає.",
-        "editItem": "Редагувати предмет"
+        "editItem": "Редагувати предмет",
+        "kindLabel": "Тип",
+        "kindItem": "Предмет",
+        "kindContainer": "Контейнер",
+        "noContainer": "Без контейнера",
+        "containerLabel": "Контейнер",
+        "locationInheritedHint": "Місце успадковано від {{container}}: {{location}}",
+        "containerNotEmpty": "У контейнері ще {{count}} предмет(ів).",
+        "containerDetachConfirm": "Видалити контейнер і залишити предмети в ньому без контейнера?",
+        "inContainer": "у {{container}}",
+        "containerChildren": "{{count}} предмет(ів) усередині",
+        "quantityLabel": "Кількість",
+        "tagsLabel": "Теги",
+        "tagsHint": "Через кому, наприклад Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Вкладення",
@@ -7231,5 +7245,15 @@
         "body": "Yuvomi потрібні функції, яких цей браузер ще не має. Ваші дані це не зачіпає.",
         "versions": "Yuvomi працює починаючи з Chrome і Edge {{chrome}}, Firefox {{firefox}} і Safari {{safari}}, а на iPhone і iPad починаючи з iOS {{ios}}.",
         "action": "Оновіть браузер або пристрій і спробуйте ще раз. Якщо це неможливо, відкрийте Yuvomi в іншому браузері."
+    },
+    "familyTimer": {
+        "title": "Таймери"
+    },
+    "missions": {
+        "title": "Місії"
+    },
+    "familyAvatar": {
+        "title": "Аватар",
+        "description": "Вибери персонажів і онови фотографії профілю родини."
     }
 }

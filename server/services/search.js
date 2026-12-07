@@ -11,7 +11,7 @@ import { documentVisibleSql } from './document-access.js';
 import { budgetDetailsVisibleWhere, resolveBudgetMode } from './budget-visibility.js';
 
 import {
-  expandRecurringEvents, loadEventExceptions, seriesReadingZone,
+  expandRecurringEvents, loadEventExceptions, loadEventRdates, seriesReadingZone,
 } from './calendar-events.js';
 import { eventProjectionSql, resolveProjectedEventRows } from './calendar-event-reader.js';
 import { notBirthdayEventSql } from './household-modules.js';
@@ -329,6 +329,7 @@ export function eventSearchWindow(database) {
 export function resolveEventSearchRows(database, rows, from = null, to = null, options = {}) {
   const recurringIds = rows.filter((row) => row.recurrence_rule).map((row) => row.id);
   const exceptions = loadEventExceptions(database, recurringIds);
+  const rdates = loadEventRdates(database, recurringIds);
   // Einmal je Aufruf, nicht je Treffer - und nur, wenn ein Treffer sie braucht
   // (zonenlose Ziffern neben einer `tzid`, #1993).
   const householdZone = rows.reduce((zone, row) => zone ?? seriesReadingZone(database, row), null);
@@ -342,7 +343,7 @@ export function resolveEventSearchRows(database, rows, from = null, to = null, o
       from,
       to,
       exceptions,
-      { includeRecurrenceIdentity: true, householdZone, windowZone },
+      { includeRecurrenceIdentity: true, householdZone, windowZone, rdatesByEvent: rdates },
     )[0] || row;
   });
   return resolveProjectedEventRows(database, displayRows, options)

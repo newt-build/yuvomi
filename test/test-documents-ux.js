@@ -2078,13 +2078,15 @@ test('#1705: der Dialog fragt nach der Person vor dem Ablaufdatum, eine oder nie
   assert.ok(form.indexOf('${subjectPickerHtml(doc)}') > -1, 'das Feld steht im Hauptbereich');
   assert.ok(form.indexOf('${subjectPickerHtml(doc)}') < form.indexOf('${expiryFieldsHtml}'), 'direkt vor dem Ablaufdatum');
   assert.ok(form.indexOf('${subjectPickerHtml(doc)}') < form.indexOf('${advancedSection('), 'nicht hinter "Mehr Details"');
-  assert.match(form, /bindUserMultiSelect\(panel, SUBJECT_INPUT, \{ single: true \}\)/);
-  assert.match(page, /subject_user_id: getSelectedUserIds\(form, SUBJECT_INPUT\)\[0\] \?\? null/);
+  // Familien-Fork: mehrere Personen, um die es geht (Migration 293). Der Dialog
+  // bindet dieselbe Auswahl ohne `single`; der Rumpf traegt die Liste.
+  assert.match(form, /bindUserMultiSelect\(panel, SUBJECT_INPUT\)/);
+  assert.match(page, /subject_user_ids: getSelectedUserIds\(form, SUBJECT_INPUT\)/);
 });
 
 test('#1705: die Auswahl kommt aus der Mitgliederliste, eine gespeicherte Person bleibt darin', () => {
   const fn = page.slice(page.indexOf('function subjectPickerHtml('), page.indexOf('function syncSubjectAccess('));
-  assert.match(fn, /withChosenPeople\(state\.members, person \? \[person\] : \[\]\)/);
+  assert.match(fn, /withChosenPeople\(state\.members, documentSubjects\(doc\)\)/);
   assert.match(fn, /isSoloHousehold\(\)/, 'im Solo-Haushalt verborgen wie "Wer kocht"');
 });
 

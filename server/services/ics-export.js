@@ -23,7 +23,7 @@ import {
   BODY_FREE_EVENT_COLUMNS, eventProjectionSql, resolveProjectedEventRows,
 } from './calendar-event-reader.js';
 import { baseOccurrenceFor, isLinkedOccurrence } from './calendar-occurrence-overrides.js';
-import { occurrenceSlotOf } from './calendar-events.js';
+import { loadEventRdates, occurrenceSlotOf } from './calendar-events.js';
 
 function escapeICSText(s) {
   if (s == null) return '';
@@ -314,6 +314,15 @@ function buildVEvent(
       lines.push(exceptionSlotProp(ev, exDate, feedZone));
     }
   }
+  // Zusaetzliche Einzeltermine derselben Serie (RDATE, #G1823) - das
+  // Gegenstueck zu EXDATE. Nur am Master; ein ersetztes Einzelvorkommen
+  // traegt seinen Slot schon als RECURRENCE-ID.
+  if (!recurrenceMaster && ev.recurrence_rule
+      && Array.isArray(ev.rdate_dates) && ev.rdate_dates.length) {
+    for (const rdDate of ev.rdate_dates) {
+      lines.push(recurrenceSlotProp('RDATE', ev, rdDate, feedZone));
+    }
+  }
   lines.push('END:VEVENT');
   return lines.map(foldLine);
 }
@@ -390,6 +399,8 @@ function buildFeed(conn, userId, now = new Date(), tz = householdTimeZone(conn),
       exceptionsByEvent.get(r.event_id).push(r.exception_date);
     }
   }
+  // Zusaetzliche Einzeltermine (RDATE, #G1823) derselben Serien laden.
+  const rdatesByEvent = loadEventRdates(conn, recurringIds);
 
   const resolvedRows = resolveProjectedEventRows(conn, rows, { lightweight: true });
   // RFC 5545 represents a reachable replacement with RECURRENCE-ID, so its
@@ -415,6 +426,11 @@ function buildFeed(conn, userId, now = new Date(), tz = householdTimeZone(conn),
     const linkedSlots = linkedSlotsByMaster.get(Number(event.id));
     event.exception_dates = (exceptionsByEvent.get(event.id) || [])
       .filter((dateKey) => !linkedSlots?.has(dateKey));
+    // RDATEs, die eine Ausnahme oder ein ersetztes Vorkommen trifft, gehen
+    // nicht mit: EXDATE nimmt das Vorkommen aus der Vereinigung heraus.
+    event.rdate_dates = [...(rdatesByEvent.get(event.id) || [])]
+      .filter((dateKey) => !linkedSlots?.has(dateKey)
+        && !(exceptionsByEvent.get(event.id) || []).includes(dateKey));
   }
   // Keep recurrence context even when an old master itself falls outside the
   // rolling feed window but one of its moved replacements is displayed now.

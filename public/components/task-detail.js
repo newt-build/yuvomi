@@ -238,6 +238,85 @@ function tagChipsNode(tags) {
   return chipListNode(normalizeTagList(tags), (tag) => tag);
 }
 
+/**
+ * Die Personen, die ein Wandtablett fuer eine Zeile anbieten darf (#1209).
+ *
+ * Dieselbe Regel wie in der Liste (`displayEligibleDoers`, tasks.js): hat die
+ * Zeile Zugewiesene, stehen nur sie im Menue; ohne Zugewiesene bleibt es bei
+ * den Menschen, die das Geraet ohnehin anbietet (`displayPeople`, vom Server
+ * bereits auf `tasks: write` gefiltert). Die Wahrheit bleibt beim Server -
+ * `displayAssigneeGate` entscheidet, und eine Absage ist eine 403.
+ */
+function displayDoersFor(entry, ctx) {
+  const people = (ctx.displayPeople ?? []).filter((person) => person && person.id != null);
+  const assignees = Array.isArray(entry?.assigned_users)
+    ? entry.assigned_users.map((person) => person.id)
+    : (Array.isArray(entry?.assigned_user_ids) ? entry.assigned_user_ids : []);
+  return assignees.length ? people.filter((person) => assignees.includes(person.id)) : people;
+}
+
+/**
+ * Das Personenmenue EINER Teilaufgabenzeile am Tablett (Fase 1, #1209).
+ *
+ * Kein zweiter Schreibweg: die Eintraege rufen dieselbe Route wie der Haken
+ * (`PATCH /tasks/:id/status`) und tragen die gewaehlte Person am Rumpf. Der
+ * Ausloeser ist die Zeile selbst, damit die Trefflaeche bleibt, wo sie war -
+ * ein zweites Ziel daneben war der Fehler, den die Liste schon hinter sich hat.
+ */
+function wireSubtaskDoerMenu(row, subtask, doers, ctx) {
+  const panelId = `detail-subtask-doer-${subtask.id}`;
+  const label = t('tasks.doneByPick', { title: subtask.title });
+  row.classList.add('popover-menu__trigger');
+  row.setAttribute('aria-label', label);
+  row.setAttribute('title', label);
+  row.setAttribute('aria-haspopup', 'menu');
+  row.setAttribute('aria-expanded', 'false');
+  row.setAttribute('popovertarget', panelId);
+
+  const panel = document.createElement('div');
+  panel.className = 'popover-menu';
+  panel.id = panelId;
+  panel.setAttribute('popover', '');
+  panel.setAttribute('role', 'menu');
+  for (const person of doers) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'popover-menu__item';
+    item.setAttribute('role', 'menuitem');
+    item.dataset.action = 'pick-subtask-doer';
+    item.dataset.id = String(person.id);
+    const icon = document.createElement('i');
+    icon.dataset.lucide = 'user-round';
+    icon.className = 'icon-md';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.textContent = person.display_name ?? '';
+    item.append(icon, name);
+    item.addEventListener('click', () => completeSubtaskFor(subtask, person, ctx));
+    panel.appendChild(item);
+  }
+  row.after(panel);
+  installPopoverMenus(row.parentElement);
+  if (window.lucide) window.lucide.createIcons({ el: panel });
+}
+
+/**
+ * Eine Teilaufgabe aus der Detailansicht fuer eine benannte Person abhaken.
+ *
+ * DIESELBE ROUTE, DIESELBE PERSON. Nach dem Erfolg zieht die Umgebung nach
+ * (`ctx.onChanged`): die Ansicht selbst malt die Zeile nicht optimistisch um,
+ * weil nach dem Neuladen die Person und der Fortschritt der Karte dazugehoeren.
+ */
+async function completeSubtaskFor(subtask, person, ctx) {
+  try {
+    await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
+    window.yuvomi.showToast(t('tasks.doneByToast', { name: person.display_name ?? '' }));
+    await ctx.onChanged();
+  } catch (err) {
+    window.yuvomi.showToast(errorSentence(err), 'danger');
+  }
+}
+
 /** Teilaufgaben mit ihrem Stand - die Liste führt sie, also führt die Ansicht sie auch. */
 /**
  * Teilaufgaben in der Detailansicht - abhakbar, nicht nur lesbar (#671).
@@ -261,7 +340,10 @@ function tagChipsNode(tags) {
  * weitere über die aufgeklappte Liste ging (#925).
  */
 function subtaskListNode(task, ctx) {
-  const mayAdd = canEditTaskDefinition(task, null, ctx) && !isArchived(task) && !task.parent_task_id;
+  const mayAdd = canEditTaskDefinition(task, null, ctx) && !isArchived(task) && !task.parent_task_id
+    // AM WANDTABLETT LEGT NIEMAND ETWAS AN (#1209): die Route ist fuer ein
+    // Display gesperrt, der Knopf waere ein Angebot, das in eine 403 laeuft.
+    && !ctx.displayMode;
   if (!task.subtasks?.length && !mayAdd) return null;
   const wrap = document.createElement('div');
   wrap.className = 'detail-subtasks';
@@ -276,14 +358,14 @@ function subtaskListNode(task, ctx) {
   // Teilaufgabe der Liste (public/pages/tasks.js) und am Tablett (#1209).
   const nurLesen = isNavModuleReadOnly('tasks');
 
-  const paint = (row, status, title) => {
+  const paint = (row, status, title, staticMode = nurLesen) => {
     row.className = [
       'detail-subtask',
       status === 'done' ? 'detail-subtask--done' : '',
-      nurLesen ? 'detail-subtask--static' : '',
+      staticMode ? 'detail-subtask--static' : '',
     ].filter(Boolean).join(' ');
     row.dataset.status = status;
-    if (nurLesen) {
+    if (staticMode) {
       row.setAttribute('role', 'img');
       row.setAttribute('aria-label', `${title}: ${statusLabel(status)}`);
     } else {
@@ -310,15 +392,28 @@ function subtaskListNode(task, ctx) {
   };
 
   const appendRow = (s) => {
-    const row = document.createElement(nurLesen ? 'span' : 'button');
-    if (!nurLesen) row.type = 'button';
+    // AM TABLETT EIGENE PERSONENWAHL, SONST DER DIREKTE HAKEN (#1209, Fase 1).
+    // Dieselbe Entscheidung wie in der Liste: ohne Person gibt es am Geraet
+    // keine Erledigung, also ist die Zeile entweder ein Waehler oder ein
+    // Zustandszeichen - nie ein Knopf, der in eine 400 laeuft. Erledigt bleibt
+    // erledigt (das Tablett nimmt nichts zurueck), und ohne waehlbare Person
+    // steht der Zustand.
+    const displayDoers = ctx.displayMode && s.status !== 'done' ? displayDoersFor(s, ctx) : [];
+    const staticRow = nurLesen || (ctx.displayMode && (s.status === 'done' || displayDoers.length === 0));
+    const row = document.createElement(staticRow ? 'span' : 'button');
+    if (!staticRow) row.type = 'button';
     row.dataset.subtaskId = String(s.id);
-    paint(row, s.status, s.title);
+    paint(row, s.status, s.title, staticRow);
     // Die Zeile BLEIBT - sie sagt, ob der Teilschritt erledigt ist, und das ist
     // auch der Auskunft wert, die niemand umschalten darf. Der Anlegen-Knopf
     // darunter haengt dagegen an `mayAdd` und faellt ganz weg; er sagt nichts,
     // er tut nur etwas.
-    if (nurLesen) {
+    if (staticRow) {
+      wrap.appendChild(row);
+      return row;
+    }
+    if (ctx.displayMode) {
+      wireSubtaskDoerMenu(row, s, displayDoers, ctx);
       wrap.appendChild(row);
       return row;
     }
@@ -1205,8 +1300,10 @@ export function openTaskDetail({
   onClose = null,
   onStale = null,
   composeSubtask = false,
+  displayMode = false,
+  displayPeople = [],
 }) {
-  const ctx = { users, currentUserId, isAdmin, categories, container, onChanged, onStale, inPane: Boolean(pane), composeSubtask };
+  const ctx = { users, currentUserId, isAdmin, categories, container, onChanged, onStale, inPane: Boolean(pane), composeSubtask, displayMode, displayPeople };
   const archived = isArchived(task);
   const statusActions = archived ? [] : (STATUS_ACTIONS[task.status] ?? []);
   // Gesperrte Aufgabe (#830): der Weiterschalt-Knopf bleibt, Loeschen, Ablegen
@@ -1254,10 +1351,16 @@ export function openTaskDetail({
   let viewClose = closeDetailView;
   const doers = doerChoices(task, ctx, archived);
   if (!isNavModuleReadOnly('tasks')) {
-    // Der Primaerknopf (Erledigen/Wieder oeffnen) steht zuletzt, direkt vor
-    // seinem Personenknopf: am Ende des Fusses, wo der Daumen liegt, und
-    // Bearbeiten tritt sekundaer davor (withPrimaryEdit, `keepPrimary`).
-    [...statusActions].sort((a, b) => (a.variant === 'primary') - (b.variant === 'primary')).forEach((step) => {
+    // AM WANDTABLETT KEINE STATUSKNOEPFE OHNE PERSON (#1209): „Erledigen"
+    // schickt den Status ohne `done_by_user_id`, und der Server verlangt am
+    // Geraet genau diese Angabe (400). Das Geraet hakt ueber das Personenmenue
+    // ab - derselbe Weg, den die Liste geht; ein zweiter Schreibpfad entsteht
+    // nicht. „Wieder oeffnen" und „Starten" sind fuer ein Display ohnehin
+    // gesperrt (403), also steht auch von ihnen keiner da.
+    const steps = ctx.displayMode
+      ? []
+      : [...statusActions].sort((a, b) => (a.variant === 'primary') - (b.variant === 'primary'));
+    steps.forEach((step) => {
       actions.push({
         id: step.id,
         label: t(step.labelKey),
@@ -1275,6 +1378,19 @@ export function openTaskDetail({
         });
       }
     });
+    // Am Tablett IST das Personenmenue der Erledigen-Knopf: es traegt den
+    // Personenkreis, der hier schreiben darf, und keine der gesperrten
+    // Uebergaenge. Ohne waehlbare Person (kein Zugewiesener mit Schreibrecht)
+    // faellt es weg - der Zustand steht oben, ein Knopf waere ein Versprechen.
+    if (ctx.displayMode && task.status !== 'done' && !archived && doers.length) {
+      actions.push({
+        id: DOER_BUTTON_ID,
+        label: '',
+        variant: 'ghost',
+        icon: 'user-round-check',
+        onClick: ({ close }) => { viewClose = close; },
+      });
+    }
   }
 
   // MOBIL EINE REIHE (Re-Critique 2026-09-28, P8 / A3 P3-2): Starten und
@@ -1403,6 +1519,12 @@ const DOER_BUTTON_ID = 'task-detail-done-by';
 function doerChoices(task, ctx, archived) {
   if (archived || task.status === 'done') return [];
   if (isNavModuleReadOnly('tasks')) return [];
+  // AM TABLETT DIE ZUGELEITETE MENGE (#1209, Fase 2): hat die Aufgabe
+  // Zugewiesene, stehen nur sie im Menue; ohne Zugewiesene bleibt es bei den
+  // Menschen mit Schreibrecht. Die Zwei-Personen-Schwelle gilt dort nicht -
+  // am Geraet gibt es kein „selbst", auch die einzige zustaendige Person muss
+  // benannt werden, sonst truege der Verlauf ein Geraet als Erledigerin.
+  if (ctx.displayMode) return displayDoersFor(task, ctx);
   const members = (ctx.users ?? []).filter((u) => u && u.id != null);
   return members.length >= 2 ? members : [];
 }

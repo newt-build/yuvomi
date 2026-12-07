@@ -703,7 +703,8 @@
         "errorTagGone": "Esta etiqueta ya no existe.",
         "foreignSeries": "Se repite en otra app",
         "foreignSeriesDetail": "Márcala allí para que la serie continúe",
-        "errorForeignSeries": "Esta tarea se repite en otra app. Márcala como hecha allí para que la serie continúe."
+        "errorForeignSeries": "Esta tarea se repite en otra app. Márcala como hecha allí para que la serie continúe.",
+        "errorDisplayNotAssignee": "Esta tarea está asignada a otra persona. En la pantalla de pared solo puede marcarla la persona asignada."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} artículo eliminado.",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "Esta ubicación ya existe aquí. Elige otro nombre.",
         "errorLocationGone": "Esta ubicación ya no existe.",
         "errorCategoryGone": "Esta categoría ya no existe.",
-        "editItem": "Editar objeto"
+        "editItem": "Editar objeto",
+        "kindLabel": "Tipo",
+        "kindItem": "Objeto",
+        "kindContainer": "Contenedor",
+        "noContainer": "Sin contenedor",
+        "containerLabel": "Contenedor",
+        "locationInheritedHint": "Ubicación heredada de {{container}}: {{location}}",
+        "containerNotEmpty": "El contenedor todavía contiene {{count}} objeto(s).",
+        "containerDetachConfirm": "¿Eliminar el contenedor y dejar los objetos que contiene sin contenedor?",
+        "inContainer": "en {{container}}",
+        "containerChildren": "{{count}} objeto(s) dentro",
+        "quantityLabel": "Cantidad",
+        "tagsLabel": "Etiquetas",
+        "tagsHint": "Separadas por comas, p. ej. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Adjuntos",
@@ -6889,5 +6903,15 @@
         "body": "Yuvomi necesita algunas funciones que este navegador aún no tiene. Tus datos no se ven afectados.",
         "versions": "Yuvomi funciona desde Chrome y Edge {{chrome}}, Firefox {{firefox}} y Safari {{safari}}, y en iPhone y iPad desde iOS {{ios}}.",
         "action": "Actualiza el navegador o el dispositivo y vuelve a intentarlo. Si no es posible, abre Yuvomi en otro navegador."
+    },
+    "familyTimer": {
+        "title": "Temporizadores"
+    },
+    "missions": {
+        "title": "Misiones"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Elige personajes y actualiza las fotos de perfil de la familia."
     }
 }

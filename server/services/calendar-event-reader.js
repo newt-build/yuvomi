@@ -9,7 +9,7 @@
 import { localCalendarColorSql, localCalendarIdSql } from './local-calendars.js';
 
 import {
-  ASSIGNED_USERS_SQL, expandRecurringEvents, loadEventExceptions, MAX_EXPANSION_ITERATIONS,
+  ASSIGNED_USERS_SQL, expandRecurringEvents, loadEventExceptions, loadEventRdates, MAX_EXPANSION_ITERATIONS,
   SOURCE_CALENDAR_COLUMNS, SOURCE_CALENDAR_JOIN,
 } from './calendar-events.js';
 import { resolveEventRows } from './calendar-occurrence-overrides.js';
@@ -139,6 +139,8 @@ export function resolveProjectedEventRows(database, rows, { lightweight = false 
 export function expandAndResolveEventRows(database, rows, from, to, options = {}) {
   const recurringIds = rows.filter((event) => event.recurrence_rule).map((event) => event.id);
   const exceptions = loadEventExceptions(database, recurringIds);
+  // Zusaetzliche Einzeltermine derselben Serien (RDATE, #G1823).
+  const rdates = loadEventRdates(database, recurringIds);
   const zone = householdTimeZone(database);
   const expanded = expandRecurringEvents(
     rows,
@@ -156,6 +158,7 @@ export function expandAndResolveEventRows(database, rows, from, to, options = {}
       householdZone: zone,
       windowZone: zone,
       resumeAtWindow: true,
+      rdatesByEvent: rdates,
       ...options.expansion,
       includeRecurrenceIdentity: true,
     },

@@ -118,6 +118,14 @@ const TOTAL_KEYS = ORIGINAL_KEYS.length + GOOGLE_DRIVE_KEYS.length + OUTLOOK_KEY
 // erzwingt damit eine Entscheidung, statt still zu driften.
 
 const INTENTIONALLY_NOT_IN_INSTALLER = {
+  // Familien-Fork: optionale Integrationen, die der Installer nicht kennt.
+  FAMILY_LOGOPEDIA_API: 'Nur der Familien-Fork: Ziel der Logopedia-Proxy-Route, ohne Token wirkungslos.',
+  FAMILY_LOGOPEDIA_TOKEN:
+    'Nur der Familien-Fork: Server-Token fuer die AgentOS-API. Der Desktop-Installer ist upstream und '
+    + 'fragt ihn nicht ab; ein Familienhaushalt setzt ihn von Hand.',
+  YUVOMI_INVENTORY_KIOSK_POLICY:
+    'Nur der Familien-Fork: JSON-Policy des Inventar-Kiosk-Adapters (G-1825). Leer = Adapter zu; '
+    + 'der Installer braucht die Entscheidung nicht zu kennen.',
   // Setzt jeder Container-Descriptor selbst; im Installer wäre der Wert eine
   // zweite Wahrheit, die der Descriptor überschreibt.
   NODE_ENV: 'Vom Image gesetzt (production).',

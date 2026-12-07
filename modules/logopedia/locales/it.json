@@ -1,0 +1,22 @@
+{
+  "menu": "Logopedia",
+  "module": "Logopedia",
+  "title": "Logopedia",
+  "intro": "Scegli un gruppo di suoni. La sessione è breve: una parola alla volta, senza voti.",
+  "wordCount": "{count} parole",
+  "progress": "Parola {current} di {total}",
+  "sayItAloud": "Dillo ad alta voce, con calma.",
+  "done": "Fatto",
+  "practiseAgain": "Da riprovare",
+  "stop": "Interrompi",
+  "finished": "Sessione conclusa.",
+  "summaryDone": "{count} parole fatte.",
+  "summaryAgain": "Da riprovare la prossima volta:",
+  "newSession": "Nuova sessione",
+  "focus.tr_dr": "TR · DR",
+  "focus.pr_br": "PR · BR",
+  "focus.cr_gr_fr": "CR · GR · FR",
+  "focus.r_iniziale": "R all'inizio",
+  "focus.r_intervocalica": "R tra due vocali",
+  "focus.rr_doppia": "RR doppia"
+}

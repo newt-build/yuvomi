@@ -779,7 +779,9 @@ function findings(elements, rules) {
  * Der Baum
  * ======================================================================== */
 
-const SKIP_DIRS = new Set(['vendor', 'locales', 'icons', 'styles']);
+// `apps` ist ein fremdes, gebautes Bundle (public/apps/logopedia/) - seine
+// !important-Regeln sind nicht unsere Kaskade.
+const SKIP_DIRS = new Set(['vendor', 'apps', 'locales', 'icons', 'styles']);
 
 /** HTML-Kommentare durch Leerraum ersetzen - die Zeilennummern bleiben stehen. */
 const blankHtmlComments = (src) => src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));

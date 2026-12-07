@@ -228,7 +228,7 @@ const isException = (file, finding) => EXCEPTIONS.some((ex) => ex.file === file
 function appStylesheets() {
   return readdirSync(PUBLIC, { recursive: true })
     .map((entry) => String(entry).split('\\').join('/'))
-    .filter((entry) => entry.endsWith('.css') && !entry.startsWith('vendor/'))
+    .filter((entry) => entry.endsWith('.css') && !entry.startsWith('vendor/') && !entry.startsWith('apps/'))
     .sort()
     .map((entry) => `public/${entry}`);
 }
@@ -818,7 +818,7 @@ function syntaxHits(source) {
 function appScripts() {
   return readdirSync(PUBLIC, { recursive: true })
     .map((entry) => String(entry).split('\\').join('/'))
-    .filter((entry) => /\.m?js$/.test(entry) && !entry.startsWith('vendor/') && entry !== 'lucide.min.js')
+    .filter((entry) => /\.m?js$/.test(entry) && !entry.startsWith('vendor/') && !entry.startsWith('apps/') && entry !== 'lucide.min.js')
     .sort()
     .map((entry) => `public/${entry}`);
 }

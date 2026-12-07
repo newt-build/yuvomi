@@ -703,7 +703,8 @@
         "errorTagGone": "此标签已不存在。",
         "foreignSeries": "在其他应用中重复",
         "foreignSeriesDetail": "请在该应用中勾选完成，系列才会继续",
-        "errorForeignSeries": "此任务在其他应用中重复。请在该应用中勾选完成，系列才会继续。"
+        "errorForeignSeries": "此任务在其他应用中重复。请在该应用中勾选完成，系列才会继续。",
+        "errorDisplayNotAssignee": "此任务已分配给其他人。在壁挂显示器上，只有被分配的人可以完成。"
     },
     "shopping": {
         "itemsRemovedToast_one": "已删除 {{count}} 件商品。",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "此处已有同名位置。请换一个名称。",
         "errorLocationGone": "这个位置已不存在。",
         "errorCategoryGone": "这个类别已不存在。",
-        "editItem": "编辑物品"
+        "editItem": "编辑物品",
+        "kindLabel": "类型",
+        "kindItem": "物品",
+        "kindContainer": "容器",
+        "noContainer": "无容器",
+        "containerLabel": "容器",
+        "locationInheritedHint": "位置继承自 {{container}}：{{location}}",
+        "containerNotEmpty": "容器中仍有 {{count}} 件物品。",
+        "containerDetachConfirm": "删除容器并让其中的物品不属于任何容器？",
+        "inContainer": "在 {{container}} 中",
+        "containerChildren": "内有 {{count}} 件物品",
+        "quantityLabel": "数量",
+        "tagsLabel": "标签",
+        "tagsHint": "以逗号分隔，例如 Costruzioni、Giocattoli"
     },
     "documentAttach": {
         "label": "附件",
@@ -6889,5 +6903,15 @@
         "body": "Yuvomi 需要一些此浏览器尚不支持的功能。你的数据不受影响。",
         "versions": "Yuvomi 支持 Chrome 和 Edge {{chrome}}、Firefox {{firefox}} 和 Safari {{safari}} 及以上版本，iPhone 和 iPad 需 iOS {{ios}} 及以上。",
         "action": "请更新浏览器或设备后重试。如果无法更新，请在其他浏览器中打开 Yuvomi。"
+    },
+    "familyTimer": {
+        "title": "计时器"
+    },
+    "missions": {
+        "title": "任务"
+    },
+    "familyAvatar": {
+        "title": "头像",
+        "description": "选择角色并更新家庭成员的个人资料照片。"
     }
 }

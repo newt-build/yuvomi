@@ -40,7 +40,7 @@ import { normalizeCalColor, calendarDisplayName } from '../utils/calendar-meta.j
 import { authoredAfterInbound, outboundEvent, outboundRecurrenceRule } from './outbound-dtstart.js';
 import { icsReading, icsSnapshot, isEcho } from './outbound-echo.js';
 import { followInboundStartChange } from './calendar-occurrence-overrides.js';
-import { storeImportedExceptions } from './imported-occurrence-key.js';
+import { storeImportedExceptions, storeImportedRdates } from './imported-occurrence-key.js';
 
 // Reused functions from apple-calendar.js
 import {
@@ -1599,6 +1599,10 @@ async function runSync({ createClient } = {}) {
               // (#2000, #2034 Schritt 5).
               if (ev.rrule && Array.isArray(ev.exdates)) {
                 if (storeImportedExceptions(conn, eventId, ev) > 0) changed = true;
+              }
+              // RDATE: zusaetzliche Einzeltermine derselben Serie (#G1823).
+              if (ev.rrule && Array.isArray(ev.rdates) && ev.rdates.length) {
+                if (storeImportedRdates(conn, eventId, ev) > 0) changed = true;
               }
 
               accountEventCount++;

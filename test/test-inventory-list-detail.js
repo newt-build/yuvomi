@@ -258,7 +258,12 @@ test('das Detail ist gegliedert: Kopfzeilen, dann Kauf / Garantie / Zustand / Be
   assert.ok(labels('inventory.detailGroupCondition').includes('inventory.statusLabel'), 'das Detail nennt den Status immer');
   // Keine Zeile ging beim Gliedern verloren.
   const all = sections.flatMap((s) => (Array.isArray(s.rows) ? s.rows : [s])).map((r) => r.label);
-  assert.equal(all.length, 19, 'alle Angaben des Gegenstands stehen weiter im Detail');
+  // Familien-Fork: Menge und Schlagworte (Migration 284) und die Behaelter-Zeile
+  // (Migration 283) sind zwei Angaben mehr - keine Zeile ist verloren gegangen.
+  assert.equal(all.length, 21, 'alle Angaben des Gegenstands stehen weiter im Detail');
+  for (const label of ['inventory.quantityLabel', 'inventory.tagsLabel']) {
+    assert.ok(all.includes(label), `${label} steht im Detail`);
+  }
 });
 
 test('die geteilte Leseansicht zeichnet Gruppen mit Titel und laesst leere ganz weg', async () => {

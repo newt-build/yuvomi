@@ -1,4 +1,14 @@
 {
+    "familyTimer": {
+        "title": "Timer"
+    },
+    "missions": {
+        "title": "Missioni"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Scegli gli avatar."
+    },
     "common": {
         "swipeSidesSwapped": "Le direzioni di scorrimento sono state invertite: l'azione principale ora si trova sull'altro lato.",
         "apply": "Aggiungi",
@@ -703,7 +713,8 @@
         "errorTagGone": "Questa etichetta non esiste più.",
         "foreignSeries": "Si ripete in un'altra app",
         "foreignSeriesDetail": "Spuntala lì perché la serie continui",
-        "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui."
+        "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui.",
+        "errorDisplayNotAssignee": "Questo compito è assegnato a un'altra persona. Dal display a parete può spuntarlo solo chi è assegnato."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} articolo eliminato.",
@@ -6562,7 +6573,20 @@
         "errorLocationExists": "Questa posizione esiste già qui. Scegli un altro nome.",
         "errorLocationGone": "Questa posizione non esiste più.",
         "errorCategoryGone": "Questa categoria non esiste più.",
-        "editItem": "Modifica oggetto"
+        "editItem": "Modifica oggetto",
+        "kindLabel": "Tipo",
+        "kindItem": "Oggetto",
+        "kindContainer": "Contenitore",
+        "noContainer": "Nessun contenitore",
+        "containerLabel": "Contenitore",
+        "locationInheritedHint": "Posizione ereditata da {{container}}: {{location}}",
+        "containerNotEmpty": "Il contenitore contiene ancora {{count}} oggetti.",
+        "containerDetachConfirm": "Eliminare il contenitore e lasciare gli oggetti senza contenitore?",
+        "inContainer": "in {{container}}",
+        "containerChildren": "{{count}} oggetti dentro",
+        "quantityLabel": "Quantità",
+        "tagsLabel": "Tag",
+        "tagsHint": "Separati da virgola, es. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Allegati",

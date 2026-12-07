@@ -51,6 +51,21 @@ export const DISPLAY_SCOPES = Object.freeze([
   // die ohnehin haushaltweit gilt. Ohne sie fragte die Uebersicht bei jedem
   // Laden und bekam 403 (im Browser gemessen).
   'weather:read',
+  // Dokumente im Kiosk: nur haushaltsweite Dokumente (der Router filtert
+  // `visibility = 'family'` fuer einen Display-Prinzipal). Private und
+  // eingeschraenkte Dokumente bleiben unerreichbar, auch ueber den Inhalt.
+  'documents:read',
+  // Kueche und Haushalt: an der Wand nuetzlich. Preise sind hier keine
+  // schutzbeduerftige Angabe (Entscheidung Gabry, 2026-11-14); Geldkonten,
+  // Gesundheit und Kontaktdaten bleiben aussen vor.
+  'meals:read',
+  'shopping:read',
+  'pantry:read',
+  'waste:read',
+  'notes:read',
+  // Suche: die Route filtert ueber hiddenModulesFor() + tokenAllows() und
+  // findet damit nur Module, die dieses Profil lesen darf.
+  'search:read',
 ]);
 
 /**
@@ -78,6 +93,20 @@ export const DISPLAY_SCOPES = Object.freeze([
 export const DISPLAY_WRITE_ROUTES = Object.freeze([
   Object.freeze({ method: 'PATCH', pattern: /^\/tasks\/\d+\/status$/ }),
   Object.freeze({ method: 'POST', pattern: /^\/rewards\/redemptions$/ }),
+  // Family fork: explicit device reports only, never routine editing or rewards.
+  Object.freeze({ method: 'POST', pattern: /^\/tasks\/timers\/runs$/ }),
+  Object.freeze({ method: 'PUT', pattern: /^\/family-avatars\/users\/\d+$/ }),
+  // Missioni: il tablet puo' segnare e annullare il "Fatto", non crearle o modificarle.
+  Object.freeze({ method: 'POST', pattern: /^\/missions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/completions$/i }),
+  Object.freeze({ method: 'DELETE', pattern: /^\/missions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/completions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i }),
+  // Propositi: il tablet crea e modifica i propri impegni, non quelli degli altri
+  // per scelta implicita; l'autorizzazione per persona resta nel router.
+  Object.freeze({ method: 'POST', pattern: /^\/intentions$/ }),
+  Object.freeze({ method: 'PATCH', pattern: /^\/intentions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i }),
+  Object.freeze({ method: 'DELETE', pattern: /^\/intentions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i }),
+  Object.freeze({ method: 'POST', pattern: /^\/tasks\/timers\/runs\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/steps$/i }),
+  // Inventar-Kiosk: genau diese eine Schreibroute (G-1825). Policy bleibt Pflicht.
+  Object.freeze({ method: 'POST', pattern: /^\/inventory\/kiosk\/moves$/ }),
 ]);
 
 /** Die Module daraus, ohne Zugriffsart - fuer die Rechteaufloesung. */
@@ -96,7 +125,8 @@ export const DISPLAY_AREA_MODULES = Object.freeze(
   DISPLAY_SCOPES
     .filter((scope) => scope.endsWith(':read'))
     .map((scope) => scope.split(':')[0])
-    .filter((key) => key !== 'dashboard'),
+    // `search` ist ein Werkzeug, kein Kiosk-Bereich.
+    .filter((key) => key !== 'dashboard' && key !== 'search'),
 );
 
 /**
@@ -129,12 +159,20 @@ export const DISPLAY_READ_PATHS = Object.freeze([
   '/auth/me',
   '/preferences',
   '/modules',
+  '/family-apps',
+  '/family-avatars',
+  '/missions',
+  '/intentions',
   // Die Personen, fuer die dieses Tablett handeln darf (#1209). Sie steht hier
   // und nicht unter einem Modul, weil `/displays` keines ist - dasselbe, was
   // schon fuer die drei darueber gilt. Die Route selbst laesst nur ein Display
   // hinein und liefert Name, Farbe, Bild und die zwei Flaggen; die
   // Kontaktdaten, die `/family/members` mitgibt, bleiben draussen.
   '/displays/people',
+  // Namen und Avatare der Haushaltsmitglieder, die die Dokumentseite fuer
+  // „Person, um die es geht" braucht. Das Kontenverzeichnis (`/auth/users`)
+  // bleibt fuer ein Display gesperrt; die Seite kommt ohne aus.
+  '/family/members',
 ]);
 
 /**
@@ -232,10 +270,18 @@ export function pickDisplayPreferences(data) {
  * anders verankerten Pfad hereingibt, bekommt `false`, also die geschlossene
  * Antwort - das ist die richtige Richtung fuer einen Fehler dieser Art.
  */
+export const DISPLAY_KIOSK_READ_ROUTES = Object.freeze([
+  /^\/inventory\/kiosk\/items$/,
+  /^\/inventory\/kiosk\/items\/\d+$/,
+  /^\/inventory\/kiosk\/destinations$/,
+]);
+
 export function displayMayRead(method, path, { screensaver = false } = {}) {
   if (String(method || '').toUpperCase() !== 'GET') return false;
   const p = String(path || '');
   if (DISPLAY_READ_PATHS.includes(p)) return true;
+  if (DISPLAY_KIOSK_READ_ROUTES.some((pattern) => pattern.test(p))) return true;
+  if (/^\/family-avatars\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/image$/i.test(p)) return true;
   return screensaver === true && DISPLAY_READ_ROUTES.some((pattern) => pattern.test(p));
 }
 

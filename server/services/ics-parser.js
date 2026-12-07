@@ -217,6 +217,31 @@ function parseICS(ics, { onSkip, allowMissingUid = false } = {}) {
         }
       }
     }
+    // RDATE (RFC 5545 3.8.5.2): zusaetzliche Einzeltermine einer Serie, das
+    // Gegenstueck zu EXDATE. Gelesen wie EXDATE (mehrere Zeilen, Komma-Listen,
+    // TZID/VALUE=DATE) und auf den Instanz-Tag reduziert, damit die
+    // date-basierte Engine das Vorkommen trifft. Ein PERIOD-Wert ("start/ende")
+    // wird nicht expandiert: seine Dauer gehoert nicht zur Serie, und ein
+    // stiller Teilimport waere schlechter als ein sichtbarer Rest.
+    const rdates = [];
+    const rdateRaws = [];
+    const rdRe = /^RDATE((?:;[^:;]*)*):(.*)$/gim;
+    let rdMatch;
+    while ((rdMatch = rdRe.exec(block)) !== null) {
+      const params  = rdMatch[1];
+      const tzMatch = params.match(/;TZID=([^;:]+)/i);
+      const rdTz    = tzMatch ? tzMatch[1].trim() : null;
+      const isDate  = /;VALUE=DATE(?=[;:]|$)/i.test(params);
+      for (const rawVal of rdMatch[2].split(',')) {
+        const v = rawVal.trim();
+        if (!v || v.includes('/')) continue;
+        const conv = formatICSDate(v, isDate, rdTz);
+        if (conv) {
+          rdates.push(conv.slice(0, 10));
+          rdateRaws.push({ value: v, tzid: rdTz, isDate, legacy: conv.slice(0, 10) });
+        }
+      }
+    }
     // RECURRENCE-ID (RFC 5545 §3.8.4.4): markiert diesen VEVENT als geändertes
     // Einzel-Vorkommen der Serie mit gleicher UID (nicht als eigene Serie). Auf
     // das Instanz-Datum (YYYY-MM-DD) reduziert – wie EXDATE, damit die
@@ -261,7 +286,7 @@ function parseICS(ics, { onSkip, allowMissingUid = false } = {}) {
     // braucht den Unterschied - eine vorhandene Zeile heisst, der Server
     // spricht ueber DIESEN Termin.
     const hasColor = get('COLOR') !== null;
-    events.push({ uid, summary, description, location, dtstart, dtend, rrule, allDay, color, hasColor, exdates, exdateRaws, recurrenceId, recurrenceIdRaw, tzid, categories, status, hasRDate });
+    events.push({ uid, summary, description, location, dtstart, dtend, rrule, allDay, color, hasColor, exdates, exdateRaws, rdates, rdateRaws, recurrenceId, recurrenceIdRaw, tzid, categories, status, hasRDate });
   }
   return events;
 }
@@ -313,14 +338,14 @@ function normalizeRecurrenceOverrides(events) {
           exRaws.push(ov.recurrenceIdRaw ?? { value: null, legacy: key });
         }
       }
-      out.push({ ...master, exdates: [...exSet], exdateRaws: exRaws });
+      out.push({ ...master, exdates: [...exSet], exdateRaws: exRaws, rdates: master.rdates ?? [], rdateRaws: master.rdateRaws ?? [] });
     }
     for (const ov of overrides) {
       const key = ov.recurrenceId || ov.dtstart?.slice(0, 10);
       // `seriesUid`: der Sync findet darüber die Serie, deren Zuweisung eine
       // neu angelegte Ausnahme erbt (#2202). Nur gesetzt, wenn das Objekt die
       // Serie selbst mitliefert - eine losgelöste Instanz hat keine.
-      out.push({ ...ov, uid: `${uid}::${key}`, rrule: null, exdates: [], exdateRaws: [], seriesUid: master ? uid : null });
+      out.push({ ...ov, uid: `${uid}::${key}`, rrule: null, exdates: [], exdateRaws: [], rdates: [], rdateRaws: [], seriesUid: master ? uid : null });
     }
   }
   return out;
@@ -587,6 +612,36 @@ function expandRRULE(vevent, windowStart, windowEnd) {
     const next = nextOccurrence(current, vevent.rrule, { anchor: startDate, utcDiffersFromLocal: zonenUnsicher });
     if (!next || next <= current) break;
     current = next;
+  }
+  // RDATE: zusaetzliche Einzeltermine derselben Serie (#G1823). Sie folgen
+  // nicht der RRULE und werden deshalb nach der Schleife angehaengt. Ein Tag,
+  // den die Schleife schon erzeugt hat, eine Ausnahme nennt oder der ausserhalb
+  // des Fensters liegt, faellt weg; ein PERIOD-Wert wurde beim Parsen verworfen.
+  if (Array.isArray(vevent.rdates) && vevent.rdates.length) {
+    const vorhanden = new Set(results.map((r) => String(r.dtstart).slice(0, 10)));
+    for (const day of vevent.rdates) {
+      if (!day || day < windowStart || day > windowEnd || vorhanden.has(day) || exdateSet.has(day)) continue;
+      const start = tzAware ? localToUTCOccurrence(`${day}T${wall.time}`, vevent.tzid) : day + timeSuffix;
+      if (exactKeys.size && exactKeys.has(instantKey(start))) continue;
+      let end = null;
+      if (durationMs !== null) {
+        if (vevent.allDay) {
+          const d = new Date(day + 'T00:00:00Z');
+          d.setUTCMilliseconds(d.getUTCMilliseconds() + durationMs);
+          end = d.toISOString().slice(0, 10);
+        } else {
+          end = new Date(new Date(start).getTime() + durationMs).toISOString().replace('.000Z', 'Z');
+        }
+      }
+      results.push({
+        uid: `${vevent.uid}__${day}`, summary: vevent.summary,
+        description: vevent.description, location: vevent.location,
+        dtstart: start, dtend: end, rrule: null, allDay: vevent.allDay,
+        color: vevent.color, status: vevent.status ?? null,
+      });
+      vorhanden.add(day);
+    }
+    results.sort((a, b) => String(a.dtstart).localeCompare(String(b.dtstart)));
   }
   return results;
 }

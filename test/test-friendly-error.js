@@ -247,6 +247,10 @@ test('jeder Fall hat seinen Satz in jeder Sprache, und der Server nennt ihn', ()
   const restServer = [
     ...readdirSync(new URL('../server/routes/inventory/', import.meta.url)).map((name) => `../server/routes/inventory/${name}`),
     '../server/routes/notes.js', '../server/services/note-categories.js',
+    // Die Kiosk-Zuständigkeit (#1209) steht im Dienst neben display-scopes.js,
+    // weil displayActingPerson dort wohnt; ihre echte Antwort misst
+    // test:display-actions.
+    '../server/services/display-acting.js',
     '../server/routes/contacts.js', '../server/routes/birthdays.js',
     // Aufgaben (#1909); die echte Antwort misst test:tasks-errors, Teilaufgabe
     // und Kommentar test:task-detail-errors.

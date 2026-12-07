@@ -30,7 +30,11 @@ function walkJsFiles(dir) {
   const entries = readdirSync(new URL(dir, import.meta.url), { withFileTypes: true });
   return entries.flatMap((entry) => {
     const path = `${dir}${entry.name}`;
-    if (entry.isDirectory()) return walkJsFiles(`${path}/`);
+    // GEBUENDELTE FREMD-APPS (public/apps/): derselbe Grund wie vendor/ - der
+    // Logopedia-Build kommt aus einem anderen Projekt und wird hier nur
+    // ausgeliefert. Seine Saetze, Kommentare und innerHTML-Zugriffe sind nicht
+    // unsere Regeln; die Kopierliste entscheidet, dass er mitreist.
+    if (entry.isDirectory()) return entry.name === 'apps' ? [] : walkJsFiles(`${path}/`);
     return entry.isFile() && entry.name.endsWith('.js') ? [path] : [];
   });
 }
@@ -39,7 +43,8 @@ function walkFrontendFiles(dir) {
   const entries = readdirSync(new URL(dir, import.meta.url), { withFileTypes: true });
   return entries.flatMap((entry) => {
     const path = `${dir}${entry.name}`;
-    if (entry.isDirectory()) return walkFrontendFiles(`${path}/`);
+    // Fremde Bundles wie oben: public/apps/ ist nicht unsere Oberflaeche.
+    if (entry.isDirectory()) return entry.name === 'apps' ? [] : walkFrontendFiles(`${path}/`);
     return entry.isFile() && /\.(html|js)$/.test(entry.name) ? [path] : [];
   });
 }
@@ -8611,6 +8616,7 @@ test('Feldkanten tragen --color-border-control und halten 3:1 auf jedem Feldgrun
     // `.search-scope` stand hier bis R22 (D16): die Kacheln der leeren Palette
     // sind Zeilen geworden.
     ['.rrule-fields', 'Gruppe der Wiederholungsfelder; Gruppenkante, die Felder darin tragen ihre eigene'],
+    ['.ft fieldset', 'Timer: Gruppe der Teilnehmenden; die Kaestchen darin tragen ihre eigene Kante'],
     ['.schedule-day-row-fields', 'Gruppe der Felder eines Wochentags; linke Gruppenlinie'],
     ['.note-category-selection', 'Chip der gewaehlten Notiz-Kategorie; Knopf, kein Feld'],
     // Ein Feld, aber kein BEDIENBARES: WCAG 1.4.11 verlangt die 3:1 fuer die

@@ -49,41 +49,104 @@ function alsRolle(scope, fn) {
   try { return fn(); } finally { tasks.state.user = vorher; }
 }
 
-test('am Display ist die Teilaufgabe ein Zustandszeichen, kein Bedienelement', () => {
-  const amDisplay = alsRolle('display', () => tasks.renderTaskCard(AUFGABE));
-  const alsMensch = alsRolle(null, () => tasks.renderTaskCard(AUFGABE));
+// --------------------------------------------------------
+// Fase 1: die Teilaufgabe ist am Tablett AUCH zu tippen - ueber die
+// Personenwahl (Entscheidung Gabry 2026-11-19, loest die Folgeentscheidung
+// aus #1209 ein).
+// --------------------------------------------------------
 
-  // BEIM MENSCHEN ZUERST - eine Zusicherung ueber eine Abwesenheit braucht den
-  // Gegenfall, sonst ist sie auch dann gruen, wenn die Teilaufgabe gar nicht
-  // mehr gezeichnet wird.
+/** Die Seite in eine Rolle versetzen, samt Personauswahl des Geraets. */
+function alsRolleMitLeuten(scope, people, fn) {
+  const vorher = { user: tasks.state.user, people: tasks.state.displayPeople };
+  tasks.state.user = scope ? { id: 4, access_scope: scope } : { id: 2 };
+  tasks.state.displayPeople = people;
+  try { return fn(); } finally {
+    tasks.state.user = vorher.user;
+    tasks.state.displayPeople = vorher.people;
+  }
+}
+
+test('die Teilaufgabe behaelt beim Menschen ihren Haken und bekommt am Display einen Waehler', () => {
+  // Der Mensch: unveraendert der direkte Haken, ohne Personenwahl.
+  const alsMensch = alsRolleMitLeuten(null, [], () => tasks.renderTaskCard(AUFGABE));
   assert.match(alsMensch, /data-action="toggle-subtask"/, 'der Mensch behaelt die Checkbox');
+  assert.match(alsMensch, /subtaskMarkDone/, 'und ihre Beschriftung nennt die Handlung');
 
-  assert.ok(!amDisplay.includes('data-action="toggle-subtask"'),
-    'am Display darf die Teilaufgabe keine Handlung tragen');
-  assert.match(amDisplay, /Teller/, 'und die Teilaufgabe selbst steht weiter da');
+  // Das Display MIT waehlbarer Person: derselbe Weg wie die Elternaufgabe,
+  // derselbe Waehler - aber KEIN zweiter Schreibweg ohne Person.
+  const mitLeuten = alsRolleMitLeuten('display',
+    [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }],
+    () => tasks.renderTaskCard(AUFGABE));
+  assert.ok(!mitLeuten.includes('data-action="toggle-subtask"'),
+    'am Display gibt es keinen Haken ohne Person');
+  assert.match(mitLeuten, /popovertarget="subtask-doer-71"/,
+    'die Zeile oeffnet die Personenwahl der Unteraufgabe');
+  assert.match(mitLeuten, /data-action="pick-subtask-doer"/,
+    'deren Eintraege schreiben ueber dieselbe Route mit Person');
+  assert.match(mitLeuten, /data-action="pick-subtask-doer" data-id="11"/, 'Lea steht drin');
+  assert.match(mitLeuten, /data-action="pick-subtask-doer" data-id="12"/, 'Max auch - die Aufgabe hat keine Zugewiesenen');
+  assert.match(mitLeuten, /id="subtask-doer-71"/, 'das Panel gehoert zur Unteraufgabe');
 
-  // KEIN KNOPF, AUCH KEIN DEAKTIVIERTER. Ein `disabled`-Knopf war der erste
-  // Anlauf und die halbe Loesung: er behaelt Form, Trefflaeche und
-  // Hover-Einladung eines Bedienelements. Gemessen wird deshalb die
-  // Abwesenheit des Knopfes selbst, nicht ein Attribut daran.
-  const teilaufgabenBlock = amDisplay.slice(amDisplay.indexOf('subtask-item'));
-  assert.ok(!/<button[^>]*subtask-item__checkbox/.test(teilaufgabenBlock),
-    'am Display steht dort kein button');
-  assert.match(amDisplay, /subtask-item__checkbox--static/,
+  // OHNE waehlbare Person bleibt die Zeile ein Zustandszeichen: kein Knopf,
+  // der in eine 403 liefe, und die Beschriftung nennt den Zustand.
+  const ohneLeute = alsRolleMitLeuten('display', [], () => tasks.renderTaskCard(AUFGABE));
+  assert.ok(!/<button[^>]*subtask-item__checkbox/.test(ohneLeute),
+    'am Display ohne Person steht dort kein button');
+  assert.match(ohneLeute, /subtask-item__checkbox--static/,
     'sondern das Zustandszeichen');
-
-  // UND DIE BESCHRIFTUNG VERSPRICHT NICHTS. „als erledigt markieren" an einem
-  // Element, das nichts tut, ist fuer einen Screenreader eine Handlung, die es
-  // nicht gibt - die Beschriftung nennt am Display den ZUSTAND.
-  // Der Loader liefert fuer `t()` den Schluessel zurueck, nicht die
-  // Uebersetzung - gemessen wird deshalb, WELCHER Schluessel dort steht. Das
-  // ist hier sogar die schaerfere Frage: `subtaskMarkDone` ist eine Handlung,
-  // `statusOpen` ein Zustand, und der Unterschied ist genau der Befund.
-  const label = amDisplay.match(/aria-label="Teller[^"]*"/)?.[0] ?? '';
+  const label = ohneLeute.match(/aria-label="Teller: [^"]*"/)?.[0] ?? '';
   assert.ok(!label.includes('subtaskMarkDone'),
     `am Display verspricht die Beschriftung keine Handlung, war: ${label}`);
   assert.match(label, /Teller: tasks\.status/, `sie nennt den Zustand, war: ${label}`);
-  assert.match(alsMensch, /subtaskMarkDone/, 'beim Menschen bleibt die Handlung benannt');
+});
+
+test('am Display bietet der Waehler nur die Zugewiesenen an', () => {
+  // FASE 2 (2026-11-19): hat die Zeile Zugewiesene, ist die Zuweisung die
+  // Zustaendigkeit. Der Waehler zeigt nur sie; die Regel selbst haelt der
+  // Server (test:display-actions), hier steht die ANZEIGE.
+  const zugewiesen = {
+    ...AUFGABE,
+    assigned_users: [{ id: 11, display_name: 'Lea' }],
+    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [11] }],
+  };
+  const html = alsRolleMitLeuten('display',
+    [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }],
+    () => tasks.renderTaskCard(zugewiesen));
+  assert.match(html, /data-action="pick-doer" data-id="11"/, 'Lea steht in der Auswahl');
+  assert.ok(!html.includes('data-action="pick-doer" data-id="12"'),
+    'Max nicht - die Aufgabe ist Lea zugewiesen');
+  assert.match(html, /data-action="pick-subtask-doer" data-id="11"/, 'die Zeile ebenso');
+  assert.ok(!html.includes('data-action="pick-subtask-doer" data-id="12"'),
+    'und die Unteraufgabe fragt nach IHRER Zuweisung, nicht nach der des Vaters');
+
+  // Weicht die Zuweisung der Unteraufgabe von der der Aufgabe ab, gewinnt die
+  // Zeile: sie ist die, an der getippt wird.
+  const eigeneZeile = {
+    ...zugewiesen,
+    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [12] }],
+  };
+  const htmlZeile = alsRolleMitLeuten('display',
+    [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }],
+    () => tasks.renderTaskCard(eigeneZeile));
+  assert.match(htmlZeile, /data-action="pick-subtask-doer" data-id="12"/);
+  assert.ok(!htmlZeile.includes('data-action="pick-subtask-doer" data-id="11"'));
+
+  // Kein Zugewiesener mit Schreibrecht: der Waehler faellt weg, der Zustand
+  // bleibt - am Display und an der Zeile.
+  const niemand = {
+    ...zugewiesen,
+    assigned_users: [{ id: 99, display_name: 'Gast' }],
+    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [99] }],
+  };
+  const htmlNiemand = alsRolleMitLeuten('display',
+    [{ id: 11, display_name: 'Lea' }],
+    () => tasks.renderTaskCard(niemand));
+  assert.ok(!htmlNiemand.includes('data-action="pick-doer"'),
+    'niemand Waehlbares: kein Waehler an der Aufgabe');
+  assert.ok(!htmlNiemand.includes('data-action="pick-subtask-doer"'),
+    'und keiner an der Zeile');
+  assert.match(htmlNiemand, /task-status-btn--static/, 'der Zustandskreis steht trotzdem da');
+  assert.match(htmlNiemand, /subtask-item__checkbox--static/);
 });
 
 test('am Display faellt nur die SCHREIB-Seite der Wischgeste weg, die Lese-Seite bleibt', () => {

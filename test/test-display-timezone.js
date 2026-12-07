@@ -268,7 +268,8 @@ function jsFiles(dir, out = []) {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) {
-      if (entry === 'vendor' || entry === 'locales') continue;
+      // `apps`: fremdes, gebautes Bundle (public/apps/logopedia/), nicht unsere Uhr.
+      if (entry === 'vendor' || entry === 'apps' || entry === 'locales') continue;
       jsFiles(full, out);
     } else if (entry.endsWith('.js') && !entry.endsWith('.min.js')) {
       out.push(full);

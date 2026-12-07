@@ -83,6 +83,15 @@ export function seriesRootOf(d, taskId) {
  *                                          eingehenden Sync übernommen (#1836)
  * @param {string|null} [opts.completedAt]  ISO-Zeitpunkt (UTC, `...Z`), sonst jetzt
  */
+/** Boot-time hook: the streak engine listens to completion changes without a service import cycle. */
+let completionObserver = null;
+export function setCompletionObserver(observer) { completionObserver = observer; }
+function notifyObserver(d, taskId, userIds) {
+  if (!completionObserver) return;
+  try { completionObserver(d, taskId, [...new Set(userIds.filter(id => Number.isSafeInteger(id)))]); }
+  catch { /* a streak bookkeeping failure must not undo the task itself */ }
+}
+
 export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, { source = null, completedAt = null } = {}) {
   const task = d.prepare('SELECT id, parent_task_id, recurrence_origin_id FROM tasks WHERE id = ?').get(taskId);
   if (!task || task.parent_task_id) return;
@@ -111,6 +120,7 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
     source || null,
     completedAt || null,
   );
+  notifyObserver(d, taskId, [actingUserId, doneByUserId]);
 }
 
 /**
@@ -125,7 +135,9 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
  * mehr gibt es darüber nicht zu sagen.
  */
 export function revokeCompletion(d, taskId) {
+  const row = d.prepare('SELECT user_id, done_by_user_id FROM task_completions WHERE task_id = ?').get(taskId);
   d.prepare('DELETE FROM task_completions WHERE task_id = ?').run(taskId);
+  if (row) notifyObserver(d, taskId, [row.user_id, row.done_by_user_id]);
 }
 
 /**

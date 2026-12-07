@@ -852,6 +852,12 @@ const REASONS_WITHOUT_SENTENCE = new Set([
   'device_credential', 'device_credential_required', 'session_required',
   // Wandtablett und Gastkonto: aus der Oberflaeche dieser Konten nicht erreichbar.
   'display_account', 'display_only', 'display_action', 'acting_person_no_access', 'split_guest_scope',
+  // Inventar-Kiosk (G-1825): der Adapter (Mastra) liest den Grund selbst; die
+  // App zeigt diese Route nie.
+  'inventory_kiosk_policy_denied',
+  // Missioni und nativer Timer: der Satz steht in der Fehlerklasse, die Route
+  // reicht nur den Code durch - die Seiten lesen ihn nicht, sie zeigen `error`.
+  'MISSION_SUBJECT_FORBIDDEN', 'TIMER_ROUTINE_FORBIDDEN',
   // Taschengeld am Wandtablett (#1734): die Seite fragt dort gar nicht erst nach Geld.
   'money_not_on_display',
   // Rueckgaengig einer Entscheidung (R23, D6): der Toast bietet es nur dem an,
@@ -894,6 +900,20 @@ const REASONS_PASSED_THROUGH = new Map([
     why: 'displayActingPerson: 400 ohne Grund oder 403 mit diesem' }],
   ['routes/rewards.js: actor.reason', { sites: 1, at403: [['acting_person_no_access', 'services/display-acting.js']],
     why: 'displayActingPerson, wie in tasks.js' }],
+  ['routes/tasks.js: gate.reason', { sites: 1, at403: [['display_not_assignee', 'services/display-acting.js']],
+    why: 'displayAssigneeGate: die Zustaendigkeit am Kiosk (#1209)' }],
+  ['services/family-streaks.js: `streak:${rule.id}`', { sites: 1, at403: [],
+    why: 'Grund einer Ledger-Zeile (Bonus), nie ein Antwortgrund' }],
+  // Familie-Module des Forks: die typisierte Fehlerklasse traegt Code, Status
+  // und Satz; die Route reicht `error.code` als Grund durch.
+  ['routes/family-timers.js: error.code', { sites: 1, at403: [['TIMER_ROUTINE_FORBIDDEN', 'services/family-timer-service.js']],
+    why: 'TimerError: 403 nur bei TIMER_ROUTINE_FORBIDDEN, sonst 400/404' }],
+  ['routes/intentions.js: error.code', { sites: 1, at403: [],
+    why: 'IntentionError: feste 400/404, keine 403' }],
+  ['routes/missions.js: error.code', { sites: 1, at403: [['MISSION_SUBJECT_FORBIDDEN', 'routes/missions.js']],
+    why: 'MissionError: 403 nur fuer eine Person ausserhalb der Mission, sonst 400/404/409' }],
+  ['routes/missions.js: `mission:${mission.id}`', { sites: 1, at403: [],
+    why: 'Grund einer Ledger-Zeile (Belohnungsverlauf), nie ein Antwortgrund' }],
   ['routes/health/fasting.js: error.reason', { sites: 1, at403: [
     ['FASTING_CAPABILITY_REQUIRED', 'services/fasting.js'], ['FASTING_SUBJECT_FORBIDDEN', 'services/fasting.js'],
     ['FASTING_ACK_FORBIDDEN', 'services/fasting.js'], ['FASTING_SETTINGS_FORBIDDEN', 'services/fasting.js'],
@@ -1157,6 +1177,13 @@ test('die drei Absagen aus #1640 haben ihren Satz, und jeder Satz steht in jeder
 
 // Saetze ohne Grund: sie sagen nur, DASS die Berechtigung fehlt.
 const PLAIN_REFUSALS = new Set([
+  // Familie-Module: der Riegel vor dem Router sagt nur, dass dieser Zugang das
+  // Modul nicht hat (kein Grund, keine Auskunft ueber den Datensatz).
+  'Catalogo non disponibile per questo accesso.',
+  'Avatar non disponibili per questo accesso.',
+  'Accesso al timer non autorizzato.',
+  'Propositi non disponibili per questo accesso.',
+  'Missioni non disponibili per questo accesso.',
   'Admin access required.', 'Not authorized.', 'Permission denied.', 'Forbidden.', 'Not allowed.',
   'Nicht autorisiert.', 'Keine Berechtigung', 'You cannot view this target.',
   'You cannot record entries for this person.',

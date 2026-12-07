@@ -232,7 +232,9 @@ test('Teilaufgaben der Detailansicht sind abhakbar, nicht nur lesbar', () => {
   // `createElement('button')` dieser Funktion - den Hinzufuegen-Knopf - und
   // blieb gruen, ohne noch etwas ueber die Zeile zu sagen. Jetzt steht die
   // Weiche selbst da, und mit ihr beide Haelften.
-  assert(/createElement\(nurLesen \? 'span' : 'button'\)/.test(body),
+  // Seit #1209 (Fase 1) entscheidet `staticRow`: Leserecht, erledigt, oder am
+  // Display keine waehlbare Person. Nur die NICHT-statische Zeile ist ein Knopf.
+  assert(/createElement\(staticRow \? 'span' : 'button'\)/.test(body),
     'mit Schreibrecht muss die Zeile ein <button> sein, damit Tastatur und Screenreader denselben Weg haben');
   assert(/addEventListener\('click'/.test(body),
     'ohne eigenen Listener bleibt die Zeile tot: der Container-Handler erreicht den Top-Layer nicht');

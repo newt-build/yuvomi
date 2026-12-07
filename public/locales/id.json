@@ -721,7 +721,8 @@
         "errorTagGone": "Tag ini sudah tidak ada.",
         "foreignSeries": "Berulang di aplikasi lain",
         "foreignSeriesDetail": "Centang di sana agar seri berlanjut",
-        "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut."
+        "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut.",
+        "errorDisplayNotAssignee": "Tugas ini ditugaskan kepada orang lain. Di layar dinding hanya orang yang ditugaskan dapat mencentangnya."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} item dihapus.",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "Lokasi ini sudah ada di sini. Pilih nama lain.",
         "errorLocationGone": "Lokasi ini sudah tidak ada.",
         "errorCategoryGone": "Kategori ini sudah tidak ada.",
-        "editItem": "Ubah barang"
+        "editItem": "Ubah barang",
+        "kindLabel": "Jenis",
+        "kindItem": "Barang",
+        "kindContainer": "Wadah",
+        "noContainer": "Tanpa wadah",
+        "containerLabel": "Wadah",
+        "locationInheritedHint": "Lokasi diwarisi dari {{container}}: {{location}}",
+        "containerNotEmpty": "Wadah masih berisi {{count}} barang.",
+        "containerDetachConfirm": "Hapus wadah dan biarkan barang di dalamnya tanpa wadah?",
+        "inContainer": "di {{container}}",
+        "containerChildren": "{{count}} barang di dalam",
+        "quantityLabel": "Jumlah",
+        "tagsLabel": "Tag",
+        "tagsHint": "Dipisahkan koma, mis. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Lampiran",
@@ -6889,5 +6903,15 @@
         "body": "Yuvomi memerlukan beberapa fitur yang belum dikenal browser ini. Datamu tidak terpengaruh.",
         "versions": "Yuvomi berjalan mulai Chrome dan Edge {{chrome}}, Firefox {{firefox}}, dan Safari {{safari}}, serta di iPhone dan iPad mulai iOS {{ios}}.",
         "action": "Perbarui browser atau perangkat, lalu coba lagi. Jika tidak bisa, buka Yuvomi di browser lain."
+    },
+    "familyTimer": {
+        "title": "Timer"
+    },
+    "missions": {
+        "title": "Misi"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Pilih karakter dan perbarui foto profil keluarga."
     }
 }

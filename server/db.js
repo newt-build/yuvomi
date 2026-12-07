@@ -12007,6 +12007,387 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    version: 283,
+    description: 'inventory_items: containers (kind + container_id)',
+    // Ein Behaelter ist ein Gegenstand, kein zweiter Ort (Familien-Fork,
+    // Entscheidung "location zwei Ebenen + Behaelter + Objekt"). Deshalb
+    // dieselbe Zeile, dieselbe Tabelle, dieselben Dokumente und Fotos: kein
+    // paralleler Baum aus phantom-artigen Knoten.
+    //
+    // `kind` unterscheidet Objekt von Behaelter; `container_id` verweist auf
+    // einen Behaelter DERSELBEN Tabelle. Es gibt genau EINE Zwischenebene:
+    // ein Behaelter traegt kein container_id (die Route lehnt es ab, das
+    // Schema kann es nicht ausdruecken, weil SQLite keinen Check ueber Zeilen
+    // hinweg kennt). `location_id` bleibt die direkte Position; die effektive
+    // Position eines Objekts ist `COALESCE(item.location_id,
+    // container.location_id)` und wird NIE als Kopie gespeichert.
+    //
+    // ON DELETE SET NULL auf container_id ist die Basis der Loeschregel: die
+    // Route verweigert das Loeschen eines nicht leeren Behaelters, und wenn
+    // doch je eine Zeile verschwindet, verliert ein Objekt seinen Behaelter,
+    // nicht seinen Platz in der Datenbank.
+    up(database) {
+      const cols = database.prepare('PRAGMA table_info(inventory_items)').all();
+      const has = (name) => cols.some((c) => c.name === name);
+      if (!has('kind')) {
+        database.exec("ALTER TABLE inventory_items ADD COLUMN kind TEXT NOT NULL DEFAULT 'item' CHECK(kind IN ('item','container'))");
+      }
+      if (!has('container_id')) {
+        database.exec('ALTER TABLE inventory_items ADD COLUMN container_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL');
+      }
+      database.exec('CREATE INDEX IF NOT EXISTS idx_inventory_items_container ON inventory_items(container_id)');
+      database.exec('CREATE INDEX IF NOT EXISTS idx_inventory_items_kind ON inventory_items(kind)');
+    },
+  },
+  {
+    version: 284,
+    description: 'inventory_items: quantity and tags carried over from the family import',
+    // ZWEI FELDER, DIE DER IMPORT SONST VERLIERT (Rueckmeldung Gabry, 2026-11-11):
+    //
+    // `quantity` ist eine Dezimalzahl als TEXT, nicht REAL: der Bestand kennt
+    // halbe Mengen ("0.5 Packung"), und NUMERIC darf nicht in Binaerrundung
+    // kippen. Die Voreinstellung '1' ist der ehrliche Wert fuer einen einzelnen
+    // Gegenstand; 0 aus der Quelle bleibt 0 und wird NICHT stillschweigend zu 1.
+    //
+    // `tags` ist eine kommagetrennte Liste der Schlagworte aus der Quelle
+    // (Costruzioni, Giocattoli, ...). Kein eigenes Tag-System mit Join-Tabelle:
+    // das Modul hat keines, und eine halb gebaute Normalisierung waere schlechter
+    // als die woertliche Liste. Suche und Anzeige lesen sie als Text.
+    up(database) {
+      const cols = database.prepare('PRAGMA table_info(inventory_items)').all();
+      const has = (name) => cols.some((c) => c.name === name);
+      if (!has('quantity')) {
+        database.exec("ALTER TABLE inventory_items ADD COLUMN quantity TEXT NOT NULL DEFAULT '1'");
+      }
+      if (!has('tags')) {
+        database.exec('ALTER TABLE inventory_items ADD COLUMN tags TEXT');
+      }
+    },
+  },
+  {
+    version: 285,
+    description: 'Family native timer: immutable per-child runs and durable operation receipts',
+    // EINGEFRORENE KOPIE (test:migrations-append-only): eine Migration
+    // beschreibt das Schema, das sie einmal angelegt hat. Sie darf keine
+    // Datei aus services/ importieren - sonst aenderte ein spaeterer
+    // Edit an der Laufzeit-Datei rueckwirkend die Historie. Quelle:
+    // services/family-timer-schema.js, Stand 14c83630.
+    up: `
+    CREATE TABLE family_timer_routines (
+      id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL CHECK(version > 0),
+      label TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      recurrence TEXT NOT NULL CHECK(json_valid(recurrence)),
+      steps TEXT NOT NULL CHECK(json_valid(steps)),
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+    );
+    CREATE TABLE family_timer_subjects (
+      routine_id TEXT NOT NULL REFERENCES family_timer_routines(id),
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      source_subject_id TEXT NOT NULL,
+      PRIMARY KEY(routine_id,user_id),
+      UNIQUE(routine_id,source_subject_id)
+    );
+    CREATE TABLE family_timer_runs (
+      id TEXT PRIMARY KEY,
+      routine_id TEXT NOT NULL,
+      occurrence_key TEXT NOT NULL,
+      subject_id INTEGER NOT NULL REFERENCES users(id),
+      snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
+      revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+      started_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      completions TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(completions)),
+      completed_at TEXT,
+      within_deadline INTEGER CHECK(within_deadline IN (0,1)),
+      UNIQUE(routine_id, occurrence_key, subject_id)
+    );
+    CREATE TABLE family_timer_operations (
+      principal_key TEXT NOT NULL,
+      operation_id TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      response TEXT NOT NULL CHECK(json_valid(response)),
+      PRIMARY KEY(principal_key, operation_id)
+    );
+    `,
+  },
+  {
+    version: 286,
+    description: 'Family character catalogue and profile-image associations',
+    // EINGEFRORENE KOPIE wie 285; Quelle: services/family-avatar-schema.js,
+    // Stand 14c83630.
+    up: `
+    CREATE TABLE family_avatar_characters (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      image_data TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+    );
+    CREATE TABLE family_avatar_preferences (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES family_avatar_characters(id),
+      version INTEGER NOT NULL CHECK(version > 0),
+      avatar_key TEXT
+    );
+    `,
+  },
+  {
+    version: 287,
+    description: 'Missions and streaks; points stay optional on purpose',
+    // PUNKTE SIND OPTIONAL, UND DAS IST EINE ANFORDERUNG (Gabry, 2026-11-11):
+    // Haushaltshilfe und Zuneigung sollen nicht in eine Punkteoekonomie
+    // rutschen. `points` NULL heisst "nur beobachten", nicht "null Punkte".
+    // Dasselbe gilt fuer die Serie: bonus_points 0 traegt den Stolz, keine
+    // Gutschrift.
+    up: `
+      CREATE TABLE IF NOT EXISTS missions (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        description TEXT,
+        category    TEXT NOT NULL DEFAULT 'other' CHECK(category IN ('behavioral','other')),
+        points      INTEGER CHECK(points IS NULL OR points >= 0),
+        cadence     TEXT NOT NULL DEFAULT 'daily' CHECK(cadence IN ('daily','weekly','once','days')),
+        weekdays    TEXT,
+        active      INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+        created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+        updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+      );
+      CREATE TABLE IF NOT EXISTS mission_subjects (
+        mission_id TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY(mission_id,user_id)
+      );
+      CREATE TABLE IF NOT EXISTS mission_completions (
+        id          TEXT PRIMARY KEY,
+        mission_id  TEXT NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        local_date  TEXT NOT NULL,
+        period_key  TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        source      TEXT NOT NULL CHECK(source IN ('kiosk','web')),
+        points      INTEGER NOT NULL DEFAULT 0,
+        ledger_id   INTEGER,
+        revoked_at  TEXT,
+        revoked_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        UNIQUE(mission_id,user_id,period_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_mission_completions_user ON mission_completions(user_id, local_date);
+      CREATE TABLE IF NOT EXISTS streak_rules (
+        id           TEXT PRIMARY KEY,
+        target_type  TEXT NOT NULL CHECK(target_type IN ('task','mission')),
+        target_id    TEXT NOT NULL,
+        length_days  INTEGER NOT NULL CHECK(length_days BETWEEN 2 AND 365),
+        bonus_points INTEGER NOT NULL DEFAULT 0 CHECK(bonus_points >= 0),
+        active       INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+        created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uniq_streak_rule_objective ON streak_rules(target_type,target_id);
+      CREATE TABLE IF NOT EXISTS streak_awards (
+        id              TEXT PRIMARY KEY,
+        rule_id         TEXT NOT NULL REFERENCES streak_rules(id) ON DELETE CASCADE,
+        user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        streak_end_date TEXT NOT NULL,
+        streak_length   INTEGER NOT NULL,
+        points          INTEGER NOT NULL DEFAULT 0,
+        ledger_id       INTEGER,
+        awarded_at      TEXT NOT NULL,
+        UNIQUE(rule_id,user_id,streak_end_date)
+      );
+    `,
+  },
+  {
+    version: 288,
+    description: 'Propositi: personal commitments on top of an existing objective',
+    // EIN PROPOSITO IST KEIN VIERTER ERFASSUNGSWEG (Gabry, 2026-11-11): er zeigt
+    // auf ein Compito oder eine Mission, und der Abschluss entsteht dort. Damit
+    // bleibt EIN Motor fuer Serien und EINE Wahrheit darueber, was "erledigt"
+    // heisst. `streak_from` ist der Tag, an dem das Ziel zuletzt gesetzt wurde:
+    // aendert sich das Ziel, beginnt die Serie neu, waehrend die Historie bleibt.
+    up: `
+      CREATE TABLE IF NOT EXISTS intentions (
+        id                TEXT PRIMARY KEY,
+        owner_user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title             TEXT NOT NULL,
+        why               TEXT,
+        target_type       TEXT NOT NULL CHECK(target_type IN ('task','mission')),
+        target_id         TEXT NOT NULL,
+        target_minutes    INTEGER CHECK(target_minutes IS NULL OR target_minutes BETWEEN 1 AND 600),
+        state             TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','paused','achieved','dropped')),
+        started_on        TEXT NOT NULL,
+        streak_from       TEXT NOT NULL,
+        review_after_days INTEGER CHECK(review_after_days IS NULL OR review_after_days BETWEEN 1 AND 365),
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+        updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_intentions_owner ON intentions(owner_user_id, state);
+      CREATE INDEX IF NOT EXISTS idx_intentions_target ON intentions(target_type, target_id);
+    `,
+  },
+  {
+    version: 289,
+    description: 'Inventory kiosk: monotonic revisions for items and locations',
+    up: `
+      ALTER TABLE inventory_items ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE inventory_locations ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+
+      CREATE TRIGGER IF NOT EXISTS trg_inventory_items_revision
+        AFTER UPDATE OF name, brand, model, serial_number, category, location_id, purchase_date, purchase_price, currency, vendor, warranty_months, condition, status, notes, photo_data, account_username, odometer, odometer_unit, odometer_on, kind, container_id, quantity, tags, created_by ON inventory_items FOR EACH ROW
+        BEGIN
+          UPDATE inventory_items SET revision = OLD.revision + 1 WHERE id = OLD.id;
+        END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_inventory_locations_revision
+        AFTER UPDATE OF name, parent_id, icon, sort_order ON inventory_locations FOR EACH ROW
+        BEGIN
+          UPDATE inventory_locations SET revision = OLD.revision + 1 WHERE id = OLD.id;
+        END;
+
+      -- Geerbte Position: wenn ein Behaelter umzieht, aendert sich die revision
+      -- aller enthaltenen Gegenstaende, ohne deren Zeile sonst anzufassen.
+      CREATE TRIGGER IF NOT EXISTS trg_inventory_container_move_revision
+        AFTER UPDATE OF name, location_id, container_id, kind, status ON inventory_items FOR EACH ROW
+        WHEN OLD.kind = 'container' OR NEW.kind = 'container'
+        BEGIN
+          UPDATE inventory_items SET revision = revision + 1
+            WHERE container_id = OLD.id;
+        END;
+
+      -- Ort umbenennen/umhaengen aendert die revision aller dort stehenden
+      -- Gegenstaende und aller in dort stehenden Behaeltern enthaltenen.
+      CREATE TRIGGER IF NOT EXISTS trg_inventory_location_change_revision
+        AFTER UPDATE OF name, parent_id ON inventory_locations FOR EACH ROW
+        BEGIN
+          UPDATE inventory_items SET revision = revision + 1
+            WHERE location_id = OLD.id
+               OR container_id IN (
+                    SELECT id FROM inventory_items
+                     WHERE location_id = OLD.id AND kind = 'container'
+               );
+        END;
+    `,
+  },
+  {
+    version: 290,
+    description: 'Inventory kiosk: persistent move receipts for idempotency',
+    up: `
+      CREATE TABLE IF NOT EXISTS inventory_kiosk_moves (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        principal_key  TEXT    NOT NULL,
+        operation_id   TEXT    NOT NULL,
+        request_hash   TEXT    NOT NULL,
+        item_id        INTEGER NOT NULL,
+        status         INTEGER NOT NULL,
+        response_body  TEXT    NOT NULL,
+        created_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE(principal_key, operation_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_inventory_kiosk_moves_principal
+        ON inventory_kiosk_moves(principal_key, operation_id);
+    `,
+  },
+  {
+    version: 291,
+    description: 'Inventory kiosk: propagate location rename to descendants and inherited items',
+    up: `
+      DROP TRIGGER IF EXISTS trg_inventory_location_change_revision;
+      CREATE TRIGGER IF NOT EXISTS trg_inventory_location_change_revision
+        AFTER UPDATE OF name, parent_id ON inventory_locations FOR EACH ROW
+        BEGIN
+          UPDATE inventory_locations SET revision = revision + 1
+            WHERE id IN (
+              WITH RECURSIVE descendant(id) AS (
+                SELECT id FROM inventory_locations WHERE parent_id = OLD.id
+                UNION ALL
+                SELECT l.id FROM inventory_locations l JOIN descendant d ON l.parent_id = d.id
+              )
+              SELECT id FROM descendant
+            );
+
+          UPDATE inventory_items SET revision = revision + 1
+            WHERE location_id = OLD.id
+               OR location_id IN (
+                    WITH RECURSIVE descendant(id) AS (
+                      SELECT id FROM inventory_locations WHERE parent_id = OLD.id
+                      UNION ALL
+                      SELECT l.id FROM inventory_locations l JOIN descendant d ON l.parent_id = d.id
+                    )
+                    SELECT id FROM descendant
+               )
+               OR container_id IN (
+                    SELECT id FROM inventory_items
+                     WHERE kind = 'container'
+                       AND (
+                         location_id = OLD.id
+                         OR location_id IN (
+                           WITH RECURSIVE descendant(id) AS (
+                             SELECT id FROM inventory_locations WHERE parent_id = OLD.id
+                             UNION ALL
+                             SELECT l.id FROM inventory_locations l JOIN descendant d ON l.parent_id = d.id
+                           )
+                           SELECT id FROM descendant
+                         )
+                       )
+               );
+        END;
+    `,
+  },
+  {
+    version: 292,
+    description: 'RDATE: additional single dates of a recurring calendar series',
+    up: `
+      -- Zusaetzliche Einzeltermine einer Serie (RFC 5545 3.8.5.2). Das
+      -- Gegenstueck zu calendar_event_exceptions (EXDATE, #489): dort steht,
+      -- welches Vorkommen NICHT stattfindet, hier, welches zusaetzlich gilt.
+      -- Der Schluessel folgt derselben Form wie die Ausnahmen (#2034):
+      -- YYYY-MM-DD, der Originalstart als UTC-Zeitpunkt oder die schwebende
+      -- Wanduhr. ON DELETE CASCADE raeumt mit der Serie ab.
+      CREATE TABLE IF NOT EXISTS calendar_event_rdates (
+        event_id   INTEGER NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+        rdate      TEXT    NOT NULL,
+        created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        PRIMARY KEY (event_id, rdate)
+      );
+    `,
+  },
+  {
+    version: 293,
+    description: 'Documents: several subjects per document',
+    up: `
+      CREATE TABLE IF NOT EXISTS family_document_subjects (
+        document_id INTEGER NOT NULL REFERENCES family_documents(id) ON DELETE CASCADE,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (document_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_family_document_subjects_user
+        ON family_document_subjects(user_id);
+      INSERT OR IGNORE INTO family_document_subjects (document_id, user_id)
+        SELECT id, subject_user_id FROM family_documents WHERE subject_user_id IS NOT NULL;
+    `,
+  },
+  {
+    version: 294,
+    description: 'Housekeeping is not a household module: ship it disabled',
+    // Haushaltshilfe (Stunden, Tarife, Zahlungen) ist fuer Haushalte ohne
+    // Hauspersonal tote Oberflaeche. Wie `schedule` (Migration 165) wird das
+    // Modul haushaltweit abgeschaltet, nicht nur am Kiosk versteckt.
+    up: '-- Status wird in afterUp gepflegt.',
+    afterUp(db) {
+      const row = db.prepare("SELECT value FROM sync_config WHERE key = 'disabled_modules'").get();
+      let disabled = [];
+      try {
+        const parsed = JSON.parse(row?.value || '[]');
+        if (Array.isArray(parsed)) disabled = parsed.filter((key) => typeof key === 'string');
+      } catch { /* ungueltiger Altbestand wird ersetzt */ }
+      if (!disabled.includes('housekeeping')) disabled.push('housekeeping');
+      db.prepare("INSERT INTO sync_config (key, value) VALUES ('disabled_modules', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')").run(JSON.stringify(disabled));
+    },
+  },
 ];
 
 /**

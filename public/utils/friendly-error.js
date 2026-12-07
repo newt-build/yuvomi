@@ -25,6 +25,9 @@ export const REFUSAL_MESSAGES = new Map([
   ['module_access_denied', 'common.errorModuleNoAccess'],
   ['module_read_only', 'settings.permReadOnlyBanner'],
   ['task_locked', 'tasks.errorLocked'],
+  // Kiosk (#1209): die gewaehlte Person ist nicht zugewiesen - eigene 403 mit
+  // eigenem Satz.
+  ['display_not_assignee', 'tasks.errorDisplayNotAssignee'],
   ['note_locked', 'notes.errorLocked'],
   ['recipe_mirrored', 'recipes.errorMirrored'],
   // api.js holt bei einer 403 auf einen Schreibzugriff einmal ein frisches

@@ -1847,6 +1847,9 @@ test('Dashboard-Endpoint: Haushaltshilfe meldet Anwesenheit, Monatsbesuche und o
   const { get } = await import('../server/db.js');
   const { default: dashboardRouter } = await import('../server/routes/dashboard.js');
   const routeDb = get();
+  // Migration 294 schaltet die Haushaltshilfe ab Werk ab; dieser Test misst sie,
+  // also gilt hier der eingeschaltete Haushalt.
+  routeDb.prepare("INSERT OR REPLACE INTO sync_config (key, value) VALUES ('disabled_modules', '[]')").run();
 
   routeDb.prepare("DELETE FROM users WHERE username LIKE 'dashboard-hk-%'").run();
   const owner = routeDb.prepare(`

@@ -721,7 +721,8 @@
         "errorTagGone": "Wala na ang tag na ito.",
         "foreignSeries": "Umuulit sa ibang app",
         "foreignSeriesDetail": "I-tsek ito roon para magpatuloy ang serye",
-        "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye."
+        "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye.",
+        "errorDisplayNotAssignee": "Nakatalaga ang gawaing ito sa ibang tao. Sa wall display, tanging ang nakatalagang tao ang makakamarka nito."
     },
     "shopping": {
         "itemsRemovedToast_one": "{{count}} ang item na natanggal.",
@@ -6562,7 +6563,20 @@
         "errorLocationExists": "Umiiral na ang lokasyong ito rito. Pumili ng ibang pangalan.",
         "errorLocationGone": "Wala na ang lokasyong ito.",
         "errorCategoryGone": "Wala na ang kategoryang ito.",
-        "editItem": "I-edit ang gamit"
+        "editItem": "I-edit ang gamit",
+        "kindLabel": "Uri",
+        "kindItem": "Item",
+        "kindContainer": "Lalagyan",
+        "noContainer": "Walang lalagyan",
+        "containerLabel": "Lalagyan",
+        "locationInheritedHint": "Minana ang lokasyon mula sa {{container}}: {{location}}",
+        "containerNotEmpty": "May laman pa ang lalagyan na {{count}} item.",
+        "containerDetachConfirm": "Burahin ang lalagyan at iwan ang mga item sa loob nang walang lalagyan?",
+        "inContainer": "sa {{container}}",
+        "containerChildren": "{{count}} item sa loob",
+        "quantityLabel": "Dami",
+        "tagsLabel": "Mga tag",
+        "tagsHint": "Pinaghihiwalay ng kuwit, hal. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Mga kalakip",
@@ -6889,5 +6903,15 @@
         "body": "Kailangan ng Yuvomi ang ilang feature na hindi pa kilala ng browser na ito. Hindi apektado ang data mo.",
         "versions": "Gumagana ang Yuvomi mula Chrome at Edge {{chrome}}, Firefox {{firefox}} at Safari {{safari}}, at sa iPhone at iPad mula iOS {{ios}}.",
         "action": "I-update ang browser o ang device, saka subukang muli. Kung hindi ito posible, buksan ang Yuvomi sa ibang browser."
+    },
+    "familyTimer": {
+        "title": "Mga Timer"
+    },
+    "missions": {
+        "title": "Mga Misyon"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Pumili ng mga karakter at i-update ang mga profile picture ng pamilya."
     }
 }

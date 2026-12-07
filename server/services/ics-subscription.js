@@ -22,7 +22,7 @@ import { parseICS, expandRRULE, normalizeRecurrenceOverrides, providerStatusOf }
 import { isBlockedAddress, readPrivateNetworkOptIn, createGuardedLookup, BlockedAddressError } from '../utils/ssrf.js';
 import { safeRequest } from '../utils/http.js';
 import { followInboundStartChange } from './calendar-occurrence-overrides.js';
-import { storeImportedExceptions } from './imported-occurrence-key.js';
+import { storeImportedExceptions, storeImportedRdates } from './imported-occurrence-key.js';
 import { isValidTimeZone } from '../utils/timezone.js';
 
 const log = createLogger('ICS');
@@ -575,6 +575,10 @@ async function importToLocal(userId, { ics, url, color, localCalendarId = null, 
         // (#2000, #2034 Schritt 5).
         if (localRule && Array.isArray(ev.exdates) && ev.exdates.length) {
           storeImportedExceptions(db.get(), Number(info.lastInsertRowid), ev);
+        }
+        // RDATE: zusaetzliche Einzeltermine derselben Serie (#G1823).
+        if (localRule && Array.isArray(ev.rdates) && ev.rdates.length) {
+          storeImportedRdates(db.get(), Number(info.lastInsertRowid), ev);
         }
         if (people.length) assignDefaultToEvent(db.get(), Number(info.lastInsertRowid), people);
         imported++;

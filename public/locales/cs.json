@@ -765,7 +765,8 @@
         "errorTagGone": "Tento štítek už neexistuje.",
         "foreignSeries": "Opakuje se v jiné aplikaci",
         "foreignSeriesDetail": "Odškrtněte ji tam, aby série pokračovala",
-        "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala."
+        "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala.",
+        "errorDisplayNotAssignee": "Tento úkol je přiřazen někomu jinému. Na nástěnném displeji ho může odškrtnout jen přiřazená osoba."
     },
     "shopping": {
         "importMealsPreviewMeals_few": "{{count}} jídla",
@@ -6739,7 +6740,20 @@
         "errorLocationExists": "Toto místo tu již existuje. Zvolte jiný název.",
         "errorLocationGone": "Toto místo už neexistuje.",
         "errorCategoryGone": "Tato kategorie už neexistuje.",
-        "editItem": "Upravit věc"
+        "editItem": "Upravit věc",
+        "kindLabel": "Druh",
+        "kindItem": "Předmět",
+        "kindContainer": "Kontejner",
+        "noContainer": "Bez kontejneru",
+        "containerLabel": "Kontejner",
+        "locationInheritedHint": "Místo zděděno z {{container}}: {{location}}",
+        "containerNotEmpty": "Kontejner stále obsahuje {{count}} předmětů.",
+        "containerDetachConfirm": "Smazat kontejner a nechat předměty v něm bez kontejneru?",
+        "inContainer": "v {{container}}",
+        "containerChildren": "{{count}} předmětů uvnitř",
+        "quantityLabel": "Množství",
+        "tagsLabel": "Štítky",
+        "tagsHint": "Oddělené čárkou, např. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Přílohy",
@@ -7071,5 +7085,15 @@
         "body": "Yuvomi potřebuje několik funkcí, které tento prohlížeč zatím nezná. Tvých dat se to netýká.",
         "versions": "Yuvomi funguje od Chrome a Edge {{chrome}}, Firefox {{firefox}} a Safari {{safari}}, na iPhonu a iPadu od iOS {{ios}}.",
         "action": "Aktualizuj prohlížeč nebo zařízení a zkus to znovu. Pokud to nejde, otevři Yuvomi v jiném prohlížeči."
+    },
+    "familyTimer": {
+        "title": "Časovače"
+    },
+    "missions": {
+        "title": "Mise"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Vyber postavy a aktualizuj profilové obrázky rodiny."
     }
 }

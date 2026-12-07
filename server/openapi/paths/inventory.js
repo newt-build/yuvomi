@@ -127,6 +127,18 @@ export function inventoryPaths() {
     '/api/v1/inventory/deadlines-feed/regenerate': {
       post: op({ summary: 'Regenerate own inventory deadlines ICS feed token', tag: 'Inventory', stateChanging: true }),
     },
+    '/api/v1/inventory/kiosk/items': {
+      get: op({ summary: 'List inventory kiosk items (policy-filtered)', tag: 'Inventory' }),
+    },
+    '/api/v1/inventory/kiosk/items/{id}': {
+      get: op({ summary: 'Get an inventory kiosk item', tag: 'Inventory', params: [idParam('id', 'Item ID')] }),
+    },
+    '/api/v1/inventory/kiosk/destinations': {
+      get: op({ summary: 'List inventory kiosk destinations', tag: 'Inventory' }),
+    },
+    '/api/v1/inventory/kiosk/moves': {
+      post: op({ summary: 'Move an inventory item (kiosk, idempotent)', tag: 'Inventory', stateChanging: true, requestBody: jsonBody(null) }),
+    },
   });
 }
 
@@ -148,7 +160,7 @@ const CASE_REASONS = {
   '/api/v1/inventory/categories': { post: CAT_EXISTS },
   '/api/v1/inventory/categories/{key}': { put: `${CAT_GONE}, ${CAT_EXISTS}`, delete: CAT_GONE },
   '/api/v1/inventory/items': { post: `${LOCATION_GONE}, ${BOOKING_GONE}` },
-  '/api/v1/inventory/items/{id}': { get: ITEM_GONE, put: `${ITEM_GONE}, ${LOCATION_GONE}, ${NOT_OWNER}`, delete: `${ITEM_GONE}, ${NOT_OWNER}` },
+  '/api/v1/inventory/items/{id}': { get: ITEM_GONE, put: `${ITEM_GONE}, ${LOCATION_GONE}, ${NOT_OWNER}`, delete: `${ITEM_GONE}, ${NOT_OWNER}, \`inventory_container_not_empty\` (409, the container still holds items)` },
   '/api/v1/inventory/items/{id}/entries': {
     post: `${ITEM_GONE}, ${BOOKING_GONE}, \`inventory_booking_already_linked\` (409, the booking is already linked with this role), ${NOT_OWNER}`,
   },
@@ -159,4 +171,5 @@ const CASE_REASONS = {
   '/api/v1/inventory/items/{id}/history': { get: ITEM_GONE },
   '/api/v1/inventory/items/{id}/service-log': { get: ITEM_GONE, post: `${ITEM_GONE}, ${NOT_OWNER}` },
   '/api/v1/inventory/items/{id}/service-log/{logId}': { put: `${ITEM_GONE}, ${NOT_OWNER}`, delete: `${ITEM_GONE}, ${NOT_OWNER}` },
+  '/api/v1/inventory/kiosk/moves': { post: '`inventory_kiosk_policy_denied` (403, policy denied), `item_version_conflict` (409, item version mismatch), `destination_version_conflict` (409, destination version mismatch), `operation_id_body_mismatch` (409, operation id reused with different request)' },
 };

@@ -117,6 +117,11 @@ export const SETTINGS_SCOPES = Object.freeze(['mine', 'household']);
  * test:settings-admin-gate liest genau diese Form aus dem Quelltext.
  */
 export const SETTINGS_SECTIONS = freezeEntries([
+  {
+    id: 'family-avatars', sheetId: 'family-avatars', scope: 'household',
+    labelKey: 'familyAvatar.title', descriptionKey: 'familyAvatar.description', options: [],
+    adminOnly: false, loader: () => import('/settings/pages/family-avatars.js'),
+  },
   // ── Konto ──────────────────────────────────────────────────────────────────
   {
     id: 'personal-account',
@@ -791,6 +796,12 @@ export const SETTINGS_LEAVES = freezeEntries([
   // (settingsSheetsForDomain sortiert nach Gruppe und Haushalts-Reihenfolge).
   { id: 'modules-active', domainId: 'modules', path: '/settings/modules/active', labelKey: 'settings.pageActiveModules', descriptionKey: 'settings.pageActiveModulesDescription', icon: 'toggle-right' },
   { id: 'modules-navigation', domainId: 'modules', path: '/settings/modules/navigation', labelKey: 'settings.pageNavigation', descriptionKey: 'settings.pageNavigationDescription', icon: 'panel-left' },
+  // Familien-Fork: das Avatar-Blatt ist ein Einstieg des Familien-Tabletts.
+  // Es haengt an KEINEM Modulrecht (wie die Navigation) und steht als
+  // `placement: 'end'` hinter den Modulblaettern: die Figuren eines Haushalts
+  // gehoeren zu jeder Person und zu jedem gekoppelten Display, aber sie sind
+  // kein Modul. Die zwei allgemeinen Blaetter bleiben die ersten (R14).
+  { id: 'family-avatars', domainId: 'modules', path: '/settings/avatars', labelKey: 'familyAvatar.title', descriptionKey: 'familyAvatar.description', icon: 'smile', placement: 'end' },
   { id: 'module-dashboard', domainId: 'modules', path: '/settings/modules/overview', labelKey: 'nav.dashboard', descriptionKey: 'settings.sheetDashboardDescription', icon: 'layout-dashboard', module: 'dashboard' },
   { id: 'module-calendar', domainId: 'modules', path: '/settings/modules/calendar', labelKey: 'nav.calendar', descriptionKey: 'settings.sheetCalendarDescription', icon: 'calendar', module: 'calendar' },
   // Direkt hinter dem Kalender (gleiches Modul, stabile Sortierung), eigene

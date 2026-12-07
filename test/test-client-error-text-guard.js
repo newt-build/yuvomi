@@ -126,6 +126,16 @@ const ALLOWED = new Map([
   ['server/routes/split-expenses.js -> sendWriteFailure', [1, 'gated on err.name === SplitInputError, the split rules\' own input errors']],
   ['server/services/document-deletion-lock.js -> sendDocumentDeletionConflict', [1, 'instanceof DocumentDeletionInProgressError']],
   ['server/services/document-links.js -> sendDocumentLinkRefusal', [1, 'instanceof DocumentLinkRefusedError']],
+  // Die Familie-Module des Forks (Familien-Tablett, Missioni, Propositi, Avatar,
+  // Timer): jede Route faengt NUR ihre eigene Fehlerklasse, deren `message`
+  // ein von ihr selbst formulierter Satz ist (kein Treiber-, kein
+  // Netzwerkfehler - alles andere faellt in den festen Satz daneben). Dieselbe
+  // Bauart wie WasteConflictError/SplitInputError oben.
+  ['server/routes/family-apps.js -> handle', [1, 'instanceof FamilyAppsError, the route\'s own refusal class']],
+  ['server/routes/family-avatars.js -> handle', [1, 'instanceof AvatarError, the route\'s own refusal class; everything else gets a fixed sentence']],
+  ['server/routes/family-timers.js -> handle', [1, 'instanceof TimerError, the route\'s own refusal class']],
+  ['server/routes/intentions.js -> handle', [1, 'instanceof IntentionError, the route\'s own refusal class']],
+  ['server/routes/missions.js -> handle', [1, 'instanceof MissionError, the route\'s own refusal class']],
 ]);
 
 /**

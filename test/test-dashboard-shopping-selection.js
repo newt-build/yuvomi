@@ -279,22 +279,22 @@ test('wer Einkauf nicht sehen darf, bekommt die leere Fassung - mit und ohne Aus
   }
 });
 
-test('ein gekoppeltes Display bekommt keinen Einkauf - auch nicht ueber die Auswahl der Haushaltsvorgabe', async () => {
-  // Das Display folgt der Vorgabe des Haushalts, sein Browser schickt deren
-  // `shopping_list` also mit (#1808 fuer `events_scope`). Es hat aber keinen
-  // Einkaufs-Scope: die Auswahl darf dort kein Feld fuellen.
+test('ein gekoppeltes Display liest den Einkauf wie jede Person - und schreibt ihn nicht', async () => {
+  // Familien-Fork (Entscheidung Gabry, 2026-11-14): das Wandtablett zeigt die
+  // Einkaufsliste (Kueche und Haushalt sind an der Wand nuetzlich; Preise dort
+  // sind keine geschuetzte Angabe). Der frueher hier gemessene Ausschluss ist
+  // damit aufgehoben - was bleibt, ist die Schreibsperre: die Liste kommt mit,
+  // aendern kann sie nur ein Mensch.
   const { DISPLAY_SCOPES } = await import('../server/services/display-accounts.js');
-  assert.ok(!DISPLAY_SCOPES.some((scope) => scope.startsWith('shopping:')), 'Vorbedingung: das Display hat keinen Einkaufs-Scope');
+  assert.ok(DISPLAY_SCOPES.some((scope) => scope === 'shopping:read'), 'Vorbedingung: das Display liest den Einkauf');
+  assert.ok(!DISPLAY_SCOPES.some((scope) => scope === 'shopping:write'), 'und schreibt ihn nicht');
   assert.deepEqual(tileNames(await getJson(query(GARTEN))), ['Garten'], 'Gegenprobe: ohne Display fuellt dieselbe Anfrage die Kachel');
   displayScopes = [...DISPLAY_SCOPES];
   try {
-    for (const path of ['/', query(GARTEN), query(GARTEN, FEST)]) {
-      const body = await getJson(path);
-      assert.deepEqual(body.shoppingLists, [], path);
-      assert.deepEqual(numbers(body), [0, 0], path);
-      assert.equal('shoppingTile' in body, false, path);
-      assert.ok(!JSON.stringify(body).includes('Garten'), `${path}: kein Listenname in der Antwort`);
-    }
+    const body = await getJson(query(GARTEN));
+    assert.deepEqual(tileNames(body), ['Garten'], 'die gewaehlte Liste kommt auch am Tablett an');
+    // Geschrieben wird nicht: die Schreibsperre steht als Scope-Aussage oben
+    // und wird von test:display-account an der Route gemessen.
   } finally {
     displayScopes = null;
   }

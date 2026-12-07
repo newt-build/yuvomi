@@ -605,10 +605,13 @@ function renderBreadcrumb() {
  */
 async function loadMembers() {
   return applyLatestMembersResponse(
-    () => Promise.all([api.get('/family/members'), api.get('/auth/users')]),
+    // Ein gekoppeltes Display darf das Kontenverzeichnis nicht lesen; die
+    // Mitgliederliste allein reicht der Seite. Ohne diesen Fallback braeche die
+    // gesamte Dokumentansicht an einem 403 des Verzeichnisses ab.
+    () => Promise.allSettled([api.get('/family/members'), api.get('/auth/users')]),
     ([members, directory]) => {
-      state.members = members.data || [];
-      state.directory = directory.data || [];
+      state.members = members?.status === 'fulfilled' ? (members.value.data || []) : [];
+      state.directory = directory?.status === 'fulfilled' ? (directory.value.data || []) : [];
     },
   );
 }
@@ -716,7 +719,11 @@ function expiryStatusOf(doc) {
 }
 
 function matchesPerson(doc) {
-  return !state.personId || doc.subject_user_id === state.personId;
+  if (!state.personId) return true;
+  const ids = Array.isArray(doc.subject_user_ids) && doc.subject_user_ids.length
+    ? doc.subject_user_ids
+    : (doc.subject_user_id ? [doc.subject_user_id] : []);
+  return ids.includes(state.personId);
 }
 
 function matchesExpiringSoon(doc) {
@@ -2354,10 +2361,33 @@ function documentSubject(doc) {
   };
 }
 
+/**
+ * Alle Personen, um die es geht: die neue Liste, sonst das einzelne Feld
+ * (aeltere Dokumente, die vor der Mehrfachauswahl angelegt wurden).
+ */
+function documentSubjects(doc) {
+  if (!doc) return [];
+  const ids = Array.isArray(doc.subject_user_ids) && doc.subject_user_ids.length
+    ? doc.subject_user_ids
+    : (doc.subject_user_id ? [doc.subject_user_id] : []);
+  const fromApi = new Map((doc.subjects ?? []).map((subject) => [subject.id, subject]));
+  return ids.map((id) => {
+    const member = state.members.find((value) => value.id === id);
+    const known = fromApi.get(id) ?? (doc.subject_user_id === id ? documentSubject(doc) : null);
+    return {
+      id,
+      display_name: known?.display_name ?? member?.display_name ?? '',
+      color: known?.color ?? member?.color ?? null,
+      avatar_data: member?.avatar_data ?? null,
+    };
+  });
+}
+
 function subjectMetaHtml(doc) {
-  const person = documentSubject(doc);
-  if (!person) return '';
-  return `<span class="document-subject-mark"><span aria-hidden="true">${renderAvatarStack([person], { size: 16, maxVisible: 1 })}</span><span class="document-subject-mark__name">${esc(person.display_name)}</span></span>`;
+  const people = documentSubjects(doc);
+  if (!people.length) return '';
+  const names = people.map((person) => person.display_name).filter(Boolean).join(', ');
+  return `<span class="document-subject-mark"><span aria-hidden="true">${renderAvatarStack(people, { size: 16, maxVisible: 3 })}</span><span class="document-subject-mark__name">${esc(names)}</span></span>`;
 }
 
 /* ORTSETIKETTEN SPRECHEN NEUTRAL, NICHT MIT EINER STATUSSTIMME (Critique
@@ -2832,14 +2862,13 @@ function memberOptions(selected = []) {
 
 /** Das Sichtbarkeitsfeld des Dokument-Dialogs. */
 function subjectPickerHtml(doc) {
-  const person = documentSubject(doc);
-  const people = withChosenPeople(state.members, person ? [person] : []);
+  const people = withChosenPeople(state.members, documentSubjects(doc));
   // Im Solo-Haushalt fragt die Auswahl nach etwas mit einer einzigen Antwort;
   // verborgen, nicht entfernt, dieselbe Regel wie "Wer kocht".
   const hidden = isSoloHousehold() && people.length <= 1;
   return `
     <div class="form-group document-subject"${hidden ? ' hidden' : ''}>
-      ${renderUserMultiSelect(people, person ? [person.id] : [], SUBJECT_INPUT, 'documents.subjectLabel', 'userMultiSelect.nobody')}
+      ${renderUserMultiSelect(people, documentSubjects(doc).map((person) => person.id), SUBJECT_INPUT, 'documents.subjectLabel', 'userMultiSelect.nobody')}
       <p class="document-form__hint">${esc(t('documents.subjectHint'))}</p>
       <p class="document-form__hint form-hint--warning" id="document-subject-access" role="status" hidden></p>
     </div>`;
@@ -2856,15 +2885,20 @@ function syncSubjectAccess(panel, doc) {
   const note = panel.querySelector('#document-subject-access');
   if (!note) return;
   const form = panel.querySelector('#document-form');
-  const personId = getSelectedUserIds(form, SUBJECT_INPUT)[0] ?? null;
+  const selected = getSelectedUserIds(form, SUBJECT_INPUT);
   const visibility = form.querySelector('#document-visibility').value;
-  const granted = visibility === 'restricted'
-    && [...form.querySelectorAll('.document-member-picker input:checked')].some((input) => Number(input.value) === personId);
-  const mayOpen = !personId || personId === (doc?.created_by ?? state.currentUserId) || visibility === 'family' || granted;
-  note.hidden = mayOpen;
-  if (mayOpen) return;
-  const name = withChosenPeople(state.members, doc ? [documentSubject(doc)].filter(Boolean) : [])
-    .find((member) => member.id === personId)?.display_name ?? '';
+  const grantedIds = new Set([...form.querySelectorAll('.document-member-picker input:checked')].map((input) => Number(input.value)));
+  // Jede gewaehlte Person muss das Dokument oeffnen koennen - die Warnung nennt
+  // die erste, bei der es nicht gilt.
+  const blocked = selected.find((personId) => !(
+    personId === (doc?.created_by ?? state.currentUserId)
+    || visibility === 'family'
+    || (visibility === 'restricted' && grantedIds.has(personId))
+  ));
+  note.hidden = blocked === undefined;
+  if (blocked === undefined) return;
+  const name = withChosenPeople(state.members, documentSubjects(doc))
+    .find((member) => member.id === blocked)?.display_name ?? '';
   note.textContent = t('documents.subjectNoAccess', { name });
 }
 
@@ -3072,7 +3106,7 @@ function openDocumentModal(doc = null) {
       const syncVisibility = () => { picker.hidden = visibility.value !== 'restricted'; };
       visibility.addEventListener('change', syncVisibility);
       syncVisibility();
-      bindUserMultiSelect(panel, SUBJECT_INPUT, { single: true });
+      bindUserMultiSelect(panel, SUBJECT_INPUT);
       form.addEventListener('change', () => syncSubjectAccess(panel, doc));
       syncSubjectAccess(panel, doc);
       bindDropzone(panel);
@@ -3728,7 +3762,7 @@ async function saveDocument(event, doc, panel) {
       expiry_reminder_days: expiresAt && form.querySelector('#document-expiry-reminder-days').value !== ''
         ? Number(form.querySelector('#document-expiry-reminder-days').value)
         : null,
-      subject_user_id: getSelectedUserIds(form, SUBJECT_INPUT)[0] ?? null,
+      subject_user_ids: getSelectedUserIds(form, SUBJECT_INPUT),
       allowed_member_ids: visibility === 'restricted'
         ? Array.from(form.querySelectorAll('.document-member-picker input:checked')).map((input) => Number(input.value))
         : [],

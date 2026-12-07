@@ -192,7 +192,12 @@ test('das Display liest genau die Module seiner Liste', async () => {
 
 test('jedes Modul ausserhalb der Liste ist gesperrt', async () => {
   const display = asDisplay(displayToken);
-  for (const path of ['/health/vitals', '/budget/entries', '/documents', '/notes', '/contacts']) {
+  // Familien-Fork (Entscheidung Gabry, 2026-11-14): das Tablett liest zusaetzlich
+  // Kueche, Haushalt, Papiere, Notizen, Suche, Missioni und Propositi - Dokumente
+  // nur haushaltsweite (`visibility = 'family'`, der Router filtert), Preise der
+  // Kueche sind an der Wand keine geschuetzte Angabe. Gesundheit, Geld und
+  // Kontaktdaten bleiben draussen.
+  for (const path of ['/health/vitals', '/budget/entries', '/contacts']) {
     const res = await display('GET', path);
     assert.equal(res.status, 403, `${path} muss gesperrt sein, war ${res.status}`);
     assert.match(String(res.body?.error), /scope/i, `${path} muss am Scope-Gate scheitern`);
@@ -380,9 +385,17 @@ test('die Rechte-Nutzlast traegt die Scope-Liste als Modulrechte', async () => {
   for (const key of ['calendar', 'tasks', 'rewards']) {
     assert.equal(modules[key], 'read', `${key} muss lesbar sein`);
   }
-  for (const key of ['budget', 'documents', 'health', 'notes', 'shopping', 'housekeeping']) {
+  for (const key of ['budget', 'health', 'housekeeping']) {
     assert.equal(modules[key], 'none', `${key} muss gesperrt sein`);
   }
+  // Familien-Fork: diese Module liest das Tablett seit 2026-11-14.
+  for (const key of ['documents', 'notes', 'shopping', 'meals', 'pantry', 'waste']) {
+    assert.ok(modules[key] === 'read', `${key} muss lesbar sein, war ${modules[key]}`);
+  }
+  // Missioni und Propositi sind keine Rechte-Module (wie die Suche): sie haengen
+  // an `tasks` und stehen als eigene Lesepfade im Display-Gate.
+  assert.equal((await asDisplay(displayToken)('GET', '/missions')).status, 200);
+  assert.equal((await asDisplay(displayToken)('GET', '/intentions')).status, 200);
   // `read` und nicht `write`: daran haengt, dass der Anlege-Knopf verschwindet.
   assert.ok(!Object.values(modules).includes('write'), 'ein Display schreibt in keinem Modul');
 });
@@ -432,8 +445,13 @@ test('gesperrte Module nehmen ihre Kacheln mit', async () => {
   // gesperrt und die Kacheln trotzdem sichtbar.
   const me = await asDisplay(displayToken)('GET', '/auth/me');
   const widgets = me.body.permissions.widgets;
-  for (const id of ['budget', 'notes', 'shopping', 'health']) {
+  for (const id of ['budget', 'health']) {
     assert.equal(widgets[id], 'none', `Kachel ${id} muss gesperrt sein`);
+  }
+  // Familien-Fork: Notizen und Einkauf sind am Tablett lesbar, ihre Kacheln
+  // folgen dem Modulrecht.
+  for (const id of ['notes', 'shopping']) {
+    assert.notEqual(widgets[id], 'none', `Kachel ${id} folgt dem Modulrecht`);
   }
 });
 
@@ -447,8 +465,11 @@ test('eine gespeicherte Rechtezeile kann ein Display nicht aufbohren', async () 
   `).run(String(displayId));
 
   const me = await asDisplay(displayToken)('GET', '/auth/me');
-  assert.equal(me.body.permissions.modules.documents, 'none', 'die gespeicherte Zeile wird ueberschrieben');
-  assert.equal((await asDisplay(displayToken)('GET', '/documents')).status, 403);
+  // Die gespeicherte Zeile wird ueberschrieben: das Display liest Dokumente
+  // (Familien-Fork), schreibt sie aber nicht - der Schreibwunsch faellt weg.
+  assert.equal(me.body.permissions.modules.documents, 'read', 'die gespeicherte Zeile wird ueberschrieben');
+  assert.equal((await asDisplay(displayToken)('GET', '/documents')).status, 200);
+  assert.equal((await asDisplay(displayToken)('POST', '/documents', { name: 'Vom Tablett' })).status, 403);
 
   db.prepare("DELETE FROM access_permissions WHERE subject_id = ? AND resource_key = 'documents'")
     .run(String(displayId));
@@ -705,7 +726,9 @@ test('ein gekoppeltes Display gewinnt gegen eine daneben liegende Sitzung', asyn
   const token = (await pair(issued.body.data.code)).token;
   const session = await login('admin', 'adminpass123');
 
-  const res = await fetch(`${BASE}/api/v1/documents`, {
+  // Der Marker ist ein Modul, das ein Display NICHT liest - Budget (Geld) ist
+  // seit der Familien-Entscheidung 2026-11-14 draussen, Dokumente nicht mehr.
+  const res = await fetch(`${BASE}/api/v1/budget/entries`, {
     headers: { Cookie: `${session.cookie}; ${DISPLAY_COOKIE}=${token}` },
   });
   assert.equal(res.status, 403, 'das Display-Credential fuehrt, nicht die Sitzung');
@@ -1172,8 +1195,8 @@ test('ein Display speichert keine Anordnung und folgt der Vorgabe des Haushalts 
   assert.equal(eigene.status, 403, 'das Tablett schreibt keine Einstellungen');
   assert.deepEqual((await display('GET', '/preferences')).body.data.dashboard_widgets, vorher,
     'und es ist auch nichts geschrieben worden');
-  // Die Suche im selben Kopf ist derselbe Fall.
-  assert.equal((await display('GET', '/search?q=milch')).status, 403);
+  // Ein anderes Modul, das ein Display nicht liest, ist derselbe Fall (Geld).
+  assert.equal((await display('GET', '/budget/entries')).status, 403);
 
   // DER WEG, DER GEHT: ein Administrator setzt die Vorgabe des Haushalts, und
   // das Tablett folgt ihr, weil es nie etwas Eigenes gespeichert hat.
@@ -1257,7 +1280,10 @@ test('der Hinweis in den Einstellungen nennt genau die Bereiche, die ein Display
   // steht absichtlich als Literal da: kommt ein Scope dazu oder faellt einer
   // weg, wird dieser Fall rot und fragt, ob docs/SPEC.md (Display Accounts) und
   // der CHANGELOG die neue Menge nennen. Der Hinweis selbst zieht von allein nach.
-  const BEREICHE = ['calendar', 'tasks', 'rewards', 'weather'];
+  // Familien-Fork (2026-11-14): Kueche, Haushalt, Papiere und Notizen sind am
+  // Tablett lesbar und stehen deshalb auch im Hinweis.
+  const BEREICHE = ['calendar', 'tasks', 'rewards', 'weather',
+    'documents', 'meals', 'shopping', 'pantry', 'waste', 'notes'];
   const { DISPLAY_AREA_MODULES } = await import('../server/display-scopes.js');
 
   const liste = await admin('GET', '/displays');
@@ -1267,7 +1293,10 @@ test('der Hinweis in den Einstellungen nennt genau die Bereiche, die ein Display
   // Aus den Scopes abgeleitet, nicht daneben gepflegt: jedes Lesemodul ausser
   // der Uebersicht selbst, und nichts sonst.
   assert.deepEqual(
-    DISPLAY_SCOPES.filter((s) => s.endsWith(':read')).map((s) => s.split(':')[0]).filter((k) => k !== 'dashboard'),
+    DISPLAY_SCOPES.filter((s) => s.endsWith(':read')).map((s) => s.split(':')[0])
+      // Die Uebersicht und die Suche sind keine BEREICHE: das eine ist die Wand
+      // selbst, das andere ein Werkzeug (server/display-scopes.js).
+      .filter((k) => k !== 'dashboard' && k !== 'search'),
     BEREICHE,
   );
   assert.ok(DISPLAY_SCOPES.includes('dashboard:read'), 'Vorbedingung: die Uebersicht ist ein Scope - und wird trotzdem nicht aufgezaehlt');

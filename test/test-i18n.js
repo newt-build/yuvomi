@@ -696,7 +696,11 @@ test('kein String im Frontend-JS traegt einen Gedankenstrich', async () => {
   const { withoutCommentsKeepingLines } = await import('./source-text.js');
   const root = new URL('../public/', import.meta.url);
   const files = readdirSync(root, { recursive: true })
-    .filter((f) => f.endsWith('.js') && !f.startsWith('vendor/'));
+    // GEBUENDELTE FREMD-APPS WIE `apps/logopedia/assets/`: derselbe Grund wie
+    // `vendor/` - das sind nicht unsere Texte, sie kommen als gebautes Bundle
+    // aus einem anderen Projekt und werden hier nur ausgeliefert. Ein Strich
+    // darin ist kein Verstoss gegen diese Stilregel.
+    .filter((f) => f.endsWith('.js') && !f.startsWith('vendor/') && !f.startsWith('apps/'));
   assert.ok(files.length > 100, `zu wenige Dateien gelesen: ${files.length}`);
   const hits = [];
   for (const file of files) {

@@ -229,7 +229,9 @@ test('die Blaetter verteilen sich wie beschlossen auf drei Bereiche, je Modul ei
   // installieren ist eine Handlung im Modul-Bereich, kein Modul - deshalb ein
   // Blatt ohne `module`, aber in derselben Domaene.
   // R23 D14: die Kalender-Synchronisation ist ein eigenes Blatt (vorher 16).
-  assert.deepEqual(perDomain, { personal: 5, admin: 8, modules: 17 });
+  // Familien-Fork: das Avatar-Blatt (family-avatars) kommt im Modul-Bereich
+  // dazu - eine View des Familien-Tabletts, kein neues Modul.
+  assert.deepEqual(perDomain, { personal: 5, admin: 8, modules: 18 });
   assert.deepEqual(SETTINGS_DOMAINS.map((domain) => domain.id), ['personal', 'admin', 'modules']);
   // Jedes Blatt haengt an einem existierenden Bereich, jeder Abschnitt an
   // einem existierenden Blatt, und kein Blatt ist leer.
@@ -3108,7 +3110,9 @@ test('S2: kein Link in App, Server oder Uebersetzung zeigt auf eine Adresse von 
   const moved = new Set(RENAMED_SETTINGS_SOURCE_PATHS);
   const current = new Set(SETTINGS_LEAVES.map((leaf) => leaf.path));
   const roots = ['../public/', '../server/'];
-  const skip = /\/(vendor|node_modules)\/|\/public\/settings\/registry\.js$|\/public\/sw\.js$/;
+  // `pages/family-avatars.js` IMPORTIERT den Abschnitt aus settings/pages/ -
+  // das ist ein Modulpfad, kein Link auf ein Blatt.
+  const skip = /\/(vendor|node_modules)\/|\/public\/settings\/registry\.js$|\/public\/sw\.js$|\/public\/pages\/family-avatars\.js$/;
   const withoutComments = (text) => text
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
@@ -3474,8 +3478,10 @@ test('R14: Modulblaetter stehen in der Reihenfolge der Seitenleiste', async () =
   // R19 (Ulas 2026-10-16): Planen = Kalender, Aufgaben, Belohnungen, Notizen,
   // Schichtplan. Notizen haben kein eigenes Modulblatt.
   // R23 D14: die Kalender-Synchronisation steht als zweites Blatt des Kalenders direkt dahinter.
+  // Familien-Fork: `family-avatars` ist ein modulfreies Blatt mit
+  // `placement: 'end'` - es steht hinter den Modulblaettern (vor dem Anlegen).
   assert.deepEqual(mods, ['dashboard', 'calendar', 'calendar', 'tasks', 'rewards', 'schedule', 'kitchen', 'housekeeping', 'waste', 'documents',
-    'inventory', 'contacts', 'health', 'budget'], 'ohne eigene Anordnung genau wie die Seitenleiste (gemessen 1440)');
+    'inventory', 'contacts', 'health', 'budget', 'family-avatars'], 'ohne eigene Anordnung genau wie die Seitenleiste (gemessen 1440)');
   const pos = (id) => mods.indexOf(id);
   assert.equal(mods[0], 'dashboard', 'die Uebersicht fuehrt wie in der Seitenleiste');
   assert.ok(pos('tasks') < pos('kitchen') && pos('kitchen') < pos('contacts') && pos('contacts') < pos('budget'),
@@ -3696,7 +3702,9 @@ test('#1607: ein Modulblatt folgt dem Modulrecht - none blendet aus, read bleibt
 
     // Ein Blatt ohne Modul (Navigation) haengt an keinem Recht.
     setPermissions({ admin: false, modules: Object.fromEntries(gated.map((leaf) => [leaf.module, 'none'])) });
-    assert.deepEqual(sheetIds(), ['modules-navigation'], 'ohne jedes Modulrecht bleibt genau das modulfreie Blatt');
+    //Familien-Fork: das Avatar-Blatt haengt an keinem Modulrecht; es bleibt
+    // wie die Navigation fuer jede Person stehen.
+    assert.deepEqual(sheetIds(), ['modules-navigation', 'family-avatars'], 'ohne jedes Modulrecht bleiben die modulfreien Blaetter');
 
     // Ein Admin ist nie eingeschraenkt, was auch immer in der Tabelle steht.
     setPermissions({ admin: true, modules: { health: 'none' } });
