@@ -12458,7 +12458,7 @@ const MIGRATIONS = [
     // naechste freie Nummer; Logopedia (#2) rebast danach und nimmt 297. Nicht
     // die Nummer einer bereits ausgelieferten Migration aendern.
     foreignKeysOff: true,
-    up(db) {
+    up(/** @type {any} */ db) {
       db.exec(`
         CREATE TABLE users_new (
           id            INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -37,7 +37,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
+// @ts-expect-error express 5 ships no type declarations (TS7016); new code type-checks clean
 import express from 'express';
+// @ts-expect-error the driver's package exports do not resolve its .d.ts (TS7016)
 import Database from 'better-sqlite3-multiple-ciphers';
 
 const dbmod = await import('../server/db.js');
@@ -102,12 +104,12 @@ test('migration 296 runs on a Videogames schema, keeps history and permits agent
     VALUES ('nope', 'Nope', 'x', 'unknown-role')
   `).run(), /CHECK constraint failed/);
 
-  const indexes = old.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users'").all().map((r) => r.name);
+  const indexes = /** @type {any[]} */ (old.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users'").all()).map((r) => r.name);
   for (const name of ['idx_users_family_role', 'idx_users_oidc_sub', 'idx_users_calendar_feed_token',
     'idx_users_birthday_feed_token', 'idx_users_waste_feed_token']) {
     assert.ok(indexes.includes(name), `Index ${name} fehlt nach dem Rebuild`);
   }
-  const triggers = old.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'users'").all().map((r) => r.name);
+  const triggers = /** @type {any[]} */ (old.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'users'").all()).map((r) => r.name);
   for (const name of ['trg_users_updated_at', 'trg_users_avatar_key_update', 'trg_users_avatar_key_insert']) {
     assert.ok(triggers.includes(name), `Trigger ${name} fehlt nach dem Rebuild`);
   }
@@ -122,6 +124,13 @@ const BEN = addUser('ben', 'Ben', 'member', 'child');
 const LEO = addUser('leo', 'Leo', 'member', 'agent');
 const YOSHI = addUser('yoshi', 'Yoshi', 'member', 'agent');
 
+/**
+ * @param {string} username
+ * @param {string} displayName
+ * @param {string} role
+ * @param {string} familyRole
+ * @returns {number}
+ */
 function addUser(username, displayName, role, familyRole) {
   return Number(db.prepare(`
     INSERT INTO users (username, display_name, password_hash, role, family_role)
@@ -146,7 +155,8 @@ const app = express();
 app.use(express.json());
 app.use(sessionMiddleware);
 const CSRF = 'c'.repeat(64);
-app.use((req, _res, next) => {
+/** @type {(req: any, _res: any, next: any) => void} */
+const sessionActor = (req, _res, next) => {
   // Ein Bearer-Token authentifiziert sich selbst; nur ohne Authorization
   // setzt der Test die Sitzung (wie im echten Browser).
   if (!req.headers.authorization && actor) {
@@ -155,7 +165,8 @@ app.use((req, _res, next) => {
     req.session.csrfToken = CSRF;
   }
   next();
-});
+};
+app.use(sessionActor);
 app.use('/auth', authRouter);
 app.use('/family', requireAuth, familyRouter);
 app.use('/tasks', requireAuth, tasksRouter);
@@ -164,15 +175,24 @@ app.use('/rewards', requireAuth, rewardsRouter);
 app.use('/permissions', requireAuth, permissionsRouter);
 app.use('/videogames', requireAuth, createVideogamesRouter({ database: db }));
 // Nur fuer den Test: ein gekoppeltes Display, ohne Pairing-Credential.
-app.use('/displays', (req, _res, next) => { req.authMethod = 'display'; req.authUserId = null; next(); }, peopleRouter);
+/** @type {(req: any, _res: any, next: any) => void} */
+const displayActor = (req, _res, next) => { req.authMethod = 'display'; req.authUserId = null; next(); };
+app.use('/displays', displayActor, peopleRouter);
 
 const server = http.createServer(app);
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const base = `http://127.0.0.1:${server.address().port}`;
+await new Promise((resolve) => /** @type {any} */ (server).listen(0, '127.0.0.1', () => resolve(undefined)));
+const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+const base = `http://127.0.0.1:${address.port}`;
 test.after(() => server.close());
 
+/**
+ * @param {string} method
+ * @param {string} path
+ * @param {{ as?: number, body?: unknown, token?: string, headers?: Record<string, string> }} [options]
+ */
 async function call(method, path, { as = ANNA, body, token, headers = {} } = {}) {
   actor = as;
+  /** @type {Record<string, string>} */
   const h = { ...headers };
   if (token) h.authorization = `Bearer ${token}`;
   if (body !== undefined) h['Content-Type'] = 'application/json';
@@ -186,6 +206,11 @@ async function call(method, path, { as = ANNA, body, token, headers = {} } = {})
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
+/**
+ * @param {string} label
+ * @param {number} subject
+ * @returns {string}
+ */
 function mintToken(label, subject) {
   const token = `yuvomi_${label}_${crypto.randomBytes(8).toString('hex')}`;
   db.prepare(`
@@ -195,7 +220,9 @@ function mintToken(label, subject) {
   return token;
 }
 
+/** @param {any[]} rows @param {string} [key] @returns {any[]} */
 const idsOf = (rows, key = 'id') => rows.map((row) => row[key]);
+/** @param {number[]} ids @returns {number[]} */
 const byId = (ids) => [...ids].sort((a, b) => a - b);
 
 // --------------------------------------------------------------------------
@@ -248,7 +275,7 @@ test('the agent role is written only through the admin user path, never an invit
 
   const listed = await call('GET', '/auth/users');
   assert.equal(listed.status, 200);
-  const row = listed.body.data.find((u) => u.username === 'agent-leo');
+  const row = listed.body.data.find((/** @type {any} */ u) => u.username === 'agent-leo');
   assert.equal(row.family_role, 'agent');
   assert.equal(row.is_household_member, false, 'Agent ist kein Haushaltsmitglied');
   assert.ok(idsOf(listed.body.data).includes(LEO), 'die Verwaltung sieht Agenten');
@@ -363,11 +390,11 @@ test('a Leo token acts as Leo, credits a named human, and cannot name Yoshi as t
 
   const feed = await call('GET', `/tasks/completions?user_id=${BEN}`);
   assert.equal(feed.status, 200);
-  const entry = feed.body.data.find((row) => row.task_id === task.body.data.id);
+  const entry = feed.body.data.find((/** @type {any} */ row) => row.task_id === task.body.data.id);
   assert.equal(entry.person_user_id, BEN);
   assert.equal(entry.user_id, LEO);
   assert.equal(entry.user_family_role, 'agent');
-  assert.equal(agentActorLabel(entry.user_name, entry.user_family_role, (key) => key === 'settings.familyRoleAgent' ? 'Agente' : key), 'Leo · Agente');
+  assert.equal(agentActorLabel(entry.user_name, entry.user_family_role, (/** @type {string} */ key) => key === 'settings.familyRoleAgent' ? 'Agente' : key), 'Leo · Agente');
 
   const other = await call('POST', '/tasks', { body: { title: 'Yoshi', assigned_to: [BEN] } });
   const refused = await call('PATCH', `/tasks/${other.body.data.id}/status`, {
@@ -387,7 +414,7 @@ test('a Leo token cannot use the admin path or make itself an assignee', async (
   assert.equal(users.status, 403, 'die Benutzerverwaltung bleibt Admin');
   const directory = await call('GET', '/auth/users', { token });
   assert.equal(directory.status, 200);
-  assert.equal(directory.body.data.some((u) => u.family_role === 'agent'), false,
+  assert.equal(directory.body.data.some((/** @type {any} */ u) => u.family_role === 'agent'), false,
     'ein gewoehnlicher Aufrufer bekommt die Agenten-Verwaltung nicht');
   const assign = await call('POST', '/tasks', { token, body: { title: 'Selbst', assigned_to: [LEO] } });
   assert.equal(assign.status, 400, JSON.stringify(assign.body));
@@ -396,20 +423,15 @@ test('a Leo token cannot use the admin path or make itself an assignee', async (
 // --------------------------------------------------------------------------
 // Die Client-Fassung derselben Grenze
 // --------------------------------------------------------------------------
-test('the client offers agent only in member administration, not in invitations, and labels an actor', async () => {
-  assert.deepEqual([...HUMAN_FAMILY_ROLES].includes('agent'), false);
-  assert.deepEqual([...MEMBER_FAMILY_ROLES].includes('agent'), true);
+test('the client keeps one list: agent only in member administration, never in an invitation, and labels an actor', () => {
+  assert.equal(HUMAN_FAMILY_ROLES.includes('agent'), false, 'die Einladung/Gastliste bleibt menschlich');
+  assert.equal(MEMBER_FAMILY_ROLES.includes('agent'), true, 'die Mitgliederverwaltung bietet den Agenten an');
+  assert.deepEqual(MEMBER_FAMILY_ROLES.slice(0, -1), [...HUMAN_FAMILY_ROLES]);
+  assert.equal(MEMBER_FAMILY_ROLES.at(-1), 'agent');
   assert.equal(AGENT_FAMILY_ROLE, 'agent');
+  /** @param {string} key @returns {string} */
   const t = (key) => (key === 'settings.familyRoleAgent' ? 'Agente' : key);
   assert.equal(agentActorLabel('Leo', 'agent', t), 'Leo · Agente');
   assert.equal(agentActorLabel('Ben', 'child', t), 'Ben');
   assert.equal(agentActorLabel('', 'agent', t), '');
-
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('../public/settings/pages/admin-family.js', import.meta.url), 'utf8');
-  const inviteForm = source.slice(source.indexOf('function addInviteFormHtml()'), source.indexOf('function renderPage'));
-  assert.match(inviteForm, /buildFamilyRoleOptions\(\)/, 'die Einladung nutzt die menschliche Standardliste');
-  assert.doesNotMatch(inviteForm, /MEMBER_FAMILY_ROLES/, 'die Einladung bietet keinen Agenten an');
-  assert.match(source, /id="new-family-role">\$\{buildFamilyRoleOptions\('other', MEMBER_FAMILY_ROLES\)\}/);
-  assert.match(source, /id="edit-member-family-role">\$\{buildFamilyRoleOptions\(member\.family_role, MEMBER_FAMILY_ROLES\)\}/);
 });

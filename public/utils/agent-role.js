@@ -24,8 +24,11 @@ export const HUMAN_FAMILY_ROLES = Object.freeze([
 /** Rollen, die die administrative Mitgliederverwaltung anbietet (Mensch + Agent). */
 export const MEMBER_FAMILY_ROLES = Object.freeze([...HUMAN_FAMILY_ROLES, AGENT_FAMILY_ROLE]);
 
-/** Ist diese Familienrolle die nicht-menschliche? */
-export function isAgentRole(role) {
+/**
+ * Ist diese Familienrolle die nicht-menschliche?
+ * @param {string} role
+ */
+function isAgentRole(role) {
   return role === AGENT_FAMILY_ROLE;
 }
 

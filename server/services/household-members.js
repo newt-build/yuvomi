@@ -126,7 +126,11 @@ export function agentAccountSql(alias) {
   return `${a}.family_role = '${AGENT_FAMILY_ROLE}'`;
 }
 
-/** Ist dieses Konto ein Agent? Die Einzelfrage zu `agentAccountSql()`. */
+/**
+ * Ist dieses Konto ein Agent? Die Einzelfrage zu `agentAccountSql()`.
+ * @param {number} userId
+ * @param {{ db?: object }} [options]
+ */
 export function isAgentAccount(userId, { db } = {}) {
   const database = db || dbModule.get();
   return Boolean(database.prepare(
