@@ -242,14 +242,88 @@ test('the build stage copies every file the Vite config imports, before npm run 
  * Befehl, den die eigene Anleitung nennt, ist Teil der Zusage - und ein
  * fehlender COPY ist genau die Sorte Fehler, die kein Node-Test sieht.
  */
-test('the release image ships the documented videogames import command', () => {
-  const script = packageJson.scripts?.['import:videogames'] ?? '';
-  assert.match(script, /scripts\/import-videogames\.mjs/, 'package.json points the command at the script');
-  assert.match(
-    dockerfile,
-    /^COPY scripts\/import-videogames\.mjs \.\/scripts\/\s*$/m,
-    'the runtime stage copies scripts/import-videogames.mjs - without it the documented command cannot run in the image',
-  );
+/**
+ * DER STAGE-FEHLER, DREIMAL UEBERSEHEN (2026-12-07). `COPY scripts/x` irgendwo
+ * im Dockerfile heisst NICHT, dass die Datei im Image liegt: der Build laeuft in
+ * Stages, und nur die LETZTE landet im Container. Die erste Fassung der Zusage
+ * (PR #4) copierte den Import in die Build-Stage - der Text war da, das Image
+ * hatte /app/scripts/import-videogames.mjs nie. Diese Probe liest das Dockerfile
+ * deshalb PER STAGE: die letzte FROM ist das Image, und jedes Skript, das ein
+ * paketierter Befehl nennt, muss in DIESER Stage ankommen (und im Build-Kontext
+ * sein, siehe der .dockerignore-Test darunter).
+ *
+ * @param {string} source
+ * @returns {{ alias: string|null, text: string }[]}
+ */
+function dockerStages(source) {
+  const stages = [];
+  for (const line of String(source).split('\n')) {
+    const from = /^FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(line);
+    if (from) { stages.push({ alias: from[2] ?? null, text: '' }); continue; }
+    if (stages.length) stages[stages.length - 1].text += `${line}\n`;
+  }
+  return stages;
+}
+
+/**
+ * Die Quellpfade aller COPY-Anweisungen einer Stage, in Zielpfade des Images
+ * umgeschrieben (`/app/scripts/x` → `scripts/x`).
+ * @param {string} text
+ * @returns {string[]}
+ */
+function copiedPaths(text) {
+  const out = [];
+  for (const match of String(text).matchAll(/^COPY\s+(.*)$/gm)) {
+    const words = match[1].trim().split(/\s+/).filter((word) => !word.startsWith('--'));
+    if (words.length < 2) continue;
+    for (const src of words.slice(0, -1)) out.push(src.replace(/^\/app\//, ''));
+  }
+  return out;
+}
+
+/**
+ * Ob `file` in dieser Stage ankommt: exakt, ueber ein kopiertes Verzeichnis
+ * (`scripts/`) oder aus der Build-Stage (`COPY --from=build /app/scripts/…`).
+ * @param {string} text
+ * @param {string} file
+ * @returns {boolean}
+ */
+function stageCopies(text, file) {
+  return copiedPaths(text).some((src) => {
+    const clean = src.replace(/\/+$/, '');
+    return file === clean || file.startsWith(`${clean}/`);
+  });
+}
+
+test('the runtime stage ships every script a packaged command names', () => {
+  const stages = dockerStages(dockerfile);
+  assert.ok(stages.length >= 2, `nur ${stages.length} Stage(s) im Dockerfile gefunden - der Leser greift nicht mehr`);
+  const runtime = stages.at(-1) ?? { alias: null, text: '' };
+  const scripts = Object.entries(packageJson.scripts ?? {})
+    .flatMap(([, command]) => [...String(command).matchAll(/(scripts\/[\w.-]+)/g)].map((m) => m[1]));
+  // Nur Befehle, die im IMAGE laufen sollen: test/build/dev/check brauchen den
+  // Build-Baum, nicht den Container. `import:videogames` ist der Betreiber-
+  // befehl aus docs/family/deploy.md.
+  const packaged = [...new Set(scripts)].filter((file) => file === 'scripts/import-videogames.mjs');
+  assert.ok(packaged.length > 0, 'package.json nennt keinen Betreiber-Befehl unter scripts/ - die Probe misst nichts');
+  const missing = packaged.filter((file) => !stageCopies(runtime.text, file));
+  assert.deepEqual(missing, [],
+    `Diese Skripte nennt package.json, aber die LETZTE Dockerfile-Stage kopiert sie nicht - `
+    + `sie fehlen im Image (COPY in einer frueheren Stage erreicht /app nie):\n  ${missing.join('\n  ')}`);
+  // Die zweite Datei, die nur zur Laufzeit gebraucht wird: der Dependency-Check.
+  assert.ok(stageCopies(runtime.text, 'scripts/check-runtime-deps.mjs'),
+    'check-runtime-deps.mjs liegt ebenfalls nur in der Runtime-Stage - die Probe soll die Nachbardatei mitsehen');
+  assert.equal(copiedPaths(stages[0]?.text ?? '').includes('scripts/import-videogames.mjs'), false,
+    'der Import gehoert nicht in die Build-Stage - dort braucht ihn niemand');
+
+  // GEGENPROBE, genau der ausgelieferte Fehler: COPY nur in der Build-Stage.
+  const regression = dockerfile
+    .replace(/^COPY scripts\/import-videogames\.mjs \.\/scripts\/\s*$/m, '')
+    .replace(/^(FROM .*AS build)$/m, '$1\nCOPY scripts/import-videogames.mjs ./scripts/');
+  assert.deepEqual(dockerStages(regression).length, stages.length);
+  const regressionRuntime = dockerStages(regression).at(-1) ?? { alias: null, text: '' };
+  assert.equal(stageCopies(regressionRuntime.text, 'scripts/import-videogames.mjs'), false,
+    'die Probe muss den Build-Stage-Fehler als fehlend im Image melden');
 });
 
 /**
