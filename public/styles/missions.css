@@ -1,0 +1,36 @@
+/* Missioni: obiettivi e serie. Punti opzionali, quindi il badge "solo serie" e' neutro. */
+.ms { display: grid; gap: 1rem; padding: 1rem; padding-bottom: 6rem; max-width: 70rem; margin-inline: auto; }
+.ms h2, .ms p { margin: 0; }
+.ms__tabs { display: flex; gap: .5rem; }
+.ms__tabs button { flex: 1 1 auto; min-height: 3rem; border: 1px solid var(--color-border, #dedbd4); border-radius: .75rem; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.ms__tabs button[aria-selected="true"] { background: var(--color-primary, #5b32d6); color: #fff; border-color: transparent; }
+.ms__people { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; }
+.ms__person { display: inline-flex; align-items: center; gap: .5rem; min-height: 3rem; padding: .4rem .9rem; border: 2px solid var(--color-border, #dedbd4); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.ms__person[aria-pressed="true"] { border-color: var(--color-primary, #5b32d6); }
+.ms__person img { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; }
+.ms__list { display: grid; gap: .75rem; }
+.ms__card { display: grid; gap: .5rem; padding: 1rem; border: 1px solid var(--color-border, #dedbd4); border-radius: 1rem; background: var(--color-surface, #fff); }
+.ms__card--nopoints { background: color-mix(in srgb, var(--color-primary, #5b32d6) 4%, var(--color-surface, #fff)); }
+.ms__card header { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.ms__card h2 { font-size: 1.15rem; }
+.ms__badge { font-size: .78rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; background: color-mix(in srgb, var(--color-primary, #5b32d6) 12%, transparent); }
+.ms__card--nopoints .ms__badge { background: transparent; border: 1px dashed var(--color-border, #dedbd4); }
+.ms__meta, .ms__hint { color: var(--color-text-muted, #5b6472); font-size: .85rem; }
+.ms__streak { font-weight: 700; }
+.ms__done { min-height: 3.25rem; width: 100%; }
+.ms__new { border: 1px dashed var(--color-border, #dedbd4); border-radius: 1rem; padding: .75rem 1rem; }
+.ms__new summary { cursor: pointer; font-weight: 700; }
+.ms__form { display: grid; gap: .75rem; margin-top: .75rem; }
+.ms__form label { display: grid; gap: .25rem; font-size: .9rem; }
+.ms__form input, .ms__form select, .ms__form textarea { min-height: 2.75rem; padding: .5rem; border: 1px solid var(--color-border, #dedbd4); border-radius: .6rem; background: var(--color-surface, #fff); color: inherit; font: inherit; }
+.ms__row { display: flex; gap: .75rem; flex-wrap: wrap; }
+.ms__row > label { flex: 1 1 10rem; }
+.ms__check { display: flex !important; align-items: center; gap: .5rem; min-height: 2.75rem; }
+.ms__subjects { border: 1px solid var(--color-border, #dedbd4); border-radius: .75rem; padding: .5rem .75rem; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.ms__days { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: 0; }
+.ms__day { display: flex !important; align-items: center; gap: .3rem; }
+.ms__rule { border-top: 1px solid var(--color-border, #dedbd4); padding-top: .5rem; }
+.ms__rule summary { cursor: pointer; }
+.ms__paused { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem 0; }
+.ms__empty { color: var(--color-text-muted, #5b6472); }
+.ms__message:not(:empty) { padding: .6rem .75rem; border: 1px solid var(--color-primary, #5b32d6); border-radius: .6rem; }

@@ -7062,7 +7062,20 @@
         "errorLocationExists": "هذا الموقع موجود هنا بالفعل. اختر اسمًا آخر.",
         "errorLocationGone": "هذا الموقع لم يعد موجودًا.",
         "errorCategoryGone": "هذه الفئة لم تعد موجودة.",
-        "editItem": "تعديل الغرض"
+        "editItem": "تعديل الغرض",
+        "kindLabel": "النوع",
+        "kindItem": "عنصر",
+        "kindContainer": "حاوية",
+        "noContainer": "بدون حاوية",
+        "containerLabel": "حاوية",
+        "locationInheritedHint": "الموقع موروث من {container}: {location}",
+        "containerNotEmpty": "لا تزال الحاوية تحتوي على {count} عنصر.",
+        "containerDetachConfirm": "حذف الحاوية وترك العناصر بداخلها بدون حاوية؟",
+        "inContainer": "في {container}",
+        "containerChildren": "{count} عنصر بداخلها",
+        "quantityLabel": "الكمية",
+        "tagsLabel": "الوسوم",
+        "tagsHint": "مفصولة بفواصل، مثل Costruzioni، Giocattoli"
     },
     "documentAttach": {
         "label": "المرفقات",
@@ -7404,5 +7417,15 @@
         "body": "يحتاج Yuvomi إلى بعض الميزات التي لا يدعمها هذا المتصفح بعد. بياناتك لا تتأثر بذلك.",
         "versions": "يعمل Yuvomi بدءًا من Chrome وEdge {{chrome}} وFirefox {{firefox}} وSafari {{safari}}، وعلى iPhone وiPad بدءًا من iOS {{ios}}.",
         "action": "حدّث المتصفح أو الجهاز ثم أعد المحاولة. إن لم يكن ذلك ممكنًا، افتح Yuvomi في متصفح آخر."
+    },
+    "familyTimer": {
+        "title": "المؤقتات"
+    },
+    "missions": {
+        "title": "المهمات"
+    },
+    "familyAvatar": {
+        "title": "الصور الرمزية",
+        "description": "اختر الشخصيات وحدّث صور الملف الشخصي للأسرة."
     }
 }

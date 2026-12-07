@@ -47,7 +47,7 @@
 
 import { localCalendarColorSql, localCalendarIdSql } from './local-calendars.js';
 
-import { expandRecurringEvents, loadEventExceptions, MAX_EXPANSION_ITERATIONS } from './calendar-events.js';
+import { expandRecurringEvents, loadEventExceptions, loadEventRdates, MAX_EXPANSION_ITERATIONS } from './calendar-events.js';
 import { modulesLeftOut, notBirthdayEventSql } from './household-modules.js';
 import { eventProjectionSql, resolveProjectedEventRows } from './calendar-event-reader.js';
 import { notCancelledEventSql } from './reminder-deleted-occurrence.js';
@@ -154,7 +154,7 @@ function eventStartDateKey(event, tz) {
  *
  * @returns {string|null} YYYY-MM-DD oder null
  */
-export function nextEventDate(event, todayKey, exceptions = null, { graceDays = 0, tz = householdTimeZone(null) } = {}) {
+export function nextEventDate(event, todayKey, exceptions = null, { graceDays = 0, tz = householdTimeZone(null), rdates = null } = {}) {
   const startKey = eventStartDateKey(event, tz);
   if (!startKey) return null;
   if (!event.recurrence_rule) {
@@ -205,6 +205,7 @@ export function nextEventDate(event, todayKey, exceptions = null, { graceDays = 
         maxIterations: MAX_EXPANSION_ITERATIONS,
         maxOccurrencesPerSeries: 1,
         resumeNear: floor,
+        rdatesByEvent: rdates ? new Map([[event.id, rdates]]) : null,
         occurrenceFilter: (instance) => householdDayOf(instance.start_datetime) >= todayKey,
       },
     );
@@ -362,6 +363,10 @@ function eventCountdowns(d, { userId, todayKey, graceDays, hidden }) {
     d,
     rows.filter((e) => e.recurrence_rule).map((e) => e.id),
   );
+  const rdatesByEvent = loadEventRdates(
+    d,
+    rows.filter((e) => e.recurrence_rule).map((e) => e.id),
+  );
   const resolvedRows = resolveProjectedEventRows(d, rows, { lightweight: true });
 
   const out = [];
@@ -373,6 +378,7 @@ function eventCountdowns(d, { userId, todayKey, graceDays, hidden }) {
       ? { ...row, recurrence_rule: null }
       : row;
     const date = nextEventDate(countdownEvent, todayKey, exceptionsByEvent.get(row.id) ?? null, {
+      rdates: rdatesByEvent.get(row.id) ?? null,
       graceDays, tz,
     });
     if (!date) continue;

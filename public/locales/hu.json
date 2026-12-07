@@ -6562,7 +6562,20 @@
         "errorLocationExists": "Ez a hely már létezik itt. Válassz másik nevet.",
         "errorLocationGone": "Ez a hely már nem létezik.",
         "errorCategoryGone": "Ez a kategória már nem létezik.",
-        "editItem": "Tárgy szerkesztése"
+        "editItem": "Tárgy szerkesztése",
+        "kindLabel": "Fajta",
+        "kindItem": "Tárgy",
+        "kindContainer": "Tároló",
+        "noContainer": "Nincs tároló",
+        "containerLabel": "Tároló",
+        "locationInheritedHint": "Hely örökölve innen: {container}: {location}",
+        "containerNotEmpty": "A tárolóban még {count} tárgy van.",
+        "containerDetachConfirm": "Törlöd a tárolót, és a benne lévő tárgyak tároló nélkül maradnak?",
+        "inContainer": "itt: {container}",
+        "containerChildren": "{count} tárgy benne",
+        "quantityLabel": "Mennyiség",
+        "tagsLabel": "Címkék",
+        "tagsHint": "Vesszővel elválasztva, pl. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Mellékletek",
@@ -6889,5 +6902,15 @@
         "body": "A Yuvominak szüksége van néhány funkcióra, amelyet ez a böngésző még nem ismer. Az adataidat ez nem érinti.",
         "versions": "A Yuvomi Chrome és Edge {{chrome}}, Firefox {{firefox}} és Safari {{safari}} verziótól fut, iPhone-on és iPaden iOS {{ios}} verziótól.",
         "action": "Frissítsd a böngészőt vagy az eszközt, majd próbáld újra. Ha ez nem lehetséges, nyisd meg a Yuvomit egy másik böngészőben."
+    },
+    "familyTimer": {
+        "title": "Időzítők"
+    },
+    "missions": {
+        "title": "Missziók"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Válassz figurákat, és frissítsd a család profilképeit."
     }
 }

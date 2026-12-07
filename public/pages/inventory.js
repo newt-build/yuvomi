@@ -856,7 +856,7 @@ function containerOptionsHtml(currentItemId = null) {
     .filter((entry) => entry.kind === 'container' && entry.id !== currentItemId)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   for (const c of containers) {
-    const where = c.effective_location_path ? ` — ${c.effective_location_path}` : '';
+    const where = c.effective_location_path ? ` · ${c.effective_location_path}` : '';
     options.push(`<option value="${c.id}">${esc(c.name + where)}</option>`);
   }
   return options.join('');

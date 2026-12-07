@@ -6562,7 +6562,20 @@
         "errorLocationExists": "此處已有同名位置。請換一個名稱。",
         "errorLocationGone": "這個位置已不存在。",
         "errorCategoryGone": "這個類別已不存在。",
-        "editItem": "編輯物品"
+        "editItem": "編輯物品",
+        "kindLabel": "類型",
+        "kindItem": "物品",
+        "kindContainer": "容器",
+        "noContainer": "無容器",
+        "containerLabel": "容器",
+        "locationInheritedHint": "位置繼承自 {container}：{location}",
+        "containerNotEmpty": "容器中仍有 {count} 件物品。",
+        "containerDetachConfirm": "刪除容器並讓其中的物品不屬於任何容器？",
+        "inContainer": "在 {container} 中",
+        "containerChildren": "內有 {count} 件物品",
+        "quantityLabel": "數量",
+        "tagsLabel": "標籤",
+        "tagsHint": "以逗號分隔，例如 Costruzioni、Giocattoli"
     },
     "documentAttach": {
         "label": "附件",
@@ -6889,5 +6902,15 @@
         "body": "Yuvomi 需要一些此瀏覽器尚未支援的功能。你的資料不受影響。",
         "versions": "Yuvomi 支援 Chrome 和 Edge {{chrome}}、Firefox {{firefox}} 和 Safari {{safari}} 以上版本，iPhone 和 iPad 需 iOS {{ios}} 以上。",
         "action": "請更新瀏覽器或裝置後重試。如果無法更新，請在其他瀏覽器中開啟 Yuvomi。"
+    },
+    "familyTimer": {
+        "title": "計時器"
+    },
+    "missions": {
+        "title": "任務"
+    },
+    "familyAvatar": {
+        "title": "頭像",
+        "description": "選擇角色並更新家庭成員的個人資料照片。"
     }
 }

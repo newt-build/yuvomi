@@ -81,6 +81,12 @@ import familyRouter from './routes/family.js';
 import { createFamilyTimerRouter } from './routes/family-timers.js';
 import { createFamilyAppsRouter } from './routes/family-apps.js';
 import { createFamilyAvatarRouter } from './routes/family-avatars.js';
+import { createMissionsRouter } from './routes/missions.js';
+import { createIntentionsRouter } from './routes/intentions.js';
+import { createLogopediaProxyRouter } from './routes/logopedia-proxy.js';
+import { intentionsForTasks } from './services/intentions.js';
+import { reconcileObjective } from './services/family-streaks.js';
+import { setCompletionObserver } from './services/task-completions.js';
 import { familyAppFrameSources } from './services/family-apps.js';
 import personAvatarsRouter from './routes/people.js';
 import { isPersonAvatarRead, inlineAvatarUrls } from './services/person-avatar.js';
@@ -879,6 +885,13 @@ app.use('/api/v1/preferences', preferencesRouter);
 app.use('/api/v1/screensaver', screensaverRouter);
 app.use('/api/v1/reminders', remindersRouter);
 app.use('/api/v1/search', searchRouter);
+// Compiti e missioni condividono un solo motore di serie: ogni cambio di
+// completamento riconcilia i bonus dell'obiettivo toccato.
+setCompletionObserver((database, taskId, userIds) => reconcileObjective(database, { targetType: 'task', targetId: taskId, userIds }));
+app.use('/api/v1/missions', createMissionsRouter({ database: db.get() }));
+app.use('/api/v1/intentions', createIntentionsRouter({ database: db.get() }));
+// Logopedia: die Oberflaeche laeuft hier, die Daten bleiben in der AgentOS-API.
+app.use('/api/logopedia', createLogopediaProxyRouter({ database: db.get() }));
 app.use('/api/v1/family-apps', createFamilyAppsRouter({ database: db.get() }));
 app.use('/api/v1/family-avatars', createFamilyAvatarRouter({ database: db.get() }));
 app.use('/api/v1/family', familyRouter);

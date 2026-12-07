@@ -6112,7 +6112,20 @@
         "errorLocationExists": "Este local já existe aqui. Escolha outro nome.",
         "errorLocationGone": "Este local não existe mais.",
         "errorCategoryGone": "Esta categoria não existe mais.",
-        "editItem": "Editar item"
+        "editItem": "Editar item",
+        "kindLabel": "Tipo",
+        "kindItem": "Item",
+        "kindContainer": "Recipiente",
+        "noContainer": "Sem recipiente",
+        "containerLabel": "Recipiente",
+        "locationInheritedHint": "Local herdado de {container}: {location}",
+        "containerNotEmpty": "O recipiente ainda contém {count} item(ns).",
+        "containerDetachConfirm": "Excluir o recipiente e deixar os itens dentro sem recipiente?",
+        "inContainer": "em {container}",
+        "containerChildren": "{count} item(ns) dentro",
+        "quantityLabel": "Quantidade",
+        "tagsLabel": "Tags",
+        "tagsHint": "Separadas por vírgulas, por ex. Costruzioni, Giocattoli"
     },
     "join": {
         "title": "Configure sua conta",
@@ -6889,5 +6902,15 @@
         "body": "O Yuvomi precisa de alguns recursos que este navegador ainda não tem. Seus dados não são afetados.",
         "versions": "O Yuvomi funciona a partir do Chrome e do Edge {{chrome}}, Firefox {{firefox}} e Safari {{safari}}, e no iPhone e iPad a partir do iOS {{ios}}.",
         "action": "Atualize o navegador ou o dispositivo e tente novamente. Se não for possível, abra o Yuvomi em outro navegador."
+    },
+    "familyTimer": {
+        "title": "Temporizadores"
+    },
+    "missions": {
+        "title": "Missões"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Escolha personagens e atualize as fotos de perfil da família."
     }
 }

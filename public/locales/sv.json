@@ -6562,7 +6562,20 @@
         "errorLocationExists": "Den här platsen finns redan här. Välj ett annat namn.",
         "errorLocationGone": "Den här platsen finns inte längre.",
         "errorCategoryGone": "Den här kategorin finns inte längre.",
-        "editItem": "Redigera föremål"
+        "editItem": "Redigera föremål",
+        "kindLabel": "Sort",
+        "kindItem": "Föremål",
+        "kindContainer": "Behållare",
+        "noContainer": "Ingen behållare",
+        "containerLabel": "Behållare",
+        "locationInheritedHint": "Plats ärvd från {container}: {location}",
+        "containerNotEmpty": "Behållaren innehåller fortfarande {count} föremål.",
+        "containerDetachConfirm": "Ta bort behållaren och låta föremålen i den stå utan behållare?",
+        "inContainer": "i {container}",
+        "containerChildren": "{count} föremål inuti",
+        "quantityLabel": "Antal",
+        "tagsLabel": "Taggar",
+        "tagsHint": "Kommaseparerade, t.ex. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Bilagor",
@@ -6889,5 +6902,15 @@
         "body": "Yuvomi behöver några funktioner som den här webbläsaren inte har ännu. Dina data påverkas inte.",
         "versions": "Yuvomi fungerar från Chrome och Edge {{chrome}}, Firefox {{firefox}} och Safari {{safari}}, och på iPhone och iPad från iOS {{ios}}.",
         "action": "Uppdatera webbläsaren eller enheten och försök sedan igen. Går det inte, öppna Yuvomi i en annan webbläsare."
+    },
+    "familyTimer": {
+        "title": "Timers"
+    },
+    "missions": {
+        "title": "Uppdrag"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Välj figurer och uppdatera familjens profilbilder."
     }
 }

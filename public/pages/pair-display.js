@@ -70,6 +70,18 @@ export async function render(container) {
   const errorEl = container.querySelector('#pair-error');
   wireLinks(container);
 
+  // KOPPLUNG PER URL: ein Wandtablett hat keine Tastatur. ?code=... fuellt das
+  // Feld und schickt dasselbe Formular ab, das ein Klick abschickt - kein
+  // zweiter Weg, dieselbe Pruefung.
+  {
+    const fromUrl = new URLSearchParams(location.search).get('code');
+    if (fromUrl) {
+      const codeEl = container.querySelector('#pair-code');
+      codeEl.value = fromUrl;
+      if (fromUrl.replace(/[\s-]/g, '').length === PAIR_CODE_LENGTH) form.requestSubmit();
+    }
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     errorEl.hidden = true;

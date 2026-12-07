@@ -168,6 +168,75 @@ function canSeeSql(alias = 'd') {
   return documentVisibleSql(alias);
 }
 
+/**
+ * Ein gekoppeltes Display sieht ausschliesslich haushaltsweite Dokumente.
+ * Die Einschraenkung steht in JEDER Lesung (Liste, Detail, Inhalt), damit ein
+ * privates oder nur einzelnen Personen freigegebenes Dokument auch nicht ueber
+ * eine erratene ID erreichbar wird.
+ */
+function displaySafeSql(req, alias = 'd') {
+  return req.authMethod === 'display' ? `AND ${alias}.visibility = 'family'` : '';
+}
+
+const MAX_SUBJECTS = 20;
+
+/**
+ * Die Person(en), um die es geht: neue Liste `subject_user_ids`, weiterhin das
+ * einzelne `subject_user_id` (aeltere App-Versionen, gespeicherte Nicht-Mitglieder).
+ */
+function vSubjectIds(body, storedIds = []) {
+  if (body.subject_user_ids === undefined) {
+    if (body.subject_user_id === undefined) return { value: undefined, error: null };
+    const single = vSubjectUserId(body.subject_user_id, storedIds[0] ?? null);
+    if (single.error) return single;
+    return { value: single.value == null ? [] : [single.value], error: null };
+  }
+  if (!Array.isArray(body.subject_user_ids)) return { value: null, error: 'subject_user_ids must be an array.' };
+  if (body.subject_user_ids.length > MAX_SUBJECTS) {
+    return { value: null, error: `At most ${MAX_SUBJECTS} subjects are allowed.` };
+  }
+  const ids = [];
+  for (const raw of body.subject_user_ids) {
+    const parsed = validateId(raw, 'subject_user_id');
+    if (parsed.error) return parsed;
+    if (ids.includes(parsed.value)) continue;
+    if (!storedIds.includes(parsed.value) && !isHouseholdMember(parsed.value)) {
+      return { value: null, error: nonMemberMessage([parsed.value]) };
+    }
+    ids.push(parsed.value);
+  }
+  return { value: ids, error: null };
+}
+
+function replaceSubjects(documentId, userIds) {
+  const database = db.get();
+  database.prepare('DELETE FROM family_document_subjects WHERE document_id = ?').run(documentId);
+  const insert = database.prepare('INSERT OR IGNORE INTO family_document_subjects (document_id, user_id) VALUES (?, ?)');
+  for (const userId of userIds) insert.run(documentId, userId);
+}
+
+/** Subjects fuer eine Seile von Dokumenten in EINER Abfrage, kein N+1. */
+function withSubjects(rows) {
+  const documents = rows.map(normalizeDocument);
+  if (!documents.length) return documents;
+  const placeholders = documents.map(() => '?').join(',');
+  const subjects = db.get().prepare(`
+    SELECT s.document_id, s.user_id, u.display_name, u.avatar_color
+    FROM family_document_subjects s
+    JOIN users u ON u.id = s.user_id
+    WHERE s.document_id IN (${placeholders})
+    ORDER BY u.display_name COLLATE NOCASE
+  `).all(...documents.map((doc) => doc.id));
+  const byDocument = new Map(documents.map((doc) => [doc.id, []]));
+  for (const row of subjects) {
+    byDocument.get(row.document_id)?.push({ id: row.user_id, display_name: row.display_name, color: row.avatar_color });
+  }
+  return documents.map((doc) => {
+    const list = byDocument.get(doc.id) ?? [];
+    return { ...doc, subject_user_ids: list.map((subject) => subject.id), subjects: list };
+  });
+}
+
 const EXPIRY_REMINDER_MIN_DAYS = 0;
 const EXPIRY_REMINDER_MAX_DAYS = 365;
 
@@ -246,7 +315,9 @@ function syncDocumentExpiryReminder(document) {
     INSERT INTO reminders (entity_type, entity_id, remind_at, created_by)
     VALUES ('document_expiry', ?, ?, ?)
   `);
-  const recipients = new Set([document.created_by, document.subject_user_id].filter(Boolean));
+  const subjectIds = document.subject_user_ids
+    ?? db.get().prepare('SELECT user_id FROM family_document_subjects WHERE document_id = ?').all(document.id).map((row) => row.user_id);
+  const recipients = new Set([document.created_by, document.subject_user_id, ...subjectIds].filter(Boolean));
   for (const recipient of recipients) insert.run(document.id, remindAt, recipient);
 }
 
@@ -326,7 +397,7 @@ function getVisibleDocument(id, req, includeContent = false) {
   return db.get().prepare(`
     SELECT ${columns}
     FROM family_documents d
-    WHERE d.id = @id AND ${canSeeSql('d')}
+    WHERE d.id = @id AND ${canSeeSql('d')} ${displaySafeSql(req, 'd')}
   `).get({ id, userId: userId(req) });
 }
 
@@ -1281,16 +1352,17 @@ router.get('/', (req, res) => {
       : '';
     const rows = db.get().prepare(`
       ${documentSelect()}
-      WHERE ${canSeeSql('d')}
+      WHERE ${canSeeSql('d')} ${displaySafeSql(req, 'd')}
         AND d.status = @status
         AND (@category IS NULL OR d.category = @category)
-        AND (@subjectUserId IS NULL OR d.subject_user_id = @subjectUserId)
+        AND (@subjectUserId IS NULL OR d.subject_user_id = @subjectUserId
+             OR EXISTS (SELECT 1 FROM family_document_subjects s WHERE s.document_id = d.id AND s.user_id = @subjectUserId))
         ${folderClause}
         ${expiringClause}
       GROUP BY d.id
       ORDER BY d.updated_at DESC
     `).all(params);
-    res.json({ data: rows.map(normalizeDocument) });
+    res.json({ data: withSubjects(rows) });
   } catch (err) {
     log.error('GET / error:', err);
     res.status(500).json({ error: 'Internal server error.', code: 500 });
@@ -1306,8 +1378,8 @@ router.post('/', async (req, res) => {
     const vFolderName = str(req.body.folder_name, 'Folder name', { max: MAX_TITLE, required: false });
     const vExpiresAtField = vExpiresAt(req.body.expires_at);
     const vExpiryReminderDaysField = vExpiryReminderDays(req.body.expiry_reminder_days);
-    const vSubjectField = vSubjectUserId(req.body.subject_user_id);
-    const errors = collectErrors([vName, vDescription, vOriginalName, vFolderName, vExpiresAtField, vExpiryReminderDaysField, vSubjectField]);
+    const vSubjectIdsField = vSubjectIds(req.body);
+    const errors = collectErrors([vName, vDescription, vOriginalName, vFolderName, vExpiresAtField, vExpiryReminderDaysField, vSubjectIdsField]);
     if (errors.length) return res.status(400).json({ error: errors.join(' '), code: 400 });
 
     // `folder_key` benennt den Systemordner eines Moduls, `folder_name` nur
@@ -1351,7 +1423,8 @@ router.post('/', async (req, res) => {
       const folderId = vFolderId.value ?? ensureFolder(folderKey, vFolderName.value, userId(req));
       const expiresAt = vExpiresAtField.value ?? null;
       const expiryReminderDays = vExpiryReminderDaysField.value ?? null;
-      const subjectUserId = vSubjectField.value ?? null;
+      const subjectIds = vSubjectIdsField.value ?? [];
+      const subjectUserId = subjectIds[0] ?? null;
       const result = database.prepare(`
         INSERT INTO family_documents (
           name, description, category, visibility, folder_id, original_name,
@@ -1377,12 +1450,14 @@ router.post('/', async (req, res) => {
         subjectUserId
       );
       if (visibility === 'restricted') replaceAccess(result.lastInsertRowid, allowedIds);
+      if (subjectIds.length) replaceSubjects(result.lastInsertRowid, subjectIds);
       syncDocumentExpiryReminder({
         id: result.lastInsertRowid,
         expires_at: expiresAt,
         expiry_reminder_days: expiryReminderDays,
         created_by: userId(req),
         subject_user_id: subjectUserId,
+        subject_user_ids: subjectIds,
       });
       return database.prepare(`
         ${documentSelect()}
@@ -1390,7 +1465,7 @@ router.post('/', async (req, res) => {
         GROUP BY d.id
       `).get(result.lastInsertRowid);
     })();
-    res.status(201).json({ data: normalizeDocument(row) });
+    res.status(201).json({ data: withSubjects([row])[0] });
   } catch (err) {
     if (err instanceof StorageError) {
       log.error('POST / storage error:', err);
@@ -1427,8 +1502,10 @@ router.put('/:id', (req, res) => {
     const vDescription = req.body.description !== undefined ? str(req.body.description, 'Description', { max: MAX_TEXT, required: false }) : { value: null };
     const vExpiresAtField = vExpiresAt(req.body.expires_at);
     const vExpiryReminderDaysField = vExpiryReminderDays(req.body.expiry_reminder_days);
-    const vSubjectField = vSubjectUserId(req.body.subject_user_id, existing.subject_user_id);
-    const errors = collectErrors([vName, vDescription, vExpiresAtField, vExpiryReminderDaysField, vSubjectField]);
+    const storedSubjects = db.get().prepare('SELECT user_id FROM family_document_subjects WHERE document_id = ?')
+      .all(id).map((row) => row.user_id);
+    const vSubjectIdsField = vSubjectIds(req.body, storedSubjects.length ? storedSubjects : [existing.subject_user_id].filter(Boolean));
+    const errors = collectErrors([vName, vDescription, vExpiresAtField, vExpiryReminderDaysField, vSubjectIdsField]);
     if (errors.length) return res.status(400).json({ error: errors.join(' '), code: 400 });
 
     const category = req.body.category !== undefined && CATEGORIES.includes(req.body.category) ? req.body.category : null;
@@ -1453,7 +1530,8 @@ router.put('/:id', (req, res) => {
     if (strangers.length) return res.status(400).json({ error: nonMemberMessage(strangers), code: 400 });
     const expiresAt = req.body.expires_at !== undefined ? vExpiresAtField.value : existing.expires_at;
     const expiryReminderDays = req.body.expiry_reminder_days !== undefined ? vExpiryReminderDaysField.value : existing.expiry_reminder_days;
-    const subjectUserId = req.body.subject_user_id !== undefined ? vSubjectField.value : existing.subject_user_id;
+    const subjectIds = vSubjectIdsField.value !== undefined ? vSubjectIdsField.value : null;
+    const subjectUserId = subjectIds ? (subjectIds[0] ?? null) : existing.subject_user_id;
     db.get().prepare(`
       UPDATE family_documents
       SET name = COALESCE(?, name),
@@ -1479,6 +1557,7 @@ router.put('/:id', (req, res) => {
       id
     );
     replaceAccess(id, allowedIds);
+    if (subjectIds) replaceSubjects(id, subjectIds);
 
     // Ein archiviertes Dokument darf nicht mehr nagen (ein archiviertes
     // Passfoto etwa) - dieselbe Teardown-Regel wie DELETE/Ordner-Loeschen.
@@ -1487,12 +1566,13 @@ router.put('/:id', (req, res) => {
       removeDocumentExpiryReminder(id);
     } else {
       syncDocumentExpiryReminder({
-        id, expires_at: expiresAt, expiry_reminder_days: expiryReminderDays, created_by: existing.created_by, subject_user_id: subjectUserId,
+        id, expires_at: expiresAt, expiry_reminder_days: expiryReminderDays, created_by: existing.created_by,
+        subject_user_id: subjectUserId, ...(subjectIds ? { subject_user_ids: subjectIds } : {}),
       });
     }
 
     const row = db.get().prepare(`${documentSelect()} WHERE d.id = ? GROUP BY d.id`).get(id);
-    res.json({ data: normalizeDocument(row) });
+    res.json({ data: withSubjects([row])[0] });
   } catch (err) {
     log.error('PUT /:id error:', err);
     res.status(500).json({ error: 'Internal server error.', code: 500 });

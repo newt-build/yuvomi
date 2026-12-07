@@ -11,6 +11,7 @@ import * as db from '../db.js';
 import { documentVisibleSql } from '../services/document-access.js';
 import { sendDocumentDeletionConflict } from '../services/document-deletion-lock.js';
 import { assertDocumentLinkTargetsAvailable, documentViewer, sendDocumentLinkRefusal } from '../services/document-links.js';
+import { intentionsForTasks } from '../services/intentions.js';
 import { nextDueAfterCompletion } from '../services/recurrence.js';
 import { syncTaskRewards, seriesOfTask } from '../services/rewards.js';
 import {
@@ -1222,7 +1223,12 @@ router.get('/', (req, res) => {
     `;
 
     const rows = db.get().prepare(sql).all(...params).map(task => ({ ...task, subtasks: JSON.parse(task.subtasks || '[]') })).map(addAssignedUsers);
-    res.json({ data: attachRotation(attachTags(attachDocumentCounts(rows, documentViewer(req)))) });
+    // Ein Proposito haengt an der Wurzel der Wiederholungskette, also traegt
+    // auch die naechste Instanz denselben Hinweis. Nur wenn es welche gibt,
+    // kostet die Zuordnung eine zusaetzliche Abfrage.
+    const badges = intentionsForTasks(db.get(), rows.map(task => task.id));
+    const withIntentions = badges.size ? rows.map(task => badges.has(task.id) ? { ...task, intentions: badges.get(task.id) } : task) : rows;
+    res.json({ data: attachRotation(attachTags(attachDocumentCounts(withIntentions, documentViewer(req)))) });
   } catch (err) {
     log.error('GET / error:', err);
     res.status(500).json({ error: 'Internal server error.', code: 500 });

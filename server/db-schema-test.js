@@ -1600,6 +1600,14 @@ const MIGRATIONS_SQL = {
   278: `ALTER TABLE display_accounts ADD COLUMN device_settings TEXT CHECK(device_settings IS NULL OR json_valid(device_settings));`,
   279: `ALTER TABLE tasks ADD COLUMN external_rrule TEXT;`,
   281: `ALTER TABLE calendar_events ADD COLUMN provider_status TEXT CHECK(provider_status IS NULL OR provider_status IN ('TENTATIVE', 'CONFIRMED', 'CANCELLED'));`,
+  292: `
+    CREATE TABLE IF NOT EXISTS calendar_event_rdates (
+      event_id   INTEGER NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+      rdate      TEXT    NOT NULL,
+      created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      PRIMARY KEY (event_id, rdate)
+    );
+  `,
 };
 
 export { MIGRATIONS_SQL };

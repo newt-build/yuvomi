@@ -94,6 +94,11 @@ function purgeExpired(conn) {
  * Idempotenz-Middleware. Muss NACH requireAuth laufen (`req.authUserId`).
  */
 function idempotencyMiddleware(req, res, next) {
+  // Domain receipt: /inventory/kiosk/moves owns its idempotency in
+  // inventory_kiosk_moves (server/routes/inventory/kiosk.js). The generic
+  // cache must never replay a cached response after policy revocation.
+  if (/^\/inventory\/kiosk\/moves\/?$/i.test(req.path)) return next();
+
   const key = req.get(HEADER);
   // `undefined` heisst „kein Header" - ein LEERER Header dagegen ist ein
   // Aufrufer, der Retry-Sicherheit zu haben glaubt und keine bekaeme. Der wird

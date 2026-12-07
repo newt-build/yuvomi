@@ -134,6 +134,7 @@ const ROUTES = [
   { path: '/',         page: '/pages/dashboard.js', requiresAuth: true, module: 'dashboard', titleKey: 'dashboard.title' },
   { path: '/tasks',    page: '/pages/tasks.js',     requiresAuth: true, module: 'tasks',     titleKey: 'nav.tasks' },
   { path: '/timers', page: '/pages/family-timers.js', requiresAuth: true, module: 'tasks', style: '/styles/family-timers.css', titleKey: 'familyTimer.title' },
+  { path: '/missions', page: '/pages/missions.js', requiresAuth: true, module: 'tasks', style: '/styles/missions.css', titleKey: 'missions.title' },
   { path: '/shopping', page: '/pages/shopping.js',  requiresAuth: true, module: 'shopping',  titleKey: 'nav.shopping' },
   { path: '/meals',    page: '/pages/meals.js',     requiresAuth: true, module: 'meals',     titleKey: 'nav.meals' },
   { path: '/calendar', page: '/pages/calendar.js',  requiresAuth: true, module: 'calendar',  titleKey: 'nav.calendar' },
@@ -1041,6 +1042,22 @@ function applyStartPreferences(res) {
   setDisplayTimeZone(res?.data?.timezone ?? null);
   displaySettingsSync.apply(routerState.currentUser?.access_scope === 'display' ? res?.data?.display_device_settings : null);
 
+  // KIOSK-SPRACHE: ein Display hat keine Spracheinstellung, und ein frueh
+  // gespeicherter Override (etwa 'en' vom ersten Start) ueberstimmt sonst
+  // dauerhaft die Haushaltssprache. Einmal uebernehmen, einmal neu laden; die
+  // sessionStorage-Guard verhindert eine Schleife, falls der Wert abweicht.
+  if (routerState.currentUser?.access_scope === 'display' && res?.data?.language) {
+    const wanted = res.data.language;
+    if (localStorage.getItem('yuvomi-locale') !== wanted) {
+      localStorage.setItem('yuvomi-locale', wanted);
+      if (!sessionStorage.getItem('yuvomi-display-lang-reloaded')) {
+        sessionStorage.setItem('yuvomi-display-lang-reloaded', '1');
+        location.reload();
+        return;
+      }
+    }
+  }
+
   // Der Zonen-Hinweis der Uebersicht (#1607) liest genau diese Antwort: sie
   // ist da, bevor die erste Seite zeichnet, also steht er schon neben dem
   // Skelett und schiebt nichts nach.
@@ -1329,7 +1346,7 @@ function sidebarAccountEl({ isDisplayShell = false } = {}) {
     const sep = document.createElement('div');
     sep.className = 'popover-menu__separator';
     sep.setAttribute('role', 'separator');
-    menu.append(sep, item('logout', 'log-out', 'settings.logout', 'nav-account__logout'));
+    if (!isDisplayShell) menu.append(sep, item('logout', 'log-out', 'settings.logout', 'nav-account__logout'));
   }
   menu.addEventListener('click', (event) => {
     const action = event.target.closest?.('.popover-menu__item')?.dataset.action;
@@ -2419,7 +2436,11 @@ function renderAppShell(container) {
   const bottomItems = document.createElement('div');
   bottomItems.className = 'nav-bottom__items';
   if (isMinimalNav) {
-    navItems().forEach((item) => bottomItems.appendChild(navItemEl(item)));
+    navItems().forEach((item) => bottomItems.appendChild(navItemEl({
+      // Lazy: openSearch wird erst beim Klick gelesen, nicht beim Aufbau der
+      // Leiste - sonst laeuft der Zugriff in die Temporal Dead Zone.
+      ...item, onActivate: item.action === 'search' ? () => openSearch() : undefined,
+    })));
   }
 
   let backdrop, moreSheet;
@@ -4401,9 +4422,21 @@ function navItems({ catalog = false } = {}) {
       { path: '/',         label: t('nav.dashboard'), icon: MODULE_ICON.dashboard, module: 'dashboard' },
       { path: '/calendar', label: t('nav.calendar'),  icon: MODULE_ICON.calendar,  module: 'calendar' },
       { path: '/tasks',    label: t('nav.tasks'),     icon: MODULE_ICON.tasks,     module: 'tasks' },
-      { path: '/timers', label: t('familyTimer.title'), icon: 'timer', module: 'tasks' },
+      { path: '/timers', label: t('familyTimer.title'), icon: 'clock', module: 'tasks' },
       { path: '/settings/avatars', label: t('familyAvatar.title'), icon: 'smile', module: 'settings' },
+      { path: '/missions', label: t('missions.title'), icon: 'target', module: 'tasks' },
       { path: '/rewards',  label: t('nav.rewards'),   icon: MODULE_ICON.rewards,   module: 'rewards' },
+      // Kueche, Haushalt, Papiere und Notizen: dieselben Server-Scopes. Notizen
+      // bleiben serverseitig auf haushaltsweite Zeilen beschraenkt.
+      { path: '/meals',     label: t('nav.meals'),     icon: 'utensils',      module: 'meals' },
+      { path: '/shopping',  label: t('nav.shopping'),  icon: 'shopping-cart', module: 'shopping' },
+      { path: '/pantry',    label: t('nav.pantry'),    icon: 'archive',       module: 'pantry' },
+      { path: '/waste',     label: t('nav.waste'),     icon: 'trash-2',       module: 'waste' },
+      { path: '/documents', label: t('nav.documents'), icon: 'folder-lock',   module: 'documents' },
+      { path: '/notes',     label: t('nav.notes'),     icon: 'sticky-note',   module: 'notes' },
+      // Suche als eigener Knopf: die Seitenleisten-Suche existiert in dieser
+      // Shell nicht, und ohne Tastatur braucht das Tablet einen Weg dorthin.
+      { action: 'search',   label: t('nav.search'),    icon: 'search',        module: 'search' },
       // DIE HAUSHALTWEITE ABSCHALTUNG GILT AUCH HIER. Was ein Display DARF,
       // steht fest - was es GIBT, entscheidet der Haushalt, und `navigate()`
       // weist ein abgeschaltetes Modul ohnehin ab. Ohne diesen Filter stuende
@@ -4421,14 +4454,17 @@ function navItems({ catalog = false } = {}) {
    * und im Widget-Kopf eine Stecknadel, Haushaltshilfe hier einen Pinsel und
    * auf der Kachel Funkeln. Die Liste unten sagt jetzt, WAS es gibt und wo es
    * steht; WIE es aussieht, sagt eine Stelle. */
-  const withIcon = (item) => ({ ...item, icon: MODULE_ICON[item.module] });
+  // Ein Eintrag mit eigenem Symbol behaelt es: /timers traegt eine Uhr, nicht das
+  // Aufgaben-Symbol, obwohl es dasselbe Recht nutzt.
+  const withIcon = (item) => ({ ...item, icon: item.icon ?? MODULE_ICON[item.module] });
   const baseItems = [
     // Overview
     { path: '/',          label: t('nav.dashboard'), module: 'dashboard', section: NAV_SECTION.overview },
     // Plan
     { path: '/calendar',  label: t('nav.calendar'),  module: 'calendar',  section: NAV_SECTION.plan },
     { path: '/tasks',     label: t('nav.tasks'),     module: 'tasks',     section: NAV_SECTION.plan },
-    { path: '/timers', label: t('familyTimer.title'), module: 'tasks', section: NAV_SECTION.plan },
+    { path: '/timers', icon: 'clock', label: t('familyTimer.title'), module: 'tasks', section: NAV_SECTION.plan },
+    { path: '/missions', icon: 'target', label: t('missions.title'), module: 'tasks', section: NAV_SECTION.plan },
     { path: '/rewards',   label: t('nav.rewards'),   module: 'rewards',   section: NAV_SECTION.plan },
     { path: '/notes',     label: t('nav.notes'),     module: 'notes',     section: NAV_SECTION.plan },
     { path: '/schedule',  label: t('nav.schedule'),  module: 'schedule',  section: NAV_SECTION.plan },
@@ -4720,12 +4756,19 @@ async function disableFailedThirdPartyModule(moduleId) {
  * Farbwechsel beim Tabwechsel sendete dieselbe Botschaft wie ein Modulwechsel
  * (Critique 2026-07-29). */
 
-function navItemEl({ path, navHref, label, icon, module: mod, accent, navId }) {
-  const a = document.createElement('a');
-  a.href = navHref ?? path;
-  a.dataset.route = path;
+function navItemEl({ path, navHref, label, icon, module: mod, accent, navId, action, onActivate }) {
+  // Aktionen ohne Ziel (Suche) sind Knoepfe, keine Links: ein <a href> auf eine
+  // Route, die es nicht gibt, laedt die App neu statt das Overlay zu oeffnen.
+  const a = action ? document.createElement('button') : document.createElement('a');
+  if (action) {
+    a.type = 'button';
+    a.addEventListener('click', () => onActivate?.());
+  } else {
+    a.href = navHref ?? path;
+    a.dataset.route = path;
+    if (navHref) a.dataset.navHref = navHref;
+  }
   a.dataset.navId = navId ?? mod;
-  if (navHref) a.dataset.navHref = navHref;
   a.className = 'nav-item';
   a.setAttribute('aria-label', label);
   a.setAttribute('title', label);

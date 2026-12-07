@@ -146,6 +146,36 @@ export function loadEventExceptions(d, eventIds) {
 }
 
 /**
+ * Laedt die zusaetzlichen Einzeltermine einer Serie (RDATE, RFC 5545 3.8.5.2)
+ * fuer die gegebenen Event-IDs als Map. Schluessel in derselben Form wie die
+ * Ausnahmen (#2034): `YYYY-MM-DD`, Originalstart als UTC-Zeitpunkt oder die
+ * schwebende Wanduhr. Das Gegenstueck zu `loadEventExceptions`.
+ * @param {import('node:sqlite').DatabaseSync} d  Geoeffnete DB-Verbindung
+ * @param {Array<number>} eventIds  IDs wiederkehrender Events
+ * @returns {Map<number, Set<string>>}  event.id → zusaetzliche Slots
+ */
+export function loadEventRdates(d, eventIds) {
+  const map = new Map();
+  if (!eventIds || eventIds.length === 0) return map;
+  // Fokussierte Test-Fixtures und aeltere Upgrade-Staende bauen das Schema
+  // ausgewaehlt auf; fehlt die Tabelle, gibt es keine RDATEs. Der echte
+  // Migrationspfad legt sie an (Spiegel-Test deckt die Migration).
+  const vorhanden = d.prepare(
+    "SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='calendar_event_rdates'"
+  ).get();
+  if (!vorhanden) return map;
+  const placeholders = eventIds.map(() => '?').join(',');
+  const rows = d.prepare(
+    `SELECT event_id, rdate FROM calendar_event_rdates WHERE event_id IN (${placeholders})`
+  ).all(...eventIds);
+  for (const row of rows) {
+    if (!map.has(row.event_id)) map.set(row.event_id, new Set());
+    map.get(row.event_id).add(row.rdate);
+  }
+  return map;
+}
+
+/**
  * Trifft eine Ausnahmenmenge das Vorkommen mit diesen beiden Schluesseln?
  *
  * Nimmt beide Formen der Menge: die nach Form getrennte aus
@@ -357,6 +387,34 @@ export function seriesReadingZone(database, event) {
 // --------------------------------------------------------
 
 /**
+ * Das Ende eines Vorkommens zum gegebenen Start.
+ *
+ * DAS ENDE MUSS DIE SPEICHERFORM DES STARTS TRAGEN, DEN ES BEGLEITET.
+ * Gefragt wird `newStart`, nicht der Suffix des Masters: bei bekannter TZID
+ * baut die Uhr den Start als Instant (`...Z`), waehrend der Master seinen
+ * urspruenglichen Offset traegt (`T15:25:00-04:00` aus Google). Der
+ * Wanduhr-Zweig bleibt fuer zonenlose Starts richtig: dort lesen `new Date()`
+ * und `getHours()` dieselbe Serverzone, die Umrechnung hebt sich auf. Falsch
+ * wird es erst, wenn nur eine Seite eine Zone traegt (#1089).
+ *
+ * EINE Rechnung fuer die RRULE-Schleife und fuer RDATE (#G1823), damit die
+ * beiden nicht auseinanderlaufen.
+ */
+function instanceEndFor(event, newStart, { isAllDay, durationMs, durationDays }) {
+  if (durationMs === null) return event.end_datetime;
+  if (isAllDay) {
+    // Keep date-only format for all-day events
+    const d = new Date(String(newStart).slice(0, 10) + 'T00:00:00');
+    d.setDate(d.getDate() + durationDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const endDate = new Date(new Date(newStart).getTime() + durationMs);
+  if (hasExplicitZone(newStart)) return endDate.toISOString().replace('.000Z', 'Z');
+  const p = n => String(n).padStart(2, '0');
+  return `${endDate.getFullYear()}-${p(endDate.getMonth() + 1)}-${p(endDate.getDate())}T${p(endDate.getHours())}:${p(endDate.getMinutes())}`;
+}
+
+/**
  * @param {object[]} events  Rohe DB-Events (können recurrence_rule haben)
  * @param {string}   from    YYYY-MM-DD
  * @param {string}   to      YYYY-MM-DD
@@ -391,6 +449,7 @@ export function expandRecurringEvents(
     includeRecurrenceIdentity = false, maxIterations = DEFAULT_EXPANSION_ITERATIONS,
     maxOccurrencesPerSeries = null, occurrenceFilter = null,
     householdZone = null, windowZone = null, resumeNear = null, resumeAtWindow = false,
+    rdatesByEvent = null,
   } = {},
 ) {
   const result = [];
@@ -458,6 +517,11 @@ export function expandRecurringEvents(
     let currentDate = seriesStart; // YYYY-MM-DD, lokal oder UTC je nach Modus
     let iterations  = 0;
     const exceptions = exceptionsByEvent?.get(event.id) ?? null; // ausgenommene Instanz-Daten (#489)
+    // Zusaetzliche Slots derselben Serie (RDATE, #G1823) und die im Fenster
+    // bereits erzeugten Schluessel, damit ein RDATE auf einem RRULE-Vorkommen
+    // kein zweites erzeugt.
+    const rdates = [...(rdatesByEvent?.get(event.id) ?? [])];
+    const emittedSlots = new Set();
     // COUNT=N begrenzt die Serie auf N Vorkommen ab DTSTART. Gezählt wird über
     // die Instanzen der Serie (nicht das Anzeigefenster) und VOR EXDATE-Entfernung
     // (RFC 5545): ausgenommene Vorkommen zählen mit, erzeugen aber keine Instanz (#513).
@@ -597,47 +661,7 @@ export function expandRecurringEvents(
 
       if (fensterTag >= from || instanceEnd >= from) {
         const newStart = occStart ?? instantFuer(currentDate);
-        let newEnd = event.end_datetime;
-        if (durationMs !== null) {
-          if (isAllDay) {
-            // Keep date-only format for all-day events
-            const d = new Date(currentDate + 'T00:00:00');
-            d.setDate(d.getDate() + durationDays);
-            newEnd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-          } else {
-            const endDate = new Date(new Date(newStart).getTime() + durationMs);
-            /* DAS ENDE MUSS DIE SPEICHERFORM DES STARTS TRAGEN, DEN ES BEGLEITET.
-             *
-             * Gefragt wird `newStart`, nicht `timeSuffix`: der Suffix beschreibt
-             * den Start des MASTERS, `newStart` ist der dieses Vorkommens - und
-             * die beiden haben nicht dieselbe Form. Bei bekannter TZID baut
-             * `instantFuer()` den Start ueber `localToUTCOccurrence()`, also mit `Z`,
-             * waehrend der Master seinen urspruenglichen Offset traegt
-             * (`T15:25:00-04:00` aus Google). Die alte Frage traf auf beides
-             * nicht zu und schickte das Ende in den Wanduhr-Zweig darunter, der
-             * mit `getHours()` in der SERVERZONE formatiert.
-             *
-             * Ergebnis war eine Zeile mit ZWEI Speicherformen: der Start ein
-             * Instant, das Ende zonenlose Wanduhrzeit. Der Browser rechnet nur
-             * den Instant um (`hasExplicitZone`, siehe utils/timezone.js) und
-             * liess das Ende stehen, also standen dort zwei Uhren nebeneinander.
-             * Auf einem UTC-Server sah ein Nutzer in New York aus 15:25-15:30
-             * ein 15:25-19:30 (#1089) - der Fehler ist genau der Offset zwischen
-             * Server- und Anzeigezone und faellt deshalb nur auf, wo die beiden
-             * auseinandergehen.
-             *
-             * Der Wanduhr-Zweig bleibt fuer zonenlose Starts richtig: dort lesen
-             * `new Date()` und `getHours()` DIESELBE Serverzone, die Umrechnung
-             * hebt sich auf. Falsch wird es erst, wenn nur eine Seite eine Zone
-             * traegt. */
-            if (hasExplicitZone(newStart)) {
-              newEnd = endDate.toISOString().replace('.000Z', 'Z');
-            } else {
-              const p = n => String(n).padStart(2, '0');
-              newEnd = `${endDate.getFullYear()}-${p(endDate.getMonth() + 1)}-${p(endDate.getDate())}T${p(endDate.getHours())}:${p(endDate.getMinutes())}`;
-            }
-          }
-        }
+        const newEnd = instanceEndFor(event, newStart, { isAllDay, durationMs, durationDays });
 
         const instance = {
           ...event,
@@ -695,6 +719,7 @@ export function expandRecurringEvents(
         // EXDATEs and instances rejected by the reader must not fill the cap.
         if (!occurrenceFilter || occurrenceFilter(instance)) {
           result.push(instance);
+          emittedSlots.add(slotKey);
           accepted++;
           if (accepted >= occurrenceLimit) break;
         }
@@ -703,6 +728,67 @@ export function expandRecurringEvents(
       const next = nextOccurrence(currentDate, event.recurrence_rule, { anchor: seriesStart, utcDiffersFromLocal });
       if (!next || next <= currentDate) break;
       currentDate = next;
+    }
+
+    /* RDATE: ZUSAETZLICHE EINZELTERMINE (#G1823).
+     *
+     * Die Schleife oben folgt der RRULE und kann diese Tage nicht erzeugen: ein
+     * RDATE darf ausserhalb ihres Rasters liegen (Dienstagsserie plus ein
+     * Donnerstag). RFC 5545 vereinigt beide Mengen; EXDATE nimmt danach wieder
+     * heraus, deshalb gewinnt eine Ausnahme hier. COUNT zaehlt nur die
+     * RRULE-Vorkommen und bleibt unberuehrt.
+     *
+     * Der gespeicherte Schluessel nennt einen Schleifentag ueber die Uhr der
+     * Serie (`dayCandidatesOfKey`); er trifft hoechstens einen. Erzeugt wird
+     * das Vorkommen mit demselben Start-/Ende-Vertrag wie oben. */
+    if (rdates.length) {
+      const ersterEigener = result.length;
+      for (const rdateKey of rdates) {
+        const day = clock.dayCandidatesOfKey(rdateKey)[0];
+        if (!day) continue;
+        const slotKey = clock.keyFor(day);
+        if (emittedSlots.has(slotKey) || emittedSlots.has(rdateKey)) continue;
+        const slotLegacyKey = utcTagFuer(day);
+        if (exceptionsInclude(exceptions, slotKey, slotLegacyKey)
+            || exceptionsInclude(exceptions, rdateKey, slotLegacyKey)) continue;
+
+        const occStart = instantFuer(day);
+        let fensterTag = day;
+        if (fensterZone) {
+          fensterTag = utcToWall(occStart, fensterZone)?.date ?? day;
+          if (fensterTag > to) continue;
+        }
+        let instanceEnd = fensterTag;
+        if (isAllDay && durationDays > 0) {
+          const d = new Date(day + 'T00:00:00');
+          d.setDate(d.getDate() + durationDays);
+          instanceEnd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+        if (!(fensterTag >= from || instanceEnd >= from)) continue;
+
+        const instance = {
+          ...event,
+          start_datetime:       occStart,
+          end_datetime:         instanceEndFor(event, occStart, { isAllDay, durationMs, durationDays }),
+          reminder_anchor_start: event.start_datetime,
+          ...(includeRecurrenceIdentity ? { recurrence_identity: slotKey } : {}),
+          [OCCURRENCE_SLOT]: { day, key: slotKey, legacyKey: slotLegacyKey },
+          is_recurring_instance: 1,
+          is_series_start: 0,
+        };
+        if (!occurrenceFilter || occurrenceFilter(instance)) {
+          result.push(instance);
+          emittedSlots.add(slotKey);
+          accepted++;
+          if (accepted >= occurrenceLimit) break;
+        }
+      }
+      // Ein RDATE darf vor dem ersten RRULE-Vorkommen des Fensters liegen;
+      // Leser, die [0] nehmen (Countdown, Suche), erwarten die Reihenfolge.
+      if (result.length > ersterEigener) {
+        const eigene = result.splice(ersterEigener).sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
+        result.push(...eigene);
+      }
     }
   }
 

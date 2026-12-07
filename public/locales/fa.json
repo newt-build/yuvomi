@@ -6562,7 +6562,20 @@
         "errorLocationExists": "این محل از قبل اینجا وجود دارد. نام دیگری انتخاب کنید.",
         "errorLocationGone": "این محل دیگر وجود ندارد.",
         "errorCategoryGone": "این دسته دیگر وجود ندارد.",
-        "editItem": "ویرایش وسیله"
+        "editItem": "ویرایش وسیله",
+        "kindLabel": "نوع",
+        "kindItem": "کالا",
+        "kindContainer": "ظرف",
+        "noContainer": "بدون ظرف",
+        "containerLabel": "ظرف",
+        "locationInheritedHint": "مکان به ارث رسیده از {container}: {location}",
+        "containerNotEmpty": "ظرف هنوز {count} کالا دارد.",
+        "containerDetachConfirm": "ظرف حذف شود و کالاهای داخل آن بدون ظرف بمانند؟",
+        "inContainer": "در {container}",
+        "containerChildren": "{count} کالا داخل آن",
+        "quantityLabel": "مقدار",
+        "tagsLabel": "برچسب‌ها",
+        "tagsHint": "با کاما جدا شده، مثلاً Costruzioni، Giocattoli"
     },
     "documentAttach": {
         "label": "پیوست‌ها",
@@ -6889,5 +6902,15 @@
         "body": "Yuvomi به چند قابلیت نیاز دارد که این مرورگر هنوز ندارد. داده‌های شما تحت تأثیر قرار نمی‌گیرند.",
         "versions": "Yuvomi از Chrome و Edge {{chrome}}، Firefox {{firefox}} و Safari {{safari}} و روی iPhone و iPad از iOS {{ios}} به بعد کار می‌کند.",
         "action": "مرورگر یا دستگاه را به‌روز کنید و دوباره تلاش کنید. اگر ممکن نیست، Yuvomi را در مرورگر دیگری باز کنید."
+    },
+    "familyTimer": {
+        "title": "زمان‌سنج‌ها"
+    },
+    "missions": {
+        "title": "مأموریت‌ها"
+    },
+    "familyAvatar": {
+        "title": "آواتار",
+        "description": "شخصیت‌ها را انتخاب کنید و تصاویر نمایه خانواده را به‌روز کنید."
     }
 }

@@ -6562,7 +6562,20 @@
         "errorLocationExists": "Deze locatie bestaat hier al. Kies een andere naam.",
         "errorLocationGone": "Deze locatie bestaat niet meer.",
         "errorCategoryGone": "Deze categorie bestaat niet meer.",
-        "editItem": "Voorwerp bewerken"
+        "editItem": "Voorwerp bewerken",
+        "kindLabel": "Soort",
+        "kindItem": "Voorwerp",
+        "kindContainer": "Container",
+        "noContainer": "Geen container",
+        "containerLabel": "Container",
+        "locationInheritedHint": "Locatie geërfd van {container}: {location}",
+        "containerNotEmpty": "De container bevat nog {count} voorwerp(en).",
+        "containerDetachConfirm": "De container verwijderen en de voorwerpen erin zonder container laten?",
+        "inContainer": "in {container}",
+        "containerChildren": "{count} voorwerp(en) erin",
+        "quantityLabel": "Aantal",
+        "tagsLabel": "Labels",
+        "tagsHint": "Komma-gescheiden, bijv. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Bijlagen",
@@ -6889,5 +6902,15 @@
         "body": "Yuvomi heeft een paar functies nodig die deze browser nog niet kent. Je gegevens blijven daarbuiten.",
         "versions": "Yuvomi werkt vanaf Chrome en Edge {{chrome}}, Firefox {{firefox}} en Safari {{safari}}, en op iPhone en iPad vanaf iOS {{ios}}.",
         "action": "Werk de browser of het apparaat bij en probeer het dan opnieuw. Lukt dat niet, open Yuvomi dan in een andere browser."
+    },
+    "familyTimer": {
+        "title": "Timers"
+    },
+    "missions": {
+        "title": "Missies"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Kies personages en werk de profielfoto’s van het gezin bij."
     }
 }

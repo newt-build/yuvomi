@@ -6562,7 +6562,20 @@
         "errorLocationExists": "यह स्थान यहाँ पहले से मौजूद है। कोई दूसरा नाम चुनें।",
         "errorLocationGone": "यह स्थान अब मौजूद नहीं है।",
         "errorCategoryGone": "यह श्रेणी अब मौजूद नहीं है।",
-        "editItem": "चीज़ संपादित करें"
+        "editItem": "चीज़ संपादित करें",
+        "kindLabel": "प्रकार",
+        "kindItem": "वस्तु",
+        "kindContainer": "कंटेनर",
+        "noContainer": "कोई कंटेनर नहीं",
+        "containerLabel": "कंटेनर",
+        "locationInheritedHint": "{container} से विरासत में मिला स्थान: {location}",
+        "containerNotEmpty": "कंटेनर में अभी भी {count} वस्तुएँ हैं।",
+        "containerDetachConfirm": "कंटेनर हटाएँ और उसके अंदर की वस्तुएँ बिना कंटेनर छोड़ें?",
+        "inContainer": "{container} में",
+        "containerChildren": "अंदर {count} वस्तुएँ",
+        "quantityLabel": "मात्रा",
+        "tagsLabel": "टैग",
+        "tagsHint": "कॉमा से अलग, जैसे Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "अनुलग्नक",
@@ -6889,5 +6902,15 @@
         "body": "Yuvomi को कुछ ऐसी सुविधाएँ चाहिए जो यह ब्राउज़र अभी नहीं जानता। आपके डेटा पर इसका कोई असर नहीं है।",
         "versions": "Yuvomi Chrome और Edge {{chrome}}, Firefox {{firefox}} और Safari {{safari}} से चलता है, और iPhone व iPad पर iOS {{ios}} से।",
         "action": "ब्राउज़र या डिवाइस अपडेट करें, फिर पुनः प्रयास करें। यदि यह संभव नहीं है, तो Yuvomi को किसी दूसरे ब्राउज़र में खोलें।"
+    },
+    "familyTimer": {
+        "title": "टाइमर"
+    },
+    "missions": {
+        "title": "मिशन"
+    },
+    "familyAvatar": {
+        "title": "अवतार",
+        "description": "पात्र चुनें और परिवार की प्रोफ़ाइल तस्वीरें अपडेट करें।"
     }
 }

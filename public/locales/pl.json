@@ -6894,7 +6894,20 @@
         "errorLocationExists": "To miejsce już tu istnieje. Wybierz inną nazwę.",
         "errorLocationGone": "To miejsce już nie istnieje.",
         "errorCategoryGone": "Ta kategoria już nie istnieje.",
-        "editItem": "Edytuj przedmiot"
+        "editItem": "Edytuj przedmiot",
+        "kindLabel": "Rodzaj",
+        "kindItem": "Przedmiot",
+        "kindContainer": "Pojemnik",
+        "noContainer": "Bez pojemnika",
+        "containerLabel": "Pojemnik",
+        "locationInheritedHint": "Lokalizacja odziedziczona z {container}: {location}",
+        "containerNotEmpty": "Pojemnik nadal zawiera {count} przedmiot(y).",
+        "containerDetachConfirm": "Usunąć pojemnik i zostawić przedmioty w nim bez pojemnika?",
+        "inContainer": "w {container}",
+        "containerChildren": "{count} przedmiot(y) w środku",
+        "quantityLabel": "Ilość",
+        "tagsLabel": "Tagi",
+        "tagsHint": "Oddzielone przecinkami, np. Costruzioni, Giocattoli"
     },
     "documentAttach": {
         "label": "Załączniki",
@@ -7231,5 +7244,15 @@
         "body": "Yuvomi potrzebuje kilku funkcji, których ta przeglądarka jeszcze nie zna. Twoje dane nie są tym objęte.",
         "versions": "Yuvomi działa od Chrome i Edge {{chrome}}, Firefox {{firefox}} i Safari {{safari}}, a na iPhonie i iPadzie od iOS {{ios}}.",
         "action": "Zaktualizuj przeglądarkę lub urządzenie i spróbuj ponownie. Jeśli to niemożliwe, otwórz Yuvomi w innej przeglądarce."
+    },
+    "familyTimer": {
+        "title": "Minutniki"
+    },
+    "missions": {
+        "title": "Misje"
+    },
+    "familyAvatar": {
+        "title": "Avatar",
+        "description": "Wybierz postacie i zaktualizuj zdjęcia profilowe rodziny."
     }
 }
