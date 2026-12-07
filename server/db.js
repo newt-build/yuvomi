@@ -12936,7 +12936,7 @@ const CRITICAL_COLUMNS = [
   // Aufgabenaenderung rollt mit zurueck) und jeder Verlauf (er liest sie). Kein
   // Nachtrag: NULL heisst "in Yuvomi abgehakt".
   { table: 'task_completions', column: 'source', type: 'TEXT' },
-  // v295 traegt die opake Referenz einer System-Transition nach; ohne die
+  // v297 traegt die opake Referenz einer System-Transition nach; ohne die
   // Spalte scheitert die System-Transition (sie schreibt sie) und der Verlauf
   // (er liest sie). Kein Nachtrag: NULL heisst "kein Systemvorgang".
   { table: 'task_completions', column: 'reference', type: 'TEXT' },

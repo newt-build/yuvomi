@@ -285,7 +285,7 @@ authenticated service path.
 ### Durable receipt of the session proof
 
 The opaque session reference is stored in `task_completions.reference`
-(additive migration, `TEXT`, nullable; final number chosen after Agente). The value is
+(additive migration 297, `TEXT`, nullable). The value is
 `logopedia:<sessionId>`; a later audit can trace which Logopedia session closed
 which occurrence without reading session content. The row lives exactly as long
 as the completion/history row: deleting the task still deletes its history by
@@ -299,12 +299,12 @@ Compatibility and rollback:
 - Reverting this PR leaves a nullable column behind; that is harmless. A
   platform with SQLite `DROP COLUMN` can remove it, but the default rollback is
   code-only.
-- Migration number 295 is already used by Videogames #3, which landed on `main`
-  first. This branch deliberately keeps its pre-#3 base until the coordinated
-  **Agente → Logopedia** step; the final rebase will start from the verified
-  `main` and take the first free number after Agente, updating the test and
-  schema mirror in that rebase. No number is reserved now, #3 is not touched,
-  and no live migration is applied.
+- Numbering follows the coordinated order. `main` (`5483bb1f`) already carries
+  Videogames #3 as 295 and Agente #6 as 296; this branch was rebased onto that
+  `main` and takes the first free number, **297**, updating the SQL, the schema
+  mirror and this note in the same rebase. 295 is only a development number
+  from the pre-rebase branch and was never applied anywhere. No live migration
+  is applied by this PR.
 
 ## 3. Upstream contract required before activation
 
@@ -375,8 +375,7 @@ in production. Those are the wiring and authorization items above.
   (item 43).
 - Videogames / item 45 branch and files.
 - Adult profiles and other authorized integrations outside this scope.
-- An additive migration for `task_completions.reference` is added (nullable, no
-  backfill); its final number is chosen after Agente. The
+- Migration 297 adds `task_completions.reference` (nullable, no backfill). The
   binding still uses the existing `sync_config` table; no other schema change.
   See the receipt section for compatibility, rollback and the item-45 number
   coordination.
