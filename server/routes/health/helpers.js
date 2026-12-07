@@ -20,6 +20,7 @@
 import { createLogger } from '../../logger.js';
 import * as db from '../../db.js';
 import { householdTimeZone, utcToWall } from '../../utils/timezone.js';
+import { agentAccountSql } from '../../services/household-members.js';
 
 export const log = createLogger('Health');
 
@@ -78,7 +79,17 @@ export function viewerId(req) {
 // Betreute Personen als Subquery statt als aufgelöste ID-Liste: die Zahl der
 // Platzhalter bliebe sonst von den Daten abhängig, und jede aufrufende Route
 // müsste die Liste selbst beschaffen.
-const CARED_FOR_SUBQUERY = 'SELECT subject_id FROM health_care_grants WHERE caregiver_id = ?';
+// Eine Agenten-Zeile ist keine Person, fuer die jemand eintraegt (Family #49).
+// Der Ausschluss steht auf BEIDEN Seiten: ein Agent ist weder betreute Person
+// noch Betreuer. Bewusst nur Agenten - Personal/Gaeste und ehemalige Konten
+// behalten ihre bisherige, hier nicht neu entschiedene Behandlung.
+const CARED_FOR_SUBQUERY = `
+  SELECT g.subject_id FROM health_care_grants g
+    JOIN users s ON s.id = g.subject_id
+    JOIN users c ON c.id = g.caregiver_id
+   WHERE g.caregiver_id = ?
+     AND NOT (${agentAccountSql('s')})
+     AND NOT (${agentAccountSql('c')})`;
 
 /**
  * Baut eine WHERE-Teilbedingung für Sichtbarkeit/Personen-Filter: Eigentümer
@@ -147,9 +158,14 @@ export function caredForIds(viewer) {
 export function canWriteFor(viewer, ownerId) {
   if (!viewer || !ownerId) return false;
   if (viewer === ownerId) return true;
-  return !!db.get().prepare(
-    'SELECT 1 FROM health_care_grants WHERE subject_id = ? AND caregiver_id = ?'
-  ).get(ownerId, viewer);
+  return !!db.get().prepare(`
+    SELECT 1 FROM health_care_grants g
+      JOIN users s ON s.id = g.subject_id
+      JOIN users c ON c.id = g.caregiver_id
+     WHERE g.subject_id = ? AND g.caregiver_id = ?
+       AND NOT (${agentAccountSql('s')})
+       AND NOT (${agentAccountSql('c')})
+  `).get(ownerId, viewer);
 }
 
 /**

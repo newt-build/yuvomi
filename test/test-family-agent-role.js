@@ -50,13 +50,16 @@ const { default: tasksRouter } = await import('../server/routes/tasks.js');
 const { default: calendarRouter } = await import('../server/routes/calendar.js');
 const { default: rewardsRouter } = await import('../server/routes/rewards.js');
 const { default: permissionsRouter } = await import('../server/routes/permissions.js');
+const { default: healthRouter } = await import('../server/routes/health.js');
 const { peopleRouter } = await import('../server/routes/displays.js');
 const { createVideogamesRouter } = await import('../server/routes/videogames.js');
 const { displayActingPerson } = await import('../server/services/display-acting.js');
 const {
   agentAccountSql, householdMemberSql, isAgentAccount, isHouseholdMember, newNonMembers,
 } = await import('../server/services/household-members.js');
-const { resolvePermissions } = await import('../server/permissions.js');
+const { resolvePermissions, PERMISSION_CAPABILITIES } = await import('../server/permissions.js');
+const { effectiveCapabilityAccess, isPermissionDeviation } = await import('../public/utils/permission-group.js');
+const { canWriteFor } = await import('../server/routes/health/helpers.js');
 const { AGENT_FAMILY_ROLE, HUMAN_FAMILY_ROLES, MEMBER_FAMILY_ROLES, agentActorLabel } = await import('../public/utils/agent-role.js');
 
 const db = dbmod.get();
@@ -103,6 +106,14 @@ test('migration 296 runs on a Videogames schema, keeps history and permits agent
     INSERT INTO users (username, display_name, password_hash, family_role)
     VALUES ('nope', 'Nope', 'x', 'unknown-role')
   `).run(), /CHECK constraint failed/);
+  assert.throws(() => old.prepare(`
+    INSERT INTO users (username, display_name, password_hash, role, family_role)
+    VALUES ('bad-agent-admin', 'Bad', 'x', 'admin', 'agent')
+  `).run(), /CHECK constraint failed/, 'INSERT agent+admin rifiutato dallo schema');
+  assert.throws(() => old.prepare("UPDATE users SET family_role = 'agent' WHERE id = ?").run(human),
+    /CHECK constraint failed/, 'UPDATE admin umano a agent rifiutato dallo schema');
+  assert.throws(() => old.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(agent),
+    /CHECK constraint failed/, 'UPDATE agent a admin rifiutato dallo schema');
 
   const indexes = /** @type {any[]} */ (old.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users'").all()).map((r) => r.name);
   for (const name of ['idx_users_family_role', 'idx_users_oidc_sub', 'idx_users_calendar_feed_token',
@@ -173,6 +184,7 @@ app.use('/tasks', requireAuth, tasksRouter);
 app.use('/calendar', requireAuth, calendarRouter);
 app.use('/rewards', requireAuth, rewardsRouter);
 app.use('/permissions', requireAuth, permissionsRouter);
+app.use('/health', requireAuth, healthRouter);
 app.use('/videogames', requireAuth, createVideogamesRouter({ database: db }));
 // Nur fuer den Test: ein gekoppeltes Display, ohne Pairing-Credential.
 /** @type {(req: any, _res: any, next: any) => void} */
@@ -238,14 +250,71 @@ test('the predicate excludes agents from people lists and its SQL is the same on
   assert.deepEqual(newNonMembers([BEN, LEO, YOSHI], { db }), [LEO, YOSHI]);
 });
 
-test('the role adds no implicit module and no admin: an agent starts at none', () => {
+test('an agent gets no implicit module, widget or capability; human defaults and explicit grants stay distinct', async () => {
   const resolved = resolvePermissions(db, { id: LEO, role: 'member', family_role: 'agent' });
   assert.equal(resolved.admin, false);
   for (const [key, access] of Object.entries(resolved.modules)) {
     assert.equal(access, key === 'tasks' ? 'write' : 'none', `Agent module ${key}`);
   }
+  for (const [key, access] of Object.entries(resolved.widgets)) assert.equal(access, 'none', `Agent widget ${key}`);
+  for (const capability of PERMISSION_CAPABILITIES) {
+    assert.equal(resolved.capabilities[capability.key], 'none', `Agent capability ${capability.key}`);
+  }
+
   const human = resolvePermissions(db, { id: BEN, role: 'member', family_role: 'child' });
-  assert.equal(human.modules.budget, 'write', 'Menschen behalten ihren Standard');
+  assert.equal(human.modules.budget, 'write', 'Menschen behalten ihren Modul-Standard');
+  for (const capability of PERMISSION_CAPABILITIES) {
+    assert.equal(human.capabilities[capability.key], capability.default, `Human capability ${capability.key}`);
+  }
+  assert.equal(resolvePermissions(db, { id: ANNA, role: 'admin', family_role: 'parent' }).admin, true,
+    'admin umano invariato');
+
+  const fasting = PERMISSION_CAPABILITIES.find((item) => item.key === 'health_use_fasting') || { key: 'health_use_fasting', default: 'allow' };
+  assert.equal(effectiveCapabilityAccess(fasting, { mode: 'role', roleDefault: 'none' }), 'none');
+  assert.equal(isPermissionDeviation(fasting, 'none', 'none'), false, 'nessun chip di deviazione falso');
+  assert.equal(effectiveCapabilityAccess(fasting, { mode: 'role' }), fasting.default, 'default umano');
+
+  // Dieselbe Sicht wie im Client: /auth/me projiziert die aufgeloesten Rechte.
+  const meAgent = await call('GET', '/auth/me', { as: LEO });
+  assert.equal(meAgent.status, 200, JSON.stringify(meAgent.body));
+  for (const capability of PERMISSION_CAPABILITIES) {
+    assert.equal(meAgent.body.permissions.capabilities[capability.key], 'none',
+      `auth/me Agent capability ${capability.key}`);
+  }
+  const meHuman = await call('GET', '/auth/me', { as: BEN });
+  assert.equal(meHuman.status, 200);
+  for (const capability of PERMISSION_CAPABILITIES) {
+    assert.equal(meHuman.body.permissions.capabilities[capability.key], capability.default,
+      `auth/me Human capability ${capability.key}`);
+  }
+
+  const saved = await call('PUT', '/permissions/role/agent', {
+    body: { modules: {}, widgets: {}, capabilities: { health_use_fasting: 'allow' } },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const granted = resolvePermissions(db, { id: LEO, role: 'member', family_role: 'agent' });
+  assert.equal(granted.capabilities.health_use_fasting, 'allow');
+  for (const item of PERMISSION_CAPABILITIES.filter((entry) => entry.key !== 'health_use_fasting')) {
+    assert.equal(granted.capabilities[item.key], 'none', `no implicit escalation: ${item.key}`);
+  }
+  db.prepare("DELETE FROM access_permissions WHERE subject_type = 'role' AND subject_id = 'agent' AND resource_type = 'capability'").run();
+});
+
+test('a corrupted agent-admin row fails closed in resolver and request admin gates', async () => {
+  const prior = db.pragma('ignore_check_constraints', { simple: true });
+  db.pragma('ignore_check_constraints = ON');
+  const badAgent = addUser('badagent', 'Bad Agent', 'admin', 'agent');
+  db.pragma(`ignore_check_constraints = ${prior ? 'ON' : 'OFF'}`);
+  const resolved = resolvePermissions(db, { id: badAgent, role: 'admin', family_role: 'agent' });
+  assert.equal(resolved.admin, false);
+  assert.equal(resolved.modules.budget, 'none', 'kein Admin-Bypass auf einem anderen Modul');
+  assert.ok(Object.values(resolved.capabilities).every((x) => x === 'none'));
+  const token = mintToken('bad-agent-admin', badAgent);
+  const denied = await call('POST', '/auth/users', {
+    token,
+    body: { username: 'badpivot', display_name: 'Bad Pivot', password: 'badpivot-pass-123' },
+  });
+  assert.equal(denied.status, 403, 'un token su dati corrotti non eredita requireAdmin');
 });
 
 test('the agent role is written only through the admin user path, never an invite, and never with admin', async () => {
@@ -367,6 +436,47 @@ test('rewards participants and video-game ratings are human-only', async () => {
     .run(game.body.data.id, LEO, new Date().toISOString());
   const listed = await call('GET', `/videogames/${game.body.data.id}`);
   assert.deepEqual(listed.body.data.ratings, [], 'Agenten sind keine Stimmen in der Anzeige');
+});
+
+test('health caregiver rejects agents on either side and filters legacy agent grants from reads', async () => {
+  const subjectAgent = await call('PUT', `/health/caregivers/${LEO}`, { body: { caregiver_ids: [ANNA] } });
+  assert.equal(subjectAgent.status, 400, JSON.stringify(subjectAgent.body));
+  assert.equal(subjectAgent.body.reason, 'agent_not_person');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM health_care_grants WHERE subject_id = ? OR caregiver_id = ?')
+    .get(LEO, LEO).n, 0, 'nessuna relazione per agent come soggetto');
+
+  const caregiverAgent = await call('PUT', `/health/caregivers/${BEN}`, { body: { caregiver_ids: [LEO] } });
+  assert.equal(caregiverAgent.status, 400, JSON.stringify(caregiverAgent.body));
+  assert.equal(caregiverAgent.body.reason, 'agent_not_person');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM health_care_grants WHERE subject_id = ?').get(BEN).n, 0);
+
+  const humanGrant = await call('PUT', `/health/caregivers/${BEN}`, { body: { caregiver_ids: [ANNA] } });
+  assert.equal(humanGrant.status, 200);
+  db.prepare('INSERT INTO health_care_grants (subject_id, caregiver_id) VALUES (?, ?)').run(YOSHI, ANNA);
+  db.prepare('INSERT INTO health_care_grants (subject_id, caregiver_id) VALUES (?, ?)').run(BEN, YOSHI);
+
+  const adminList = await call('GET', '/health/caregivers');
+  assert.equal(adminList.status, 200);
+  assert.deepEqual(adminList.body.data, { [BEN]: [ANNA] });
+  const annaOwn = await call('GET', '/health/caregivers/me', { as: ANNA });
+  assert.equal(annaOwn.status, 200);
+  assert.deepEqual(annaOwn.body.data, [BEN]);
+  const leoOwn = await call('GET', '/health/caregivers/me', { as: LEO });
+  assert.equal(leoOwn.status, 200);
+  assert.deepEqual(leoOwn.body.data, []);
+  // Auch die direkte Grant-Frage (Fasten/Health-Schreibpfade) sieht die
+  // synthetische Agenten-Zeile nicht, waehrend die menschliche gilt.
+  assert.equal(canWriteFor(YOSHI, BEN), false, 'Agent ist kein Betreuer');
+  assert.equal(canWriteFor(ANNA, BEN), true, 'menschliche Betreuung bleibt');
+
+  // L'attore resta distinto dall'identita' sulla quale si scrive: senza grant
+  // Leo puo' scrivere solo il proprio dato, non per un umano o un altro agent.
+  const data = await call('POST', '/health/vitals', {
+    as: LEO,
+    body: { type: 'weight', value_num: 70, unit: 'kg', measured_at: '2030-01-01T10:00:00' },
+  });
+  assert.equal(data.status, 201, JSON.stringify(data.body));
+  assert.equal(db.prepare('SELECT user_id FROM health_vitals WHERE id = ?').get(data.body.data.id).user_id, LEO);
 });
 
 // --------------------------------------------------------------------------

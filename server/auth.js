@@ -1144,7 +1144,13 @@ function requireAuth(req, res, next) {
     // Ein verlorenes Telefon erreicht so keine Haushaltsverwaltung. Spaetere
     // Admin-Funktionen in der App oeffnen das mit erneuter Anmeldung, nicht hier.
     req.authDeviceId = apiToken.kind === 'device' ? apiToken.id : null;
-    req.authRole = apiToken.kind === 'device' ? 'member' : apiToken.role;
+    // EINE AGENTENZEILE IST NIE ADMIN (Family #49): die Admin-Kurzschluss-
+    // logik liest `req.authRole` an vielen Stellen. Selbst eine inkonsistente
+    // Datenbankzeile (role='admin', family_role='agent') handelt hier als
+    // Mitglied, fail-closed; der Resolver entzieht ihr zusaetzlich jedes Recht.
+    req.authRole = apiToken.kind === 'device' || apiToken.family_role === AGENT_FAMILY_ROLE
+      ? 'member'
+      : apiToken.role;
     // null = kein Scoping (voller rollenbasierter Zugriff, Legacy-Token).
     req.authScopes = parseScopes(apiToken.scopes);
     applyRoleModuleAccess(req);
@@ -1237,7 +1243,7 @@ function requireAuth(req, res, next) {
   // one. `req.authRole` stays the one address every role check reads;
   // `req.session.role` is still written, but no permission decision reads it.
   const sessionAccount = req.session && req.session.userId
-    ? db.get().prepare(`SELECT u.role FROM users u WHERE u.id = ? AND ${activeAccountSql('u')}`).get(req.session.userId)
+    ? db.get().prepare(`SELECT u.role, u.family_role FROM users u WHERE u.id = ? AND ${activeAccountSql('u')}`).get(req.session.userId)
     : null;
   if (req.session && req.session.userId && !sessionAccount) {
     return res.status(401).json({ error: 'Not authenticated.', code: 401 });
@@ -1246,7 +1252,9 @@ function requireAuth(req, res, next) {
   if (sessionAccount) {
     req.authMethod = 'session';
     req.authUserId = req.session.userId;
-    req.authRole = sessionAccount.role;
+    // Dieselbe Grenze wie beim Token: eine Agentenzeile ist nie Admin
+    // (Family #49), auch wenn `users.role` inkonsistent 'admin' traegt.
+    req.authRole = sessionAccount.family_role === AGENT_FAMILY_ROLE ? 'member' : sessionAccount.role;
     // Interaktive Sessions kennen kein Token-Scoping.
     req.authScopes = null;
     refreshSessionCookieIfDue(req, res);

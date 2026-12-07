@@ -376,18 +376,25 @@ function loadSubjectRows(database, subjectType, subjectId) {
  * @returns {{ admin: boolean, modules: Record<string,'none'|'read'|'write'>, widgets: Record<string,'none'|'allow'>, capabilities: Record<string,'none'|'allow'> }}
  */
 export function resolvePermissions(database, user, { isDisplay = false } = {}) {
-  const isAdmin = user?.role === 'admin';
   // EIN AGENT BEKOMMT NICHTS IMPLIZIT (Family #49). Der Standard eines
   // Mitglieds ist 'write'; fuer ein nicht-menschliches Profil waere das ein
-  // Grant allein durch das Anlegen der Rolle. Es startet deshalb auf 'none' und
-  // bekommt nur, was als Rolle oder Mitglied ausdruecklich gespeichert ist.
+  // Grant allein durch das Anlegen der Rolle. Es startet deshalb in ALLEN
+  // Achsen auf 'none' - auch bei den Capabilities, die sonst eigene Defaults
+  // tragen (Fasten, Haushaltshilfe-Betraege, Fremdbearbeitung usw.). Nur eine
+  // ausdrueckliche Rolle-/Mitglied-Zeile schaltet etwas frei.
   const isAgent = user?.family_role === AGENT_FAMILY_ROLE;
+  // UND EINE INKONSISTENTE ZEILE IST FAIL-CLOSED: eine Agentenzeile mit
+  // role='admin' (die Migration 296 per CHECK verbietet, eine manipulative
+  // Datenbank aber tragen koennte) erbt die Admin-Kurzschlusslogik NICHT.
+  const isAdmin = user?.role === 'admin' && !isAgent;
   const modules = {};
   const widgets = {};
   const capabilities = {};
   for (const m of allPermissionModules()) modules[m.key] = isAdmin ? 'write' : (isAgent ? 'none' : MODULE_DEFAULT);
   for (const w of allPermissionWidgets()) widgets[w.id] = isAdmin ? 'allow' : (isAgent ? 'none' : WIDGET_DEFAULT);
-  for (const item of PERMISSION_CAPABILITIES) capabilities[item.key] = isAdmin ? 'allow' : (item.default ?? CAPABILITY_DEFAULT);
+  for (const item of PERMISSION_CAPABILITIES) {
+    capabilities[item.key] = isAdmin ? 'allow' : (isAgent ? 'none' : (item.default ?? CAPABILITY_DEFAULT));
+  }
   if (isAdmin) return { admin: true, modules, widgets, capabilities };
 
   const MODULE_KEY_SET = moduleKeySet();
@@ -678,11 +685,13 @@ export function getSubjectPermissions(database, subjectType, subjectId) {
  * einer flachen Zeilen-Liste. Nur bekannte Schlüssel/Access-Werte werden
  * übernommen; Standard-Werte werden verworfen (Sparse-Prinzip). Wirft bei
  * ungültigen Werten.
+ * @param {{ modules?: Record<string,string>, widgets?: Record<string,string>, capabilities?: Record<string,string> }} [input]
+ * @param {{ subjectType?: 'role'|'user', moduleDefault?: string, widgetDefault?: string, capabilityDefaultOverride?: string|null }} [options]
  * @returns {{ resource_type: string, resource_key: string, access: string }[]}
  */
 export function normalizePermissionInput(
   { modules = {}, widgets = {}, capabilities = {} } = {},
-  { subjectType = 'role', moduleDefault = MODULE_DEFAULT, widgetDefault = WIDGET_DEFAULT } = {},
+  { subjectType = 'role', moduleDefault = MODULE_DEFAULT, widgetDefault = WIDGET_DEFAULT, capabilityDefaultOverride = null } = {},
 ) {
   const rows = [];
   const MODULE_KEY_SET = moduleKeySet();
@@ -705,7 +714,7 @@ export function normalizePermissionInput(
     // Rollenprofile bleiben sparse und erben damit auch kuenftige Defaults.
     // Nur ein Mitglied-Override muss `none` speichern koennen, um ein vom
     // Rollenprofil geerbtes `allow` ausdruecklich aufzuheben.
-    const defaultAccess = PERMISSION_CAPABILITIES.find((item) => item.key === key)?.default ?? CAPABILITY_DEFAULT;
+    const defaultAccess = capabilityDefaultOverride ?? PERMISSION_CAPABILITIES.find((item) => item.key === key)?.default ?? CAPABILITY_DEFAULT;
     if (access === defaultAccess && subjectType !== 'user') continue;
     rows.push({ resource_type: 'capability', resource_key: key, access });
   }
@@ -765,7 +774,10 @@ export function writeSubjectPermissions(database, subjectType, subjectId, input)
   const agentSubject = (subjectType === 'role' && subjectId === AGENT_FAMILY_ROLE) || memberIsAgent;
   const moduleDefault = agentSubject ? 'none' : MODULE_DEFAULT;
   const widgetDefault = agentSubject ? 'none' : WIDGET_DEFAULT;
-  const rows = normalizePermissionInput(input, { subjectType, moduleDefault, widgetDefault });
+  const rows = normalizePermissionInput(input, {
+    subjectType, moduleDefault, widgetDefault,
+    capabilityDefaultOverride: agentSubject ? 'none' : null,
+  });
   const deleteModulesAndWidgets = database.prepare(`
     DELETE FROM access_permissions
     WHERE subject_type = ? AND subject_id = ?

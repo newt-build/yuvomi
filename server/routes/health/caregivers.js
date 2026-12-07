@@ -13,7 +13,7 @@ import * as db from '../../db.js';
 import { requireAdmin } from '../../middleware/require-admin.js';
 import { log, viewerId, caredForIds } from './helpers.js';
 import { syncPreventionRemindersForSubject } from '../../services/prevention-reminders.js';
-import { isActiveAccount } from '../../services/household-members.js';
+import { agentAccountSql, isActiveAccount, isAgentAccount, nonMemberMessage } from '../../services/household-members.js';
 
 const router = express.Router();
 
@@ -37,9 +37,17 @@ router.get('/caregivers/me', (req, res) => {
  */
 router.get('/caregivers', requireAdmin, (req, res) => {
   try {
-    const rows = db.get().prepare(
-      'SELECT subject_id, caregiver_id FROM health_care_grants ORDER BY subject_id, caregiver_id'
-    ).all();
+    // Agenten sind keine Personen in der Betreuung (Family #49): eine alte
+    // Zeile bleibt liegen, erscheint hier aber nicht.
+    const rows = db.get().prepare(`
+      SELECT g.subject_id, g.caregiver_id
+        FROM health_care_grants g
+        JOIN users s ON s.id = g.subject_id
+        JOIN users c ON c.id = g.caregiver_id
+       WHERE NOT (${agentAccountSql('s')})
+         AND NOT (${agentAccountSql('c')})
+       ORDER BY g.subject_id, g.caregiver_id
+    `).all();
     const bySubject = {};
     for (const row of rows) {
       (bySubject[row.subject_id] ||= []).push(row.caregiver_id);
@@ -62,8 +70,11 @@ router.put('/caregivers/:subjectId', requireAdmin, (req, res) => {
     const subjectId = parseInt(req.params.subjectId, 10);
     if (!subjectId) return res.status(400).json({ error: 'Invalid user_id.', code: 400 });
 
-    const subject = db.get().prepare('SELECT id FROM users WHERE id = ?').get(subjectId);
+    const subject = db.get().prepare('SELECT id, family_role FROM users WHERE id = ?').get(subjectId);
     if (!subject) return res.status(404).json({ error: 'User not found.', code: 404 });
+    if (subject.family_role === 'agent') {
+      return res.status(400).json({ error: nonMemberMessage([subjectId]), code: 400, reason: 'agent_not_person' });
+    }
 
     const raw = req.body?.caregiver_ids;
     if (!Array.isArray(raw)) {
@@ -83,6 +94,13 @@ router.put('/caregivers/:subjectId', requireAdmin, (req, res) => {
       ).all(...ids);
       if (found.length !== ids.length) {
         return res.status(400).json({ error: 'caregiver_ids contains an unknown user.', code: 400 });
+      }
+      // Ein Agent ist kein Betreuer (Family #49) - auch nicht als gespeicherte
+      // Zeile. Der Grund ist derselbe wie bei der betreuten Person; Personal,
+      // Gaeste und ehemalige Konten bleiben in ihrer bisherigen Behandlung.
+      const agents = ids.filter((id) => isAgentAccount(id, { db: db.get() }));
+      if (agents.length) {
+        return res.status(400).json({ error: nonMemberMessage(agents), code: 400, reason: 'agent_not_person' });
       }
       // Ein ehemaliges Konto betreut niemanden NEU (#1381). Das Deaktivieren
       // nimmt ihm seine Betreuungen; ohne diese Zeile liesse sich die naechste

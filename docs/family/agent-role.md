@@ -11,16 +11,21 @@ bestehenden Feld `users.family_role`; die italienische Oberflaeche nennt sie
   (`dad`, `mom`, `parent`, `child`, `grandparent`, `relative`, `other`) und
   unbekannte historische Werte werden **nicht** umgeschrieben.
 - Die Rolle vergibt **nichts**: `resolvePermissions()` startet fuer Agenten auf
-  `none` in allen Modulen und Widgets. Was ein Agent darf, steht als
-  ausdrueckliche Zeile im Rollenprofil (`role: agent`) oder als
-  Mitglied-Override; ohne diese Zeile bleibt es bei nichts.
+  `none` in allen Modulen, Widgets **und Capabilities** - auch bei den sieben
+  Capabilities, die fuer Menschen einen `allow`-Default tragen. Was ein Agent
+  darf, steht als ausdrueckliche Zeile im Rollenprofil (`role: agent`) oder als
+  Mitglied-Override; ohne diese Zeile bleibt es bei nichts. Die Rechte-Matrix
+  zeigt denselben Agenten-Standard und keine falschen Deviaton-Chips.
 - Agenten sind **keine Haushaltsmitglieder** im Sinne von
   `householdMemberSql()`. Damit fallen sie aus jeder Personenliste, jedem
   Picker, jeder Zuweisung/Teilnahme und aus `/displays/people`; `newNonMembers()`
   weist eine direkt uebermittelte Agenten-ID in denselben Schreibrouten ab.
 - Ein Agent ist kein Systemadministrator. `POST/PATCH /auth/users` lehnt
   `family_role: agent` zusammen mit `system_admin: true` mit
-  `400 agent_not_admin` ab.
+  `400 agent_not_admin` ab; zusaetzlich verbietet der CHECK der Migration 296
+  die Kombination direkt in der Datenbank (INSERT und UPDATE). Der Resolver und
+  die Request-Rolle sind fail-closed, falls eine manipulierte Datenbankzeile
+  trotzdem beide Merkmale traegt.
 - Ein gespeicherter alter Verweis bleibt speicherbar (das `stored`-Verhalten von
   `newNonMembers()`): nichts wird beim Rollenwechsel still entfernt. Es gibt
   keine Datenmigration und keinen Backfill.
@@ -50,12 +55,17 @@ Was **nicht** passiert und nicht als Nebenwirkung passieren darf:
 - keine Admin-Rechte aus der Rolle.
 
 **Gate fuer die Release-Kontrollierte Einrichtung:** Der bestehende Benutzerweg
-legt ein Konto mit Passwort (oder SSO-only) an. Dieses PR fuehrt bewusst keinen
-neuen Bootstrap und keine "Agenten ohne Login" ein. Wenn die live-nominative
-Einrichtung fuer Leo/Yoshi keinen interaktiven Login zulassen soll, muss die
-Release-Lane das vor der Aktivierung entscheiden (SSO-/Passwort-Gate) - nicht
-dieses PR. Es werden keine Konten, E-Mails oder Tokens vorab angelegt; die
-live-nominative Einrichtung bleibt reversibel und ausserhalb dieses Workers.
+verlangt fuer ein neues Konto ein Passwort oder `sso_only: true` **mit einer
+E-Mail-Adresse**; beides ist keine Garantie fuer eine deaktivierte Identitaet.
+Ein Konto ohne Login/Token existiert in diesem PR nicht. Es wurde auch kein
+bereits unterstuetzter Weg gefunden, der Leo/Yoshi ohne Login, Credential,
+Grant oder Einladung anlegt: `POST /auth/users` verlangt Passwort oder
+SSO-only+E-Mail, `POST /auth/invites` legt einen Einladungsweg an, und OIDC
+provisioniert nur ueber eine echte SSO-Identitaet. Dieses PR fuehrt bewusst
+keinen Bootstrap, keinen Auth-Workaround und keine "Agenten ohne Login" ein; die
+Release-Lane entscheidet das vor der Aktivierung (SSO-/Passwort-Gate). Es werden
+keine Konten, E-Mails oder Tokens vorab angelegt; die live-nominative
+Einrichtung bleibt reversibel und ausserhalb dieses Workers.
 
 ## Betroffene Konsumenten (Auszug)
 
@@ -73,28 +83,41 @@ Gemeinsames Praedikat (`server/services/household-members.js`):
 - Kontakt-/Geburtstags-Artefakte werden fuer neu angelegte Agenten **nicht**
   gespiegelt; ein vorhandener Kontakt/Geburtstag eines zum Agenten gemachten
   Kontos bleibt stehen (keine Loeschung).
+- Gesundheits-Betreuung: ein Agent ist weder `subject_id` noch `caregiver_id`;
+  die admin-Route weist ihn ab (`agent_not_person`), und alte synthetische
+  Agenten-Zeilen werden aus `GET /caregivers`, `GET /caregivers/me`,
+  `careAwareClause`/`writableClause`, Fasten-Grants und den Betreuer-Empfaengern
+  von Medikamenten/Vorsorge herausgehalten. Der Akteur einer authentifizierten
+  Schreibung bleibt die Person selbst und wird nicht durch diesen Filter ersetzt.
 
 ## Identitaet in Schreibwegen
 
 `user_id` einer Erledigung ist der **authentifizierte** Akteur. Ein Leo-Token
 schreibt als Leo; ein `done_by_user_id` benennt hoechstens eine menschliche
 erledigende Person (deren Punkte), nie einen zweiten Agenten. Der Verlauf liefert
-`person_family_role`/`user_family_role`; die Oberflaeche zeigt „Leo · Agente".
-Ein Systemjob ohne Leo/Yoshi-Identitaet bleibt System (Logopedia ist in diesem
-PR nicht enthalten). Es wird kein neuer Writer und keine neue Berechtigung zum
-Schliessen von Aufgaben oder Anlegen von Terminen eingefuehrt: es gelten die
-bestehenden Routen und Rechte.
+genau `person_family_role`/`user_family_role` und die vorhandenen
+Erledigungsfelder; die Oberflaeche zeigt „Leo · Agente". #6 fuehrt **kein**
+`actor_kind` und **kein** `reference` aus der Logopedia-Serie ein und liest sie
+auch nicht. Ein Systemjob ohne Leo/Yoshi-Identitaet bleibt System (Logopedia ist
+in diesem PR nicht enthalten). Es wird kein neuer Writer und keine neue
+Berechtigung zum Schliessen von Aufgaben oder Anlegen von Terminen eingefuehrt:
+es gelten die bestehenden Routen und Rechte.
 
 ## Migration, Mirror, Rollback
 
 - Migration **296** (`Family role: non-human agents`) erweitert den CHECK auf
-  `users.family_role`. SQLite kann einen CHECK nicht per `ALTER` aendern; der
-  Lauf ist der uebliche CREATE+COPY+DROP+RENAME-Rebuild mit `foreignKeysOff`.
-  Danach stellt die Migration alle users-Indizes und -Trigger wieder her und die
-  Engine prueft `foreign_key_check`. Keine Zeile wird umgeschrieben.
-- `server/db-schema-test.js` traegt `agent` im Grundschema, damit die Suiten
-  Agenten-Fixtures anlegen koennen; Migration 296 selbst hat ein Funktions-`up`
-  und wird deshalb nicht gespiegelt (`test:schema-mirror`).
+  `users.family_role` **und** verbietet per Tabellen-CHECK die Kombination
+  `family_role = 'agent' AND role = 'admin'` (INSERT und UPDATE). SQLite kann
+  einen CHECK nicht per `ALTER` aendern; der Lauf ist der uebliche
+  CREATE+COPY+DROP+RENAME-Rebuild mit `foreignKeysOff`. Danach stellt die
+  Migration alle users-Indizes und -Trigger wieder her und die Engine prueft
+  `foreign_key_check`. Keine Zeile wird umgeschrieben.
+- `server/db-schema-test.js` laesst den v1-Spiegel unveraendert (v1 kannte den
+  Wert nicht) und traegt Migration **296** als eigenen, string-basierten
+  Spiegel-Eintrag. Die echte Upgrade-Probe im Test baut zuerst einen **295**-
+  Stand (mit Videogames) samt abhaengigen Zeilen und faehrt dann die echte 296;
+  sie prueft alte Rollen, FK-Verweise, `foreign_key_check`, Indizes, Trigger,
+  AUTOINCREMENT und die neue Admin-Sperre.
 - **Rollback Daten:** additiv und ohne Backfill. Vor einem Code-Rollback die
   Agenten im neuen Stand auf eine menschliche Rolle setzen (`PATCH /auth/users`)
   oder das Backup vor dem Update zurueckspielen; Ereignisse/Akteure werden nicht

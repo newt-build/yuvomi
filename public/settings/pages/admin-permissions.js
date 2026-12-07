@@ -179,7 +179,20 @@ function effectiveWidgetAccess(w) {
   return roleDefaultWidgetAccess();
 }
 
-function effectiveCapabilityAccess(item, view = {}) {
+// Der Capability-Standard des gewaehlten Subjekts. Menschen erben den
+// ausgelieferten Standard (Fasten 'allow', Notiz-Kategorien 'none'); ein Agent
+// startet auf 'none', wie es der Server aufloest. Ohne diese Zeile zeigte die
+// Matrix fuer den Agenten sieben ererbte Freigaben, die er nicht hat.
+function capabilityDefault(/** @type {any} */ item, /** @type {any} */ mode = state.mode) {
+  if (mode === 'role') return state.subjectId === AGENT_FAMILY_ROLE ? 'none' : (item.default ?? 'none');
+  // Eine ausdrueckliche Rollenfreigabe bleibt geerbt sichtbar; nur wenn die
+  // Rolle selbst keine Zeile traegt, ist der Agenten-Standard 'none'.
+  const inherited = /** @type {Record<string,string>} */ (state.inherited.capabilities || {});
+  return inherited[item.key]
+    ?? (state.inheritedAgent ? 'none' : (item.default ?? 'none'));
+}
+
+function effectiveCapabilityAccess(/** @type {any} */ item, /** @type {any} */ view = {}) {
   const mode = view.mode ?? state.mode;
   const draft = view.draft ?? state.draft.capabilities;
   const inherited = view.inherited ?? state.inherited.capabilities;
@@ -187,6 +200,7 @@ function effectiveCapabilityAccess(item, view = {}) {
     mode,
     draft: draft[item.key],
     inherited: inherited[item.key],
+    roleDefault: capabilityDefault(item, mode),
   });
 }
 
@@ -285,7 +299,7 @@ export function capabilityRowHtml(item, view = {}) {
   const label = view.label ?? capabilityLabel(item);
   const current = draft[item.key]
     ?? (mode === 'user' ? 'inherit' : resolveCapabilityAccess(item, {
-      mode, inherited: inherited[item.key],
+      mode, inherited: inherited[item.key], roleDefault: capabilityDefault(item, mode),
     }));
   const group = `capability:${item.key}`;
   return settingRowHtml({
@@ -347,7 +361,7 @@ function deviationChips() {
 
 export function capabilityDeviationHtml(item, view = {}) {
   const access = effectiveCapabilityAccess(item, view);
-  if (!isPermissionDeviation(item, access)) return '';
+  if (!isPermissionDeviation(item, access, capabilityDefault(item))) return '';
   const label = view.label ?? capabilityLabel(item);
   const icon = access === 'allow' ? 'tags' : 'eye-off';
   return `<span class="perm-summary__chip perm-summary__chip--widget"><i data-lucide="${icon}" aria-hidden="true"></i>${esc(label)} · ${esc(accessShort(access))}</span>`;
@@ -698,7 +712,11 @@ function syncSelect(container, group) {
   else if (type === 'widget') select.value = 'allow';
   else {
     const item = (state.catalog.capabilities || []).find((entry) => entry.key === key);
-    if (item) select.value = resolveCapabilityAccess(item, { mode: 'role', inherited: state.inherited.capabilities[key] });
+    if (item) {
+      select.value = resolveCapabilityAccess(item, {
+        mode: 'role', inherited: state.inherited.capabilities[key], roleDefault: capabilityDefault(item, 'role'),
+      });
+    }
   }
 }
 

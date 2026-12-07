@@ -12458,8 +12458,7 @@ const MIGRATIONS = [
     // naechste freie Nummer; Logopedia (#2) rebast danach und nimmt 297. Nicht
     // die Nummer einer bereits ausgelieferten Migration aendern.
     foreignKeysOff: true,
-    up(/** @type {any} */ db) {
-      db.exec(`
+    up: `
         CREATE TABLE users_new (
           id            INTEGER PRIMARY KEY AUTOINCREMENT,
           username      TEXT    UNIQUE NOT NULL,
@@ -12493,7 +12492,13 @@ const MIGRATIONS = [
           birthday_feed_token TEXT,
           calendar_feed_include_birthdays INTEGER NOT NULL DEFAULT 1
             CHECK(calendar_feed_include_birthdays IN (0, 1)),
-          avatar_key TEXT
+          avatar_key TEXT,
+          -- EIN AGENT IST KEIN ADMINISTRATOR (Family #49). Die Admin-
+          -- Kurzschlusslogik haengt an users.role; eine Zeile mit beiden
+          -- Merkmalen waere eine Hintertuer, die nur der Resolver entschaerft.
+          -- Deshalb verbietet schon der CHECK die Kombination - fuer INSERT
+          -- und UPDATE, in beiden Richtungen der Rollenaenderung.
+          CHECK (NOT (family_role = 'agent' AND role = 'admin'))
         );
 
         INSERT INTO users_new (
@@ -12562,8 +12567,7 @@ const MIGRATIONS = [
           AFTER INSERT ON users FOR EACH ROW
           WHEN NEW.avatar_data IS NOT NULL AND NEW.avatar_data <> ''
           BEGIN UPDATE users SET avatar_key = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
-      `);
-    },
+      `,
   },
 ];
 

@@ -49,18 +49,30 @@ export function parsePermissionGroup(group) {
  * not, so comparing every capability with one global default inverts one of
  * the two states.
  */
-export function isPermissionDeviation(item, effectiveAccess) {
-  return effectiveAccess !== (item?.default ?? 'none');
+/**
+ * @param {{ default?: string }|null|undefined} item
+ * @param {string} effectiveAccess
+ * @param {string} [defaultAccess]
+ * @returns {boolean}
+ */
+export function isPermissionDeviation(item, effectiveAccess, defaultAccess = item?.default ?? 'none') {
+  return effectiveAccess !== defaultAccess;
 }
 
 /**
  * Resolves the access shown by a capability segment. Each capability owns its
  * shipped default: fasting defaults to allow while household note-category
  * management defaults to none. A user row may inherit a role value; a role row
- * falls straight through to the capability's own default.
+ * falls straight through to `roleDefault`, which is the capability default
+ * unless the selected role has a stricter one (an agent starts at none).
  */
-export function effectiveCapabilityAccess(item, { mode, draft, inherited } = {}) {
+/**
+ * @param {{ default?: string }|null|undefined} item
+ * @param {{ mode?: 'user'|'role', draft?: string, inherited?: string, roleDefault?: string }} [options]
+ * @returns {string}
+ */
+export function effectiveCapabilityAccess(item, { mode, draft, inherited, roleDefault } = {}) {
   if (draft && draft !== 'inherit') return draft;
-  if (mode === 'user') return inherited ?? item?.default ?? 'none';
-  return item?.default ?? 'none';
+  if (mode === 'user') return inherited ?? roleDefault ?? item?.default ?? 'none';
+  return roleDefault ?? item?.default ?? 'none';
 }
