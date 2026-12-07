@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import puppeteer from 'puppeteer';
+import { launchBrowser } from '../scripts/lib/chrome-executable.js';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { MIGRATIONS } from '../server/db.js';
 import { createLogopediaProxyRouter } from '../server/routes/logopedia-proxy.js';
@@ -107,8 +108,8 @@ test.after(async () => {
 });
 
 test('das echte Bundle laedt Oggi mit genau einem date; die History-Anfrage wird am Proxy verweigert', async () => {
-  const browser = await puppeteer.launch({
-    headless: 'shell',
+  const browser = await launchBrowser(puppeteer, {
+    headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
   let page;
