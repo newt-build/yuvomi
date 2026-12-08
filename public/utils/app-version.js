@@ -53,13 +53,15 @@ export function loadedVersion() {
 /**
  * Die sichtbare Bezeichnung neben dem Code: "Versione applicazione: v2.88.0.41".
  * EINE Stelle fuer den Kiosk-Tooltip und jeden anderen Ort, damit die Zahl nie
- * nackt dasteht und die Bezeichnung aus der Sprache kommt (`t(...)`), nicht aus
- * einer angeklebten Zeichenkette.
+ * nackt dasteht. Beide Haelften sind bereits uebersetzt: die Bezeichnung aus
+ * `settings.systemVersionLabel`, der Wert aus `settings.systemVersionValue`
+ * (`v{{version}}`) - hier steht nur der Doppelpunkt zwischen ihnen, keine
+ * angeklebte Zeichenkette.
  * @param {string} label - bereits uebersetzt, z.B. t('settings.systemVersionLabel')
- * @param {string} version
+ * @param {string} value - bereits uebersetzt, z.B. t('settings.systemVersionValue', { version })
  */
-export function versionLabelText(label, version) {
-  return `${String(label ?? '').trim()}: v${String(version ?? '').trim()}`;
+export function versionLabelText(label, value) {
+  return `${String(label ?? '').trim()}: ${String(value ?? '').trim()}`;
 }
 
 /**

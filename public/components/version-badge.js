@@ -66,9 +66,9 @@ export function createVersionBadge() {
       element.setAttribute('title', hint);
       reload.setAttribute('aria-label', hint);
       reload.setAttribute('title', hint);
-      code.setAttribute('title', versionLabelText(label, shown));
+      code.setAttribute('title', versionLabelText(label, t('settings.systemVersionValue', { version: shown })));
     } else {
-      const hint = versionLabelText(label, shown);
+      const hint = versionLabelText(label, t('settings.systemVersionValue', { version: shown }));
       element.setAttribute('title', hint);
       code.setAttribute('title', hint);
       reload.removeAttribute('aria-label');

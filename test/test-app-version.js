@@ -86,9 +86,9 @@ test('der Vergleich ist numerisch, nicht alphabetisch', () => {
 });
 
 test('die Version traegt ihre Bezeichnung, nicht nur die Zahl', () => {
-  assert.equal(versionLabelText('Versione applicazione', '2.88.0.43'), 'Versione applicazione: v2.88.0.43');
-  assert.equal(versionLabelText('Anwendungsversion', '2.88.0.43'), 'Anwendungsversion: v2.88.0.43');
-  assert.equal(versionLabelText(' Application version ', ' 2.88.0.43 '), 'Application version: v2.88.0.43');
+  assert.equal(versionLabelText('Versione applicazione', 'v2.88.0.43'), 'Versione applicazione: v2.88.0.43');
+  assert.equal(versionLabelText('Anwendungsversion', 'v2.88.0.43'), 'Anwendungsversion: v2.88.0.43');
+  assert.equal(versionLabelText(' Application version ', ' v2.88.0.43 '), 'Application version: v2.88.0.43');
 });
 
 test('die sichtbare Bezeichnung ist ein eigener i18n-Wert, keine Verkettung', () => {
