@@ -28,7 +28,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   builtAtFromEnv,
@@ -46,6 +46,7 @@ import {
   isVersionMismatch,
   parseVersionCode,
   reloadToLatest,
+  versionLabelText,
 } from '../public/utils/app-version.js';
 import { readDist, distPrecache } from './dist-build.js';
 import { startTestServer } from './server-ready.js';
@@ -82,6 +83,33 @@ test('der Vergleich ist numerisch, nicht alphabetisch', () => {
   assert.equal(compareVersionCodes('2.88.0.99', '2.89.0.1'), -1);
   assert.equal(compareVersionCodes('3.0.0.0', '2.99.99.99'), 1);
   assert.equal(compareVersionCodes('2.88.0.1', 'kaputt'), null);
+});
+
+test('die Version traegt ihre Bezeichnung, nicht nur die Zahl', () => {
+  assert.equal(versionLabelText('Versione applicazione', '2.88.0.43'), 'Versione applicazione: v2.88.0.43');
+  assert.equal(versionLabelText('Anwendungsversion', '2.88.0.43'), 'Anwendungsversion: v2.88.0.43');
+  assert.equal(versionLabelText(' Application version ', ' 2.88.0.43 '), 'Application version: v2.88.0.43');
+});
+
+test('die sichtbare Bezeichnung ist ein eigener i18n-Wert, keine Verkettung', () => {
+  // Der fruehere Fehler war ein angeklebtes Praefix vor "versione applicazione".
+  // Die Bezeichnung kommt aus JEDER Sprache als GANZER Wert; Italienisch sagt
+  // genau "Versione applicazione", Deutsch "Anwendungsversion", Englisch
+  // "Application version". Kein Wert ist leer oder traegt einen Platzhalter.
+  const dir = new URL('../public/locales/', import.meta.url);
+  const values = new Map();
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
+    const json = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
+    const value = json?.settings?.systemVersionLabel;
+    assert.equal(typeof value, 'string', `${file}: settings.systemVersionLabel fehlt`);
+    assert.ok(value.trim().length > 2, `${file}: die Bezeichnung ist leer`);
+    assert.ok(!value.includes('{{'), `${file}: die Bezeichnung traegt einen Platzhalter`);
+    values.set(file.replace(/\.json$/, ''), value);
+  }
+  assert.equal(values.get('it'), 'Versione applicazione');
+  assert.equal(values.get('de'), 'Anwendungsversion');
+  assert.equal(values.get('en'), 'Application version');
+  assert.ok(!values.get('it').startsWith('An'), 'das deutsche Praefix darf nicht an der italienischen Bezeichnung haengen');
 });
 
 test('gleiche Fassung ist kein Update, unlesbare Angaben ebenso wenig', () => {

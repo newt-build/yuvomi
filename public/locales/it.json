@@ -3007,7 +3007,7 @@
         "neverSynced": "Mai sincronizzato",
         "systemTitle": "Informazioni di sistema",
         "systemDescription": "Versione dell’applicazione, licenza e stato a colpo d’occhio.",
-        "systemVersionLabel": "Versione dell’applicazione",
+        "systemVersionLabel": "Versione applicazione",
         "systemVersionValue": "v{{version}}",
         "systemLicenseLabel": "Licenza",
         "systemSetupStatusLabel": "Stato della configurazione",

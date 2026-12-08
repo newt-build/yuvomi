@@ -14,7 +14,7 @@
  */
 
 import { t } from '/i18n.js';
-import { loadedVersion, onVersionState, reloadToLatest } from '/utils/app-version.js';
+import { loadedVersion, onVersionState, reloadToLatest, versionLabelText } from '/utils/app-version.js';
 
 /**
  * Baut das Abzeichen und haengt es an die geteilte Versionswache.
@@ -66,9 +66,9 @@ export function createVersionBadge() {
       element.setAttribute('title', hint);
       reload.setAttribute('aria-label', hint);
       reload.setAttribute('title', hint);
-      code.setAttribute('title', `${label}: v${shown}`);
+      code.setAttribute('title', versionLabelText(label, shown));
     } else {
-      const hint = `${label}: v${shown}`;
+      const hint = versionLabelText(label, shown);
       element.setAttribute('title', hint);
       code.setAttribute('title', hint);
       reload.removeAttribute('aria-label');
