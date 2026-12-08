@@ -37,6 +37,14 @@ interface Window {
   __LOCALES__?: string[];
 }
 
+/**
+ * Die Version, mit der diese Shell gebaut wurde. Vite ersetzt den Bezeichner
+ * beim Bauen (scripts/build/version.ts, versionPlugin); ohne Build (Dev-Server,
+ * Node-Test) gibt es ihn nicht - der typeof-Test in public/utils/app-version.js
+ * ist deshalb Pflicht.
+ */
+declare const __YUVOMI_APP_VERSION__: string;
+
 /** Definition: public/night-hours.js (klassisches Skript, legt das Objekt auf globalThis). */
 declare var yuvomiNightHours: {
   KEY: string;

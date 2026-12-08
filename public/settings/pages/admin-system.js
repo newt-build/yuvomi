@@ -9,6 +9,7 @@ import {
   settingRowHtml,
 } from '/settings/components.js';
 import { errorSentence, loadErrorSentence } from '/utils/friendly-error.js';
+import { loadedVersion, onVersionState, reloadToLatest } from '/utils/app-version.js';
 
 const APP_NAME_STORAGE_KEY = 'yuvomi-app-name';
 const DEFAULT_APP_NAME = 'Family';
@@ -74,6 +75,7 @@ function renderPage(container) {
       <div class="settings-card" id="system-info-card">
         <p class="settings-card-description">${t('settings.systemDescription')}</p>
         <div id="system-info-host"></div>
+        <div id="client-version-notice"></div>
       </div>
     </section>
   `);
@@ -82,10 +84,17 @@ function renderPage(container) {
 function buildInfoRows(info) {
   const rows = [];
 
-  if (info.version) {
+  // DIE GELADENE FASSUNG ZUERST: sie ist die Antwort auf die Frage, ob die
+  // Seite vor einem die ausgelieferte ist (utils/app-version.js). Die Zahl vom
+  // Server (`/version`, package.json) sagt nur, welche Upstream-Fassung der
+  // Baum ist - sie bleibt als Rueckfall, wenn kein Build die Seite gebaut hat.
+  const client = loadedVersion();
+  const version = client || info.version;
+  if (version) {
     rows.push({
       label: t('settings.systemVersionLabel'),
-      value: t('settings.systemVersionValue', { version: info.version }),
+      value: t('settings.systemVersionValue', { version }),
+      code: true,
     });
   }
   rows.push({
@@ -104,6 +113,39 @@ function buildInfoRows(info) {
 
 function renderInfo(host, info) {
   host.replaceChildren(createInfoList(buildInfoRows(info)));
+}
+
+/**
+ * Der Hinweis steht auf demselben Blatt wie die Nummer: die neue Fassung ist
+ * da, der Knopf laedt sie ueber den Service Worker (utils/app-version.js).
+ * Die Anmeldung endet mit dem Blatt - der Empfaenger raeumt sich ab, sobald
+ * sein Container nicht mehr im Dokument haengt.
+ */
+/** @param {HTMLElement} container */
+function watchClientVersion(container) {
+  /** @type {(() => void) | null} */
+  let stop = null;
+  let noticeShown = false;
+  stop = onVersionState(({ mismatch }) => {
+    if (!container.isConnected) { stop?.(); return; }
+    const host = container.querySelector('#client-version-notice');
+    if (!host) return;
+    if (!mismatch) {
+      host.replaceChildren();
+      return;
+    }
+    if (noticeShown) return;
+    noticeShown = true;
+    const hint = document.createElement('p');
+    hint.className = 'form-hint';
+    hint.textContent = t('common.updateAvailable');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn--secondary';
+    button.textContent = t('common.reload');
+    button.addEventListener('click', () => { void reloadToLatest(); });
+    host.append(hint, button);
+  });
 }
 
 function refreshBranding(appName) {
@@ -180,6 +222,7 @@ export async function render(container, { user } = {}) {
   void user;
   renderPage(container);
   bindAppNameEvents(container);
+  watchClientVersion(container);
   await loadSystemInfo(container);
   window.lucide?.createIcons({ el: container });
 }

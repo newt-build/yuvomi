@@ -12539,3 +12539,85 @@ p.field-hint--warn svg {
   display: grid;
   gap: var(--space-2);
 }
+
+/* --------------------------------------------------------
+ * Versionsabzeichen am Kiosk (Family-Fork)
+ *
+ * Der Eigentuemer muss ohne Menue sehen, welche Fassung gerade laeuft, und
+ * eine alte Fassung mit EINEM Tipp ersetzen koennen - das Tablet haengt an der
+ * Wand und wird tagelang nicht von Hand neu geladen. Das Abzeichen steht
+ * deshalb in der Ecke, klein und ohne Fokus zu stehlen; erst wenn eine neue
+ * Fassung ausgeliefert wird, wird es zur Flaeche mit Knopf (rot/akzentuiert,
+ * zwei Meter lesbar). Deutsch/Italienisch kommt aus den vorhandenen
+ * Schluesseln der Sprache, kein eigener Text hier.
+ * -------------------------------------------------------- */
+.version-badge {
+  position: fixed;
+  /* OBEN RECHTS: unten links steht die Seitenleiste (Konto), unten rechts der
+   * Fuss der Wand (Ausstieg, Timer) und die Toast-Spalte. Oben rechts ist die
+   * ruhige Ecke - im Wand-Modus steht dort nur die Uhr links. */
+  inset-inline-end: max(var(--space-3), env(safe-area-inset-right, 0px));
+  inset-block-start: calc(var(--safe-area-inset-top) + var(--space-2));
+  z-index: calc(var(--z-nav) + 1);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: min(90vw, 32rem);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--glass-border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--glass-bg-capsule);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption);
+  line-height: 1.2;
+  /* Die Flaeche nimmt keinen Tipp; nur der Knopf im Update-Fall tut es. */
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity var(--transition-fast), background var(--transition-fast);
+}
+
+.version-badge[hidden] {
+  display: none;
+}
+
+.version-badge__code {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.version-badge--update {
+  padding-inline-end: var(--space-1);
+  background: var(--color-surface);
+  border-color: var(--color-accent);
+  color: var(--color-text-secondary);
+  opacity: 1;
+  box-shadow: var(--shadow-md);
+}
+
+.version-badge__reload {
+  pointer-events: auto;
+  min-block-size: var(--target-base);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-ink-on-vivid);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.version-badge__reload[hidden] {
+  display: none;
+}
+
+.version-badge--busy .version-badge__reload {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version-badge {
+    transition: none;
+  }
+}

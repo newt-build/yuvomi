@@ -422,6 +422,14 @@ self.addEventListener('fetch', (event) => {
 
   if (request.method !== 'GET') return;
 
+  // DIE VERSIONSFRAGE GEHT AM WORKER VORBEI. `/version.json` beantwortet
+  // "welche Fassung liegt JETZT in Produktion?" - aus dem Cache des Workers
+  // beantwortet sie genau die Fassung, die der Fragesteller schon kennt, und der
+  // Vergleich koennte nie anschlagen (utils/app-version.js). Die Seite holt die
+  // Datei mit `cache: 'no-store'`, der Server liefert sie `no-cache`; kein
+  // respondWith heisst: kein Precache, kein Laufzeit-Cache, keine Umleitung.
+  if (url.origin === self.location.origin && url.pathname === '/version.json') return;
+
   // PDF.JS BLEIBT GANZ AUS DEN CACHES (#2634, Entscheidung 2026-11-10). Die
   // Kopierliste nimmt es aus dem Precache (scripts/build/static-files.ts):
   // ohne die Datei des Dokuments, die offline nicht kommt, hat es nichts zu
@@ -925,6 +933,17 @@ function isCacheableApiGet(pathname) {
 // Nachrichten vom Client: API-Cache leeren (Logout/Session-Ende)
 // --------------------------------------------------------
 self.addEventListener('message', (event) => {
+  // DER NEULADE-KNOPF DARF DEN WARTENDEN WORKER UEBERNEHMEN LASSEN. sw.js ruft
+  // beim Install selbst skipWaiting(), deshalb wartet normalerweise keiner;
+  // bleibt ein Worker doch im `waiting` (Browser ohne die Uebernahme, ein zweiter
+  // Installationslauf), nimmt er hier den Auftrag an. Die Seite laedt erst nach
+  // `controllerchange` neu (utils/app-version.js, reloadToLatest).
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    // skipWaiting() ist sofort wirksam; der Worker braucht hier kein waitUntil
+    // (der Install-Pfad wartet bereits darauf, siehe oben).
+    /** @type {any} */ (self).skipWaiting();
+    return;
+  }
   // Die Seite nennt die Sprache dieses Geraets (i18n.js), damit sie offline da
   // ist, auch wenn ihr Abruf am Worker vorbeiging: beim Erstbesuch (noch kein
   // Controller) und im Bypass-Fenster nach einem Update (dort wird nichts

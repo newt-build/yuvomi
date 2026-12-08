@@ -72,6 +72,27 @@ function main() {
     || String(spawnSync('git', ['rev-parse', fromDir ? 'HEAD' : ref], { cwd: REPO, encoding: 'utf8' }).stdout ?? '').trim()
     || 'determinism-check';
 
+  // The version code (scripts/build/version.ts) counts commits since the
+  // upstream tag and dates the build from the commit, not from the clock. A
+  // temp build has no .git at all (git archive, cpSync without .git): the two
+  // values are handed in here, so all three builds produce the same
+  // dist/version.json and the comparison stays about the build, not the time.
+  const gitText = (/** @type {string[]} */ argv) => {
+    const r = spawnSync('git', argv, { cwd: REPO, encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : '';
+  };
+  const metaRef = fromDir ? 'HEAD' : ref;
+  const upstream = JSON.parse(readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
+  // Same guard as the build: in a shallow clone the counter is a number of the
+  // environment, not of the source - the build falls back to the revision there.
+  const shallow = gitText(['rev-parse', '--is-shallow-repository']) === 'true';
+  const commitCount = shallow ? '' : gitText(['rev-list', '--count', `v${upstream}..${metaRef}`]);
+  const commitTime = gitText(['show', '-s', '--format=%cI', metaRef]);
+  const versionEnv = {
+    ...(commitCount ? { APP_VERSION_PATCH: commitCount } : {}),
+    ...(commitTime ? { APP_BUILD_TIME: commitTime } : {}),
+  };
+
   /**
    * Every file under dir, relative, sorted, with its sha256.
    * @param {string} dir
@@ -110,7 +131,7 @@ function main() {
     const started = Date.now();
     run(process.execPath, [path.join(dir, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'warn'], {
       cwd: dir,
-      env: { ...buildEnv(process.env), APP_BUILD_REVISION: revision, NODE_ENV: 'production' },
+      env: { ...buildEnv(process.env), APP_BUILD_REVISION: revision, ...versionEnv, NODE_ENV: 'production' },
     });
     if (!existsSync(path.join(dir, 'dist', 'sw.js'))) {
       console.error(`${label}: the build wrote no dist/sw.js`);

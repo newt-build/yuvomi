@@ -31,6 +31,14 @@ COPY vite.config.ts ./
 COPY scripts/build/ ./scripts/build/
 COPY scripts/build-third-party-notices.mjs ./scripts/
 COPY public/ ./public/
+# Der Versionscode (scripts/build/version.ts) braucht zwei Werte, die der
+# Build-Kontext nicht selbst kennt: .dockerignore nimmt .git mit, also gibt es
+# hier keinen Zaehler und kein Commit-Datum. Beide kommen - wenn vorhanden - als
+# Build-Argument vom dokumentierten Image-Befehl (docs/family/deploy.md). Fehlen
+# sie, faellt die Patch-Zahl stabil auf die Revision zurueck; der Build bleibt
+# gruen und die Datei nennt in `patchSource`, woher die Zahl kam.
+ARG APP_VERSION_PATCH=""
+ARG APP_BUILD_TIME=""
 ARG APP_BUILD_REVISION
 RUN APP_BUILD_REVISION="${APP_BUILD_REVISION}" npm run build
 
