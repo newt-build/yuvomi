@@ -17,6 +17,12 @@ name: Qual - Family image runtime (no publish)
 
 on:
   workflow_dispatch:
+  # Auch per Push auf GENAU diesen Probelauf-Zweig: `workflow_dispatch` kann
+  # GitHub nur fuer Workflows anbieten, die auf dem Default-Branch liegen, und
+  # dieser Harness soll main nicht anfassen. Der Push-Trigger laeuft nur hier,
+  # nicht auf main und nicht auf #2 oder dem Transport-Zweig.
+  push:
+    branches: [qual/ag52-image-runtime]
 
 permissions:
   contents: read
