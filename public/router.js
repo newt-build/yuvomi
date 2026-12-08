@@ -53,6 +53,8 @@ import { wirePaletteCombobox } from '/utils/palette-combobox.js';
 import { triggerPageFab, syncFabName, fabActionLabel } from '/utils/fab.js';
 import { hasLeaveGuard, mayLeave } from '/utils/leave-guard.js';
 import { createUpdateFlow, isUserBusy } from '/utils/app-update.js';
+import { startVersionWatch, onVersionState, reloadToLatest } from '/utils/app-version.js';
+import { createVersionBadge } from '/components/version-badge.js';
 import { createStartHandoff } from '/utils/start-handoff.js';
 import { showSessionUnreachable, showPageUnreachable, isUnreachableFailure } from '/utils/session-unreachable.js';
 import { createOfflineSession } from '/utils/offline-session.js';
@@ -2208,6 +2210,32 @@ async function renderPage(route, previousPath = null, scrollTarget = 0, { signal
 /** Baut den Beobachter der Toast-Lage ab (#1160); je Shell-Aufbau einer. */
 let _stopToastPlacement = null;
 let _familyApps = null;
+// Abzeichen und Hinweis der Versionswache (utils/app-version.js). Beide haengen
+// an einem Knoten dieser Shell; ein neuer Aufbau meldet die alten Empfaenger ab.
+/** @type {(() => void) | null} */
+let _stopVersionBadge = null;
+/** @type {(() => void) | null} */
+let _stopVersionNotice = null;
+
+/**
+ * Der Hinweis "neue Fassung" fuer die normale App (der Kiosk hat sein
+ * Abzeichen, components/version-badge.js). Er kommt aus der geteilten Wache,
+ * die hier ihren einzigen Startpunkt hat; der Toast traegt den Knopf, der den
+ * Service Worker aktualisiert (utils/app-version.js, reloadToLatest).
+ */
+function watchVersionNotice() {
+  if (_stopVersionNotice) return;
+  let shown = false;
+  _stopVersionNotice = onVersionState(({ mismatch }) => {
+    if (!mismatch || shown) return;
+    // showToast sagt, ob die Flaeche stand; vor dem ersten Shell-Aufbau gibt
+    // es sie nicht, dann kommt der naechste Aufbau und fragt erneut.
+    shown = showToast(t('common.updateAvailable'), 'default', 12000, {
+      label: t('common.reload'),
+      onClick: () => { void reloadToLatest(); },
+    });
+  });
+}
 
 /**
  * App-Shell mit Navigation einmalig aufbauen (nach erstem Login).
@@ -2216,6 +2244,8 @@ let _familyApps = null;
 function renderAppShell(container) {
   _familyApps?.destroy();
   _familyApps = null;
+  _stopVersionBadge?.();
+  _stopVersionBadge = null;
   // Gast und Display teilen sich die schmale Navigation: beide sind
   // Nicht-Mitglieder mit einer festen, kleinen Erlaubnis, und beide haben
   // nichts von Mehr-Menue, Suchleiste und System-Reihe. Was sie
@@ -2630,7 +2660,19 @@ function renderAppShell(container) {
   if (backdrop)   shellNodes.push(backdrop);
   if (moreSheet)  shellNodes.push(moreSheet);
   shellNodes.push(searchOverlay, routeAnnouncer);
+  // Am Kiosk steht die geladene Fassung dauerhaft in der Ecke; sie wird der
+  // Knopf, sobald eine neue ausgeliefert wird. Die normale App zeigt sie im
+  // Blatt System und meldet die neue Fassung als Toast (watchVersionNotice).
+  if (isDisplayShell) {
+    const badge = createVersionBadge();
+    _stopVersionBadge = badge.stop;
+    shellNodes.push(badge.element);
+  }
   container.replaceChildren(...shellNodes);
+  // Ein Start, eine Wache: startVersionWatch() ist idempotent, ein zweiter
+  // Shell-Aufbau (Sprachwechsel, Login) wirft sie nicht erneut an.
+  startVersionWatch();
+  watchVersionNotice();
   if (!isGuest) _familyApps = mountFamilyApps({ familyRoot: container });
   // Der Stapel weicht den Knoepfen offener Dialoge aus (#1160, Begruendung in
   // utils/toast-placement.js). Ein neuer Shell-Aufbau baut einen neuen Stapel,

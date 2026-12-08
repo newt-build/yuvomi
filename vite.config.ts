@@ -21,6 +21,7 @@ import {
   staticCopyPlugin,
 } from './scripts/build/vite-plugins.ts';
 import { serviceWorkerPlugin } from './scripts/build/service-worker.ts';
+import { readVersionInfo, versionPlugin } from './scripts/build/version.ts';
 
 const repoRoot = fileURLToPath(new URL('.', import.meta.url));
 
@@ -30,6 +31,10 @@ const repoRoot = fileURLToPath(new URL('.', import.meta.url));
 const backendPort = process.env.PORT || 3000;
 const DEV_PROXY = './scripts/build/dev-proxy.ts';
 const publicDir = fileURLToPath(new URL('./public', import.meta.url));
+// The version code of this build (scripts/build/version.ts): written to
+// dist/version.json and baked into the bundle as __YUVOMI_APP_VERSION__, so the
+// shell can compare what it was LOADED with against what is live now.
+const appVersion = readVersionInfo(repoRoot);
 
 // TEST LAYOUT for the browser suites (test:document-guards, test:fasting-browser):
 // YUVOMI_BUILD_LAYOUT=modules. Those suites import modules by their source
@@ -72,11 +77,13 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => ({
   // every build of the same source byte-identical.
   resolve: { preserveSymlinks: true },
   plugins: modulesLayout ? [
+    versionPlugin(fileURLToPath(new URL('./dist', import.meta.url)), appVersion),
     staticCopyPlugin(publicDir, ['index.html']),
     moduleListPlugin(repoRoot),
     serviceWorkerPlugin(repoRoot, publicDir),
     noticesPlugin(repoRoot),
   ] : [
+    versionPlugin(fileURLToPath(new URL('./dist', import.meta.url)), appVersion),
     nonModuleTagsPlugin(),
     facadesPlugin(publicDir),
     staticCopyPlugin(publicDir),

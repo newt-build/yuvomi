@@ -57,6 +57,8 @@ cd yuvomi
 git checkout <sha>                       # the commit that may go live
 docker build \
   --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" \
+  --build-arg APP_VERSION_PATCH="$(git rev-list --count v2.88.0..HEAD)" \
+  --build-arg APP_BUILD_TIME="$(git show -s --format=%cI HEAD)" \
   -t "yuvomi-fork:<version>-<slug>-$(git rev-parse --short HEAD)" .
 ```
 
@@ -70,17 +72,46 @@ Logopedia bundle is committed under `public/apps/` and is on the copy list
 
 Runtime base is `node:24` (the live image runs Node 24.22.2).
 
+## The version code the owner sees
+
+Every build writes `dist/version.json` and bakes the same version into the
+bundle (`scripts/build/version.ts`):
+
+```json
+{ "version": "2.88.0.41", "upstream": "2.88.0", "patch": 41,
+  "builtAt": "2026-12-07T18:11:53.000Z", "revision": "5483bb1f", "patchSource": "git" }
+```
+
+`upstream` is the version in `package.json`; `patch` counts the commits since
+the upstream tag `v<upstream>` (`git rev-list --count v2.88.0..HEAD`; 41 for the
+base commit `5483bb1f`, one more with each commit).
+The number is derived, never typed. The Docker build context has no `.git`
+(`.dockerignore`), so the two derivations travel as build arguments (the command
+above); without them the patch falls back to a number folded from the commit SHA
+and `patchSource` says `revision` instead of `counter`. The kiosk shows this code in a corner, the
+System sheet shows it next to a reload button, and the client polls
+`/version.json` (never precached, `no-store`) to offer the reload when production
+moves. `builtAt` is the commit timestamp or `APP_BUILD_TIME`, never `Date.now()`,
+so two builds of one commit stay byte-identical.
+
+The image tag is still free text (`2.89.18-agente-…` names a fork build, not the
+upstream release); the code in `version.json` is the one the app shows and the
+one to quote in a bug report.
+
 ## Verify that an image is the commit
 
 ```sh
 docker inspect --format '{{json .Config.Env}}' yuvomi-fork:<tag> | grep -o 'APP_BUILD_REVISION=[^"]*'
 # served by the app, no login needed:
 curl -s https://family.gabry.online/sw.js | grep -o "APP_BUILD_REVISION = '[^']*'"
+curl -s https://family.gabry.online/version.json
 curl -s -o /dev/null -w '%{http_code}\n' https://family.gabry.online/health
 ```
 
-The first two must print the same full SHA. `/health` must answer 200 and the
-startup log must name the expected schema version (v294 for this commit).
+The first two must print the same full SHA, and `version.json` must name its
+short form in `revision` and the expected patch (a counter, not a date). `/health`
+must answer 200 and the startup log must name the expected schema version (v294
+for this commit).
 
 ## What is proven and what is not (2026-12-07)
 
