@@ -12559,7 +12559,6 @@ p.field-hint--warn svg {
   inset-inline-end: max(var(--space-3), env(safe-area-inset-right, 0px));
   inset-block-start: calc(var(--safe-area-inset-top) + var(--space-2));
   z-index: calc(var(--z-nav) + 1);
-  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   max-inline-size: min(90vw, 32rem);
@@ -12576,8 +12575,11 @@ p.field-hint--warn svg {
   transition: opacity var(--transition-fast), background var(--transition-fast);
 }
 
-.version-badge[hidden] {
-  display: none;
+/* Die globale [hidden]-Regel in reset.css blendet aus; hier wird nur die
+ * Anzeige ART gesetzt, und zwar erst, wenn das Attribut fehlt - sonst schluege
+ * diese Regel die globale (test:hidden-cascade). */
+.version-badge:not([hidden]) {
+  display: inline-flex;
 }
 
 .version-badge__code {
@@ -12607,9 +12609,6 @@ p.field-hint--warn svg {
   cursor: pointer;
 }
 
-.version-badge__reload[hidden] {
-  display: none;
-}
 
 .version-badge--busy .version-badge__reload {
   opacity: 0.6;
