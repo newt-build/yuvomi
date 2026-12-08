@@ -42,10 +42,47 @@ class MiniElement {
     this.childNodes = [];
     this.style = {};
     this.dataset = {};
+    /** @type {any} */
+    this.parentNode = null;
   }
 
   set className(value) { this.attributes.set('class', String(value)); }
   get className() { return this.attributes.get('class') ?? ''; }
+
+  /**
+   * Die vier Methoden, die Renderer wirklich rufen (task-detail.js setzt die
+   * Popover-Klasse an der Teilaufgabenzeile). Wie `classList` im Browser
+   * arbeitet sie auf DEMSELBEN Attribut wie `className`.
+   */
+  /** @returns {any} */
+  get classList() {
+    // Ein Test darf sie durch einen eigenen Stub ERSETZEN (einige Suiten tun
+    // das am `documentElement`); dann gilt genau dieser Stub.
+    if (this._classListOverride) return this._classListOverride;
+    const self = this;
+    /** @returns {Set<string>} */
+    const lesen = () => new Set(self.className.split(/\s+/).filter(Boolean));
+    /** @param {Set<string>} set */
+    const schreiben = (set) => { self.className = [...set].join(' '); };
+    return {
+      /** @param {...string} werte */
+      add(...werte) { const set = lesen(); for (const w of werte) if (w) set.add(w); schreiben(set); },
+      /** @param {...string} werte */
+      remove(...werte) { const set = lesen(); for (const w of werte) set.delete(w); schreiben(set); },
+      /** @param {string} wert */
+      contains(wert) { return lesen().has(wert); },
+      /** @param {string} wert @param {boolean} [force] */
+      toggle(wert, force) {
+        const set = lesen();
+        const an = force === undefined ? !set.has(wert) : Boolean(force);
+        if (an) set.add(wert); else set.delete(wert);
+        schreiben(set);
+        return an;
+      },
+    };
+  }
+  /** @param {any} value */
+  set classList(value) { this._classListOverride = value; }
 
   set type(value) { this.attributes.set('type', String(value)); }
   get type() { return this.attributes.get('type') ?? ''; }
@@ -60,10 +97,37 @@ class MiniElement {
   removeAttribute(name) { this.attributes.delete(String(name)); }
   hasAttribute(name) { return this.attributes.has(String(name)); }
 
-  appendChild(node) { this.childNodes.push(node); return node; }
-  append(...nodes) { for (const n of nodes) this.childNodes.push(typeof n === 'string' ? new MiniText(n) : n); }
+  /** @param {any} node @returns {any} */
+  appendChild(node) {
+    if (node && typeof node === 'object') node.parentNode = this;
+    this.childNodes.push(node);
+    return node;
+  }
+  /** @param {...any} nodes */
+  append(...nodes) {
+    for (const n of nodes) this.appendChild(typeof n === 'string' ? new MiniText(n) : n);
+  }
+  /** @param {...any} nodes */
   replaceChildren(...nodes) { this.childNodes = []; this.append(...nodes); }
+  /**
+   * `Element.after(node)` - fuer Renderer, die ein Panel NEBEN ihren Knoten
+   * setzen (task-detail.js: die Personenwahl einer Teilaufgabe). Ohne
+   * Elternteil ist das wie im Browser ein stilles Nichts: genau daran hing der
+   * Kiosk-Fehler, und ein Stub, der es stattdessen anhaengt, machte den Test
+   * gruen statt die Zeile rot, auf die es ankommt.
+   */
+  /** @param {...any} nodes */
+  after(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const at = parent.childNodes.indexOf(this);
+    for (const n of nodes) {
+      if (n && typeof n === 'object') n.parentNode = parent;
+      parent.childNodes.splice(at + 1, 0, n);
+    }
+  }
 
+  /** @param {string} position @param {string} html */
   insertAdjacentHTML(position, html) {
     const raw = { outerHTML: String(html) };
     if (position === 'afterbegin') this.childNodes.unshift(raw);
