@@ -55,6 +55,31 @@ because it is, by design, not mounted.
 Everything is synthetic: fixture users, one fixture session, an in-memory
 upstream. No real household data, no AgentOS, no live endpoint.
 
+## Result of the qualification run
+
+- Run: [47959146972](https://github.com/newt-build/yuvomi/actions/runs/47959146972) — `success`.
+- Qualified source tip: **`67f06218bdd0cdbee769a2589720d5fb2f2c5348`** on
+  `qual/ag52-image-runtime` (docs-only commits after it do not change the built
+  tree under `public/`).
+- Local image id (never pushed, removed at the end):
+  `sha256:bb24f060ad27189c71f69d1333efaab5335d1177a9340da38f7d66fc967ebe2d`,
+  built with `APP_BUILD_REVISION=67f06218…`, and `dist/sw.js` inside the image
+  reported exactly that revision.
+- Served artifact hashes inside the image (`/app/dist` and `/app/public`, eight
+  files, four distinct values) equal the committed ones:
+  `9815df15…` (index.html = logopedia.html), `7c4a9106…` (JS), `baa0fa92…` (CSS).
+- Upgrade in the image: the synthetic 296 database started once as
+  `Schema v297`, migrations `295,296,297` each exactly once, `reference` column
+  present, the `agent` profile and the game/rating intact, the old completion row
+  kept `reference = null` (no backfill), `foreign_key_check` empty. The
+  synthetic 297 database started without re-running migrations and kept its
+  `logopedia:sess-qual-db` reference.
+- Synthetic Oggi in Chromium (390×844) against the running image: `ok: true`,
+  33 steps, exercise rendered, **32 progress writes**, **exactly 1 completion**,
+  **0 history requests**, no history control, only the `yuvomi.display` cookie,
+  73 upstream calls all carrying the service token. History `403` and another day
+  `404` were asserted from inside the page; today's progress stayed `200`.
+
 ## What this still does not prove
 
 - The real AgentOS outbox/emitter and service credential (#43) — not implemented
