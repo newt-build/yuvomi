@@ -6954,6 +6954,16 @@ export async function openNewTask({ user = null, onChanged = () => {}, signal = 
 }
 
 /**
+ * Die Personen, die ein Display fuer `/displays/people` anbieten darf: der
+ * Server hat `tasks: write` schon geprueft, hier faellt nur die Anzeige weg.
+ * @param {{data?: Array<{can_tick_off?: boolean}>}} res
+ * @returns {Array<{can_tick_off?: boolean}>}
+ */
+function tickOffPeople(res) {
+  return (res.data ?? []).filter((person) => person.can_tick_off);
+}
+
+/**
  * Eine Aufgabe oeffnen, ohne auf dieser Seite zu stehen (#918).
  *
  * Der Einstieg fuer die Uebersicht, die vier Kalenderansichten, das
@@ -6970,7 +6980,8 @@ export async function openNewTask({ user = null, onChanged = () => {}, signal = 
  * dieser Seite bleibt unberuehrt, weil sie in diesem Fall gar nicht steht.
  *
  * @param {number|string} taskId
- * @param {{user?: object|null, container?: HTMLElement|null,
+ * @param {{user?: {id?: number, role?: string, access_scope?: string}|null,
+ *          container?: HTMLElement|null,
  *          onChanged?: () => (void|Promise<void>)}} opts
  *        `user` ist der angemeldete Mensch, so wie der Router ihn der
  *        aufrufenden Seite gibt. Er steht im Aufruf und wird NICHT aus einem
@@ -6982,10 +6993,27 @@ export async function openNewTask({ user = null, onChanged = () => {}, signal = 
  *        frischt genau diese Umgebung auf.
  */
 export async function openTaskById(taskId, { user = null, container = null, onChanged = () => {} } = {}) {
-  const [task, reminder] = await Promise.all([
+  // EIN DISPLAY OEFFNET AUFGABEN AUCH VON AUSSEN (#1209). Uebersicht und
+  // Kalender rufen diesen Weg, und dort stand diese Seite nie: `state.user`
+  // ist leer, `actingAsDisplay()` also falsch, obwohl der Aufrufer das Geraet
+  // in `user` mitbringt. Ohne die Zeile zeigte die Leseansicht am Kiosk die
+  // Teilaufgaben als Zustandszeichen und gar keine Personenwahl - schliessen
+  // liess sich dort nichts.
+  const displayMode = actingAsDisplay() || user?.access_scope === 'display';
+  // Am gekoppelten Display gilt dieselbe Personenliste wie auf der
+  // Aufgabenseite: `/displays/people` filtert bereits auf `tasks: write`.
+  // Steht die Seite (state gefuellt), kostet es keinen zweiten Aufruf.
+  const people = displayMode
+    ? (state.displayPeople?.length
+      ? Promise.resolve(state.displayPeople)
+      : api.get('/displays/people').then(tickOffPeople).catch(() => []))
+    : Promise.resolve([]);
+
+  const [task, reminder, , displayPeople] = await Promise.all([
     loadTaskForEdit(taskId),
     loadReminderForTask(taskId),
     ensureTaskStyles(),
+    people,
   ]);
   if (!task) throw new Error(t('tasks.loadError'));
   await ensureAwayMeta(user);
@@ -7008,8 +7036,8 @@ export async function openTaskById(taskId, { user = null, container = null, onCh
     categories: state.categories,
     // Am gekoppelten Display sind Schreibwege an eine PERSON gebunden (#1209):
     // die Ansicht bietet dann nur die Menschen an, die der Server annimmt.
-    displayMode: actingAsDisplay(),
-    displayPeople: state.displayPeople ?? [],
+    displayMode,
+    displayPeople,
     container,
     onChanged,
     edit: !canOfferEdit ? null : {

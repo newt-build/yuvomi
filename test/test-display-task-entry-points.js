@@ -34,7 +34,15 @@ globalThis.document = globalThis.document ?? {
   documentElement: { classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } } },
 };
 
-const { __test: tasks } = await import('../public/pages/tasks.js');
+// Die Detailansicht BESCHAEFTIGT Knoten (Teilaufgabenzeile + Personenmenue).
+// mini-dom stellt gerade genug `document`/`window` dafuer bereit; es ist
+// dieselbe Hilfe wie in test:module-readonly-ui.
+import { installMiniDom } from './mini-dom.js';
+installMiniDom();
+
+const { setPermissions, clearPermissions } = await import('../public/permissions.js');
+const { openTaskById, __test: tasks } = await import('../public/pages/tasks.js');
+const { openTaskDetail, __test: detail } = await import('../public/components/task-detail.js');
 
 const AUFGABE = {
   id: 7, title: 'Tisch decken', status: 'open', visibility: 'all', points: 5,
@@ -363,4 +371,213 @@ test('der Seitenaufbau von Aufgaben und Kalender uebergeht am Display ein gespei
     if (hadWindow) globalThis.window = prevWindow; else delete globalThis.window;
     restoreDom();
   }
+});
+
+// --------------------------------------------------------
+// Das DETAILBLATT: dieselbe Ausnahme, eine Ebene weiter (#1209)
+//
+// Die Liste war gemessen, das Blatt nicht. Genau dort stand die Modulregel
+// VOR der Display-Ausnahme: `isNavModuleReadOnly('tasks')` ist am Tablett
+// wahr (seine Schreibwege sind benannte Routen, kein Modulrecht), und damit
+// wurde die Teilaufgabe zum Zustandszeichen und die Aufgaben-Aktionen blieben
+// ganz leer. Ein Tipp am Kiosk tat nichts.
+// --------------------------------------------------------
+
+/** @type {any} */
+const detailAny = detail;
+/** @type {any} */
+const globalAny = globalThis;
+
+const DETAIL_TASK = () => ({
+  id: 7, title: 'Zaehne putzen', status: 'open', category: 'household',
+  visibility: 'all', created_by: 1, locked: 0, archived_at: null,
+  assigned_users: [], subtasks: [
+    { id: 71, title: 'Teller', status: 'open', assigned_user_ids: [] },
+    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [] },
+  ],
+});
+
+/** @param {any} action */
+const actionId = (action) => action.id;
+
+/** `tasks: read` - der Stand, den ein Wandtablett aus DISPLAY_SCOPES hat.
+ *  @param {() => any} fn */
+function mitLeserecht(fn) {
+  setPermissions({ admin: false, modules: { tasks: 'read' }, widgets: {}, capabilities: {} });
+  try { return fn(); } finally { clearPermissions(); }
+}
+
+test('das Detailblatt am Tablett gibt der Teilaufgabe ihre Personenwahl', () => {
+  const people = [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }];
+  mitLeserecht(() => {
+    const ctx = {
+      users: [], currentUserId: 12, isAdmin: false, categories: [], container: null,
+      onChanged: () => {}, displayMode: true, displayPeople: people,
+    };
+    const wrap = detailAny.subtaskListNode(DETAIL_TASK(), ctx);
+    const row = wrap.childNodes[0];
+    assert.equal(row.tagName, 'button',
+      'am Tablett ist die offene Zeile der Personenwaehler, kein Zustandszeichen');
+    assert.equal(row.getAttribute('popovertarget'), 'detail-subtask-doer-71');
+    const panel = wrap.childNodes[1];
+    assert.equal(panel?.id, 'detail-subtask-doer-71',
+      'das Panel liegt NEBEN der Zeile - ein popovertarget ohne Ziel tut nichts');
+    // Die Eintraege tragen die Person - gelesen am DATENSATZ der Knoepfe, weil
+    // mini-dom `dataset` nicht in Attribute zurueckschreibt (der Browser tut
+    // es; die Zusicherung ist dieselbe).
+    /** @param {any} node */
+    const istKnopf = (node) => node.tagName === 'button';
+    /** @param {any} node */
+    const personPaar = (node) => [node.dataset.action, node.dataset.id];
+    const eintraege = panel.childNodes.filter(istKnopf);
+    assert.deepEqual(eintraege.map(personPaar), [
+      ['pick-subtask-doer', '11'], ['pick-subtask-doer', '12'],
+    ], 'die Zeile waehlt ueber dieselbe Route wie die Liste, mit Person');
+
+    // Die erledigte Zeile bleibt ein Zustandszeichen - das Tablett nimmt
+    // nichts zurueck - und traegt kein Panel.
+    const doneRow = wrap.childNodes[2];
+    assert.equal(doneRow.tagName, 'span');
+    assert.equal(doneRow.getAttribute('popovertarget'), null);
+  });
+});
+
+test('ohne Display bleibt die Detailzeile bei tasks: read ein Zustandszeichen', () => {
+  mitLeserecht(() => {
+    const ctx = {
+      users: [], currentUserId: 12, isAdmin: false, categories: [], container: null,
+      onChanged: () => {}, displayMode: false, displayPeople: [],
+    };
+    const wrap = detailAny.subtaskListNode(DETAIL_TASK(), ctx);
+    assert.equal(wrap.childNodes[0].tagName, 'span', 'der Mensch mit Leserecht bekommt keine Handlung');
+    assert.equal(wrap.childNodes.length, 2, 'zwei Zeilen, kein Panel');
+    assert.equal(wrap.childNodes[0].getAttribute('popovertarget'), null);
+  });
+});
+
+test('niemand Waehlbares: die Detailzeile bleibt ein Zustandszeichen', () => {
+  const task = /** @type {any} */ (DETAIL_TASK());
+  task.subtasks = [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [99] }];
+  mitLeserecht(() => {
+    const ctx = {
+      users: [], currentUserId: 12, isAdmin: false, categories: [], container: null,
+      onChanged: () => {}, displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }],
+    };
+    const wrap = detailAny.subtaskListNode(task, ctx);
+    assert.equal(wrap.childNodes[0].tagName, 'span',
+      'die zugewiesene Person ist nicht waehlbar: kein Knopf, der in eine 403 liefe');
+    assert.equal(wrap.childNodes.length, 1);
+  });
+});
+
+test('das Detailblatt am Tablett bietet den Erledigen-Waehler der Aufgabe an', () => {
+  mitLeserecht(() => {
+    /** @type {any} */
+    let seen = null;
+    /** @param {any} options */
+    const merke = (options) => { seen = options; };
+    globalAny.__openDetailView = merke;
+    try {
+      openTaskDetail({
+        task: DETAIL_TASK(), currentUserId: 12, categories: [{ key: 'household' }],
+        displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }],
+      });
+    } finally {
+      delete globalAny.__openDetailView;
+    }
+    assert.ok(seen, 'die Leseansicht wurde gar nicht geoeffnet');
+    /** @type {any[]} */
+    const actions = seen.actions ?? [];
+    const ids = actions.map(actionId);
+    assert.ok(ids.includes('task-detail-done-by'),
+      `am Tablett fehlt der Personenwaehler der Aufgabe, gefunden: ${ids.join(', ')}`);
+    assert.ok(!ids.includes('task-detail-finish'), 'kein Statusknopf ohne Person (400 am Server)');
+    assert.ok(!ids.includes('task-detail-start'), 'und kein Starten, das der Server verweigert');
+  });
+});
+
+test('ein Mensch mit tasks: read bekommt im Detailblatt keine Aktionsliste', () => {
+  mitLeserecht(() => {
+    /** @type {any} */
+    let seen = null;
+    /** @param {any} options */
+    const merke = (options) => { seen = options; };
+    globalAny.__openDetailView = merke;
+    try {
+      openTaskDetail({
+        task: DETAIL_TASK(), currentUserId: 12, categories: [{ key: 'household' }],
+        displayMode: false, displayPeople: [],
+      });
+    } finally {
+      delete globalAny.__openDetailView;
+    }
+    /** @type {any[]} */
+    const actions = seen?.actions ?? [];
+    const ids = actions.map(actionId);
+    assert.ok(!ids.includes('task-detail-done-by'));
+    assert.ok(!ids.includes('task-detail-finish'));
+  });
+});
+
+test('von der Uebersicht geoeffnet bleibt ein Display ein Display', async () => {
+  const people = [{ id: 11, display_name: 'Lea', can_tick_off: true }, { id: 12, display_name: 'Max', can_tick_off: true }];
+  const task = /** @type {any} */ (DETAIL_TASK());
+  const state = /** @type {any} */ (tasks.state);
+  const doc = /** @type {any} */ (globalThis.document);
+  const vorher = {
+    users: state.users,
+    categories: state.categories,
+    displayPeople: state.displayPeople,
+    user: state.user,
+    currentUserId: state.currentUserId,
+    isAdmin: state.isAdmin,
+    sheets: doc.styleSheets,
+  };
+  state.users = [];
+  state.categories = [];
+  state.displayPeople = [];
+  // Das Seiten-Blatt gilt als geladen - sonst wartet openTaskById() auf ein
+  // `load`-Ereignis, das mini-dom nicht feuert.
+  doc.styleSheets = [{ href: 'https://family.invalid/styles/tasks.css' }];
+  /** @type {any} */
+  let seen = null;
+  /** @param {any} options */
+  const merke = (options) => { seen = options; };
+  globalAny.__openDetailView = merke;
+  /** @param {string} path */
+  const stubGet = async (path) => {
+    if (path === `/tasks/${task.id}`) return { data: task };
+    if (path === '/displays/people') return { data: people };
+    return { data: null };
+  };
+  const stubGetWithSource = async () => ({
+    data: { users: [], categories: [{ key: 'household' }], tags: [] }, fromCache: false,
+  });
+  globalAny.__apiStub = { get: stubGet, getWithSource: stubGetWithSource };
+  setPermissions({ admin: false, modules: { tasks: 'read' }, widgets: {}, capabilities: {} });
+  try {
+    await openTaskById(task.id, {
+      user: { id: 8, role: 'member', access_scope: 'display' }, container: null, onChanged: () => {},
+    });
+  } finally {
+    clearPermissions();
+    delete globalAny.__openDetailView;
+    delete globalAny.__apiStub;
+    doc.styleSheets = vorher.sheets;
+    Object.assign(state, {
+      users: vorher.users, categories: vorher.categories, displayPeople: vorher.displayPeople,
+      user: vorher.user, currentUserId: vorher.currentUserId, isAdmin: vorher.isAdmin,
+    });
+  }
+  assert.ok(seen, 'die Leseansicht wurde gar nicht geoeffnet');
+  // Der Waehler beweist beides: `displayMode` kam aus dem uebergebenen Konto
+  // (actingAsDisplay() ist auf der Uebersicht falsch) UND die Personenliste
+  // wurde ueber /displays/people nachgeladen. Ohne eines von beiden faellt der
+  // Knopf weg.
+  /** @type {any[]} */
+  const actions = seen.actions ?? [];
+  const ids = actions.map(actionId);
+  assert.ok(ids.includes('task-detail-done-by'),
+    `von der Uebersicht geoeffnet fehlt der Personenwaehler, gefunden: ${ids.join(', ')}`);
+  assert.ok(!ids.includes('task-detail-finish'), 'kein Statusknopf ohne Person');
 });

@@ -357,7 +357,14 @@ function subtaskListNode(task, ctx) {
   // in diesem Stylesheet „gerade unterwegs" (cursor: progress), also haette die
   // Zeile dauerhaft einen Ladecursor getragen. Dieselbe Entscheidung wie an der
   // Teilaufgabe der Liste (public/pages/tasks.js) und am Tablett (#1209).
-  const nurLesen = isNavModuleReadOnly('tasks');
+  //
+  // DIE TABLETT-AUSNAHME STEHT ZUERST (#1209, Regel 4 in module-access.js).
+  // Ein Display traegt `tasks: read`, weil seine Schreibwege benannte Routen
+  // sind - nicht Modulrechte. Stand die Modulregel davor, wurde die Zeile zum
+  // Zustandszeichen, obwohl der Server sie ueber `PATCH /tasks/:id/status`
+  // mit Person durchlaesst: die Unteraufgabe war am Kiosk schlicht nicht mehr
+  // abhakbar. Genau das war der Fehler.
+  const nurLesen = isNavModuleReadOnly('tasks') && !ctx.displayMode;
 
   const paint = (row, status, title, staticMode = nurLesen) => {
     row.className = [
@@ -414,8 +421,13 @@ function subtaskListNode(task, ctx) {
       return row;
     }
     if (ctx.displayMode) {
-      wireSubtaskDoerMenu(row, s, displayDoers, ctx);
+      // ERST EINHAENGEN, DANN VERDRAHTEN: `wireSubtaskDoerMenu()` setzt das
+      // Popover-Panel mit `row.after(panel)`. An einem Knoten ohne Elternteil
+      // ist das ein stilles Nichts - der Knopf trug danach ein
+      // `popovertarget` auf ein Panel, das es nicht gab, und der Tipp am Kiosk
+      // tat nichts. Deshalb steht `appendChild` hier VOR dem Verdrahten.
       wrap.appendChild(row);
+      wireSubtaskDoerMenu(row, s, displayDoers, ctx);
       return row;
     }
 
@@ -1275,6 +1287,8 @@ async function toggleDescriptionCheck(task, box) {
  *   onClose?: () => void,
  *   onStale?: () => void,
  *   composeSubtask?: boolean,
+ *   displayMode?: boolean,
+ *   displayPeople?: object[],
  * }} options
  *
  * `pane` ist der Koerper der Detailspalte (Liste + Detail). Dort schliesst die
@@ -1351,7 +1365,11 @@ export function openTaskDetail({
   // dessen Eintraege spaeter kommen - der Ausloeser merkt sie sich deshalb.
   let viewClose = closeDetailView;
   const doers = doerChoices(task, ctx, archived);
-  if (!isNavModuleReadOnly('tasks')) {
+  // AUCH EIN DISPLAY KOMMT HIERHIN (#1209): seine Schreibwege sind die
+  // benannten Routen, nicht das Modulrecht. Ohne `|| ctx.displayMode` blieb
+  // die ganze Aktionsliste am Kiosk leer - kein Abhaken der Aufgabe und keine
+  // Personenwahl an der Unteraufgabe.
+  if (!isNavModuleReadOnly('tasks') || ctx.displayMode) {
     // AM WANDTABLETT KEINE STATUSKNOEPFE OHNE PERSON (#1209): „Erledigen"
     // schickt den Status ohne `done_by_user_id`, und der Server verlangt am
     // Geraet genau diese Angabe (400). Das Geraet hakt ueber das Personenmenue
@@ -1519,13 +1537,19 @@ const DOER_BUTTON_ID = 'task-detail-done-by';
 
 function doerChoices(task, ctx, archived) {
   if (archived || task.status === 'done') return [];
-  if (isNavModuleReadOnly('tasks')) return [];
   // AM TABLETT DIE ZUGELEITETE MENGE (#1209, Fase 2): hat die Aufgabe
   // Zugewiesene, stehen nur sie im Menue; ohne Zugewiesene bleibt es bei den
   // Menschen mit Schreibrecht. Die Zwei-Personen-Schwelle gilt dort nicht -
   // am Geraet gibt es kein „selbst", auch die einzige zustaendige Person muss
   // benannt werden, sonst truege der Verlauf ein Geraet als Erledigerin.
+  //
+  // DIE TABLETT-AUSNAHME STEHT VOR DER MODULREGEL (Regel 4 in
+  // module-access.js): ein Display traegt `tasks: read`, und die Modulregel
+  // haette ihm die Personenwahl genommen - also genau den einen Schreibweg,
+  // den `DISPLAY_WRITE_ROUTES` ihm gibt. Nach der Regel stand hier `return []`,
+  // und die Ansicht bot am Kiosk gar kein Abhaken an.
   if (ctx.displayMode) return displayDoersFor(task, ctx);
+  if (isNavModuleReadOnly('tasks')) return [];
   const members = (ctx.users ?? []).filter((u) => u && u.id != null);
   return members.length >= 2 ? members : [];
 }
