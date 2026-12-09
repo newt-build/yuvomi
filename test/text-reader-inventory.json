@@ -76,7 +76,7 @@
   "test-dialog-a11y-browser.js": {"class":"V","sBlocks":0,"targets":["public/components/modal.js"],"fate":"stays:coupling"},
   "test-display-account.js": {"class":"V","sBlocks":0,"targets":["public/sw.js"],"fate":"stays:coupling"},
   "test-display-pairing-address.js": {"class":"M","sBlocks":1,"targets":["public/router.js"],"fate":"falls-with:public/router.js"},
-  "test-display-task-entry-points.js": {"class":"M","sBlocks":3,"targets":["public/styles/list-row.css","public/styles/tasks.css"],"fate":"falls-with:public/styles/tasks.css"},
+  "test-display-task-entry-points.js": {"class":"M","sBlocks":3,"targets":["public/styles/layout.css","public/styles/list-row.css","public/styles/tasks.css"],"fate":"falls-with:public/styles/tasks.css"},
   "test-display-timezone.js": {"class":"M","sBlocks":10,"targets":["public/"],"fate":"falls-with:public/"},
   "test-dist-css.js": {"class":"V","sBlocks":0,"targets":["public/styles/"],"fate":"stays:coupling"},
   "test-docs-landing.js": {"class":"M","sBlocks":9,"targets":["public/manifest.json","public/pages/pantry.js","public/pages/shopping.js","public/router.js","public/styles/tokens.css","public/sw.js","public/utils/friendly-error.js","server/","server/auth.js","server/db.js","server/display-scopes.js","server/openapi.js","server/permissions.js","server/scopes.js","server/services/caldav-reminders-sync.js","server/services/ics-export.js","server/services/invites.js","server/services/pantry-reminders.js","server/services/rewards.js","server/services/two-factor.js"],"fate":"falls-with:public/sw.js"},
