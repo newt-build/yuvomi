@@ -8961,6 +8961,14 @@ function renderWallSurface(data, weather, { failed = false, loading = false, upd
             <i data-lucide="minimize-2" aria-hidden="true"></i>
             <span class="wall__foot-btn-label" aria-hidden="true">${esc(t('dashboard.wallExit'))}</span>
           </button>
+          ${/* RESERVIERTER PLATZ FUER DAS AKTUALISIEREN (2026-12-09): der
+               Knopf der Shell zieht hierher, sobald die Wand steht. Der Slot
+               ist ein PLATZ in der Knopfreihe des Fusses, keine Ueberlagerung:
+               der Ausstieg und der Schoner ruecken um genau diese Breite nach
+               innen, und der Knopf kann keinen Inhalt treffen, den er nicht
+               besitzt. Die Wand ist eine Anzeige, aber ohne Tastatur braucht
+               auch sie diesen einen Weg zurueck zu einer frischen Shell. */ ''}
+          <div class="wall__foot-slot" data-kiosk-refresh-slot></div>
         </div>
       </div>
     </div>`;

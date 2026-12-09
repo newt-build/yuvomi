@@ -2209,6 +2209,11 @@ async function renderPage(route, previousPath = null, scrollTarget = 0, { signal
 
 /** Baut den Beobachter der Toast-Lage ab (#1160); je Shell-Aufbau einer. */
 let _stopToastPlacement = null;
+// Der Aktualisieren-Knopf des Kiosks (components/kiosk-refresh.js) haengt an
+// einem Beobachter und an einem Platz in der Wand. Ein neuer Shell-Aufbau
+// stoppt den alten, sonst kriecht der Knopf der VORIGEN Shell in den neuen Slot.
+/** @type {(() => void) | null} */
+let _stopKioskRefresh = null;
 let _familyApps = null;
 // Der Hinweis der Versionswache (utils/app-version.js) haengt an einem Knoten
 // dieser Shell; ein neuer Aufbau meldet den alten Empfaenger ab.
@@ -2244,6 +2249,8 @@ function watchVersionNotice() {
 function renderAppShell(container) {
   _familyApps?.destroy();
   _familyApps = null;
+  _stopKioskRefresh?.();
+  _stopKioskRefresh = null;
   // Gast und Display teilen sich die schmale Navigation: beide sind
   // Nicht-Mitglieder mit einer festen, kleinen Erlaubnis, und beide haben
   // nichts von Mehr-Menue, Suchleiste und System-Reihe. Was sie
@@ -2673,7 +2680,11 @@ function renderAppShell(container) {
   //
   // Der Knopf, der eine alte Shell ersetzt, steht am Kiosk immer da (unten in
   // der Ecke, layout.css). Beide Wege rufen dieselbe Funktion.
-  if (isDisplayShell) shellNodes.push(createKioskRefresh());
+  if (isDisplayShell) {
+    const refresh = createKioskRefresh();
+    _stopKioskRefresh = refresh.dispose;
+    shellNodes.push(refresh.element);
+  }
   container.replaceChildren(...shellNodes);
   // Ein Start, eine Wache: startVersionWatch() ist idempotent, ein zweiter
   // Shell-Aufbau (Sprachwechsel, Login) wirft sie nicht erneut an.

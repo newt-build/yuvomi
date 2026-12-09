@@ -420,8 +420,11 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
   assert.match(router, /import \{ createKioskRefresh \} from '\/components\/kiosk-refresh\.js'/);
   // Er haengt an der Display-Schale, NICHT an einer gemeldeten neuen Fassung:
   // der reale Fall ist "die UI wirkt alt und niemand weiss es".
-  assert.match(router, /if \(isDisplayShell\) shellNodes\.push\(createKioskRefresh\(\)\)/,
+  assert.match(router, /if \(isDisplayShell\) \{\s*const refresh = createKioskRefresh\(\);/,
     'er steht immer da, sobald die Sitzung ein Display ist');
+  assert.match(router, /_stopKioskRefresh = refresh\.dispose;/,
+    'und die Shell stoppt den Beobachter des alten Knopfes beim Neuaufbau');
+  assert.match(router, /_stopKioskRefresh\?\.\(\);/, 'sonst kriecht der alte Knopf in den neuen Slot');
   assert.match(router, /setAttribute\('data-display-shell'/,
     'die Schale setzt die Marke, an der die CSS-Regeln des Geraets haengen');
 
@@ -437,8 +440,11 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
   const block = css.slice(css.indexOf('.kiosk-refresh {'), css.indexOf('.kiosk-refresh:hover'));
   assert.match(block, /inline-size: var\(--target-base\)/);
   assert.match(block, /block-size: var\(--target-base\)/);
-  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh \{[^}]*display: none/,
-    'die Wand ist eine Anzeige, kein Kiosk');
+  // In der Wand steht er im reservierten Platz des Fusses (position static) -
+  // und OHNE diesen Platz gibt es ihn gar nicht (kein Overlay ueber dem Inhalt).
+  assert.match(css, /\.kiosk-refresh--slotted \{[^}]*position: static/);
+  assert.match(css, /\.kiosk-refresh--unplaced \{[^}]*display: none/,
+    'ohne reservierten Platz kein Knopf');
   // Die Aktualisieren-Aktion der Meldung ist am Display ein volles Ziel.
   assert.match(css, /html\[data-display-shell\] \.toast__undo \{[^}]*min-block-size: var\(--target-base\)/);
 });
