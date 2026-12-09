@@ -295,7 +295,7 @@ export function startVersionWatch({ onMismatch, ...options } = {}) {
  * @param {object} [deps]
  * @param {any} [deps.serviceWorker]
  * @param {any} [deps.location]
- * @param {number} [deps.waitMs]
+ * @param {number} [deps.waitMs] Frist fuer den GANZEN Versuch (update, Worker, Reload)
  * @param {any} [deps.setTimeout]
  * @param {any} [deps.clearTimeout]
  * @returns {Promise<'reloaded' | 'no-service-worker' | 'no-registration' | 'updated'>}
@@ -332,6 +332,13 @@ export function reloadToLatest({
       return;
     }
 
+    // DIE FRIST GILT DEM GANZEN VERSUCH, NICHT DEM WARTEN DANACH. Sie stand
+    // frueher erst hinter `registration.update()`; haengte der Aufruf (oder die
+    // Registrierung), blieb der Knopf „beschaeftigt" und es gab weder Reload
+    // noch Ende (gemessen mit einem Stub). Jetzt laeuft sie ab dem ersten
+    // Schritt und deckt update(), das Warten auf den Worker UND den Reload ab.
+    timer = later(() => done('updated'), waitMs);
+
     try { sw.addEventListener?.('controllerchange', onControllerChange); } catch { /* egal */ }
 
     Promise.resolve()
@@ -364,7 +371,6 @@ export function reloadToLatest({
               return;
             }
             askToSkip(worker);
-            timer = later(() => done('updated'), waitMs);
           });
       })
       .catch(() => done('reloaded'));

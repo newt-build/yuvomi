@@ -88,10 +88,13 @@ base commit `5483bb1f`, one more with each commit).
 The number is derived, never typed. The Docker build context has no `.git`
 (`.dockerignore`), so the two derivations travel as build arguments (the command
 above); without them the patch falls back to a number folded from the commit SHA
-and `patchSource` says `revision` instead of `counter`. The kiosk shows this code in a corner, the
-System sheet shows it next to a reload button, and the client polls
-`/version.json` (never precached, `no-store`) to offer the reload when production
-moves. `builtAt` is the commit timestamp or `APP_BUILD_TIME`, never `Date.now()`,
+and `patchSource` says `revision` instead of `counter`. The **System sheet** shows
+this code (next to a reload button); the kiosk corner no longer repeats it
+(owner decision, 2026-12-09). Instead the kiosk carries an always-visible
+refresh button in the bottom corner - the panel has no keyboard, and "the UI
+looks old" is not something the version number told anyone. The client polls
+`/version.json` (never precached, `no-store`) and still offers the reload toast
+when production moves. `builtAt` is the commit timestamp or `APP_BUILD_TIME`, never `Date.now()`,
 so two builds of one commit stay byte-identical.
 
 The image tag is still free text (`2.89.18-agente-…` names a fork build, not the

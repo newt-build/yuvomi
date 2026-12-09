@@ -39,6 +39,7 @@
         "yesterday": "Ayer",
         "skipToContent": "Saltar al contenido",
         "reload": "Recargar",
+        "refreshInterface": "Actualizar la interfaz",
         "errorOccurred": "Algo ha salido mal.",
         "unexpectedError": "Se ha producido un error inesperado.",
         "errorDetails": "Detalles técnicos",

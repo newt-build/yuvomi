@@ -55,6 +55,7 @@ import {
   docMime, docHref, docIcon, formatDueDate, seriesDoneText, repeatsElsewhere,
 } from '/utils/task-fields.js';
 import { reloadAfterSave } from '/utils/reload-after-save.js';
+import { eligibleDisplayDoers } from '/utils/task-doers.js';
 
 // --------------------------------------------------------
 // Schreibwege, die die Ansicht selbst geht
@@ -242,18 +243,43 @@ function tagChipsNode(tags) {
 /**
  * Die Personen, die ein Wandtablett fuer eine Zeile anbieten darf (#1209).
  *
- * Dieselbe Regel wie in der Liste (`displayEligibleDoers`, tasks.js): hat die
- * Zeile Zugewiesene, stehen nur sie im Menue; ohne Zugewiesene bleibt es bei
- * den Menschen, die das Geraet ohnehin anbietet (`displayPeople`, vom Server
- * bereits auf `tasks: write` gefiltert). Die Wahrheit bleibt beim Server -
- * `displayAssigneeGate` entscheidet, und eine Absage ist eine 403.
+ * DIE REIHENFOLGE STEHT IN `utils/task-doers.js` - EINE Regel fuer Liste,
+ * Detailblatt und (serverseitig) `displayAssigneeGate()`: Vater -> Zeile ->
+ * alle. Diese Funktion gibt ihr nur die Menschen des Geraets
+ * (`ctx.displayPeople`, vom Server schon auf `tasks: write` gefiltert).
+ *
+ * Hat die gewaehlte Quelle Zugewiesene, aber keiner ist am Geraet waehlbar
+ * (kein `tasks: write`), ist die Antwort LEER: der Zustand steht dann als
+ * Zeichen da statt eines Knopfes, der in eine 403 fuehrt.
+ *
+ * @param {any} entry die Zeile (Aufgabe oder Teilaufgabe)
+ * @param {any} ctx
+ * @param {any} [parent] die Elternaufgabe, wenn `entry` eine Zeile ist
  */
-function displayDoersFor(entry, ctx) {
-  const people = (ctx.displayPeople ?? []).filter((person) => person && person.id != null);
-  const assignees = Array.isArray(entry?.assigned_users)
-    ? entry.assigned_users.map((person) => person.id)
-    : (Array.isArray(entry?.assigned_user_ids) ? entry.assigned_user_ids : []);
-  return assignees.length ? people.filter((person) => assignees.includes(person.id)) : people;
+function displayDoersFor(entry, ctx, parent = null) {
+  return eligibleDisplayDoers(ctx.displayPeople ?? [], entry, parent);
+}
+
+/**
+ * Den Zaehler des Vaters in DERSELBEN Ansicht nachziehen (Liste oder
+ * Uebersicht hinter dem Blatt). Das Blatt selbst zeigt keine Zahl; die Karte
+ * darunter schon, und sie soll nicht bis zum Neuladen die alte nennen.
+ * @param {any} task
+ */
+function syncSubtaskProgress(task) {
+  if (task?.id == null) return;
+  // UEBER DIE KLASSE, NICHT UEBER `[data-action]`: die Aktion gehoert dem
+  // Markup der Aufgabenseite (`pages/tasks.js`), und ein `[data-action="…"]`
+  // in DIESER Datei saehe fuer den Dialekt-Gate wie ein Bindung ohne Markup
+  // (#2119, test:control-dialect). Der Aufklapper traegt ohnehin seine eigene
+  // Klasse, und die ist hier die ehrlichere Frage.
+  const toggles = document.querySelectorAll?.(`.subtask-toggle[data-id="${task.id}"]`) ?? [];
+  for (const toggle of toggles) {
+    // EXPLIZITE KLASSE, nicht „irgendein span": die Metazeile traegt auch
+    // Prioritaet, Faelligkeit und Etikett als span.
+    const count = toggle.querySelector?.('.subtask-toggle__count');
+    if (count) count.textContent = `${task.subtask_done}/${task.subtask_total}`;
+  }
 }
 
 /**
@@ -263,8 +289,17 @@ function displayDoersFor(entry, ctx) {
  * (`PATCH /tasks/:id/status`) und tragen die gewaehlte Person am Rumpf. Der
  * Ausloeser ist die Zeile selbst, damit die Trefflaeche bleibt, wo sie war -
  * ein zweites Ziel daneben war der Fehler, den die Liste schon hinter sich hat.
+ *
+ * `ui.setDone` malt die Zeile sofort (und nimmt die Malerei zurueck, wenn der
+ * Server ablehnt) - siehe completeSubtaskFor().
+ *
+ * @param {any} row
+ * @param {any} subtask
+ * @param {any[]} doers
+ * @param {any} ctx
+ * @param {{setDone?: (done: boolean, restoreStatus?: string) => void}} [ui]
  */
-function wireSubtaskDoerMenu(row, subtask, doers, ctx) {
+function wireSubtaskDoerMenu(row, subtask, doers, ctx, ui = {}) {
   const panelId = `detail-subtask-doer-${subtask.id}`;
   const label = t('tasks.doneByPick', { title: subtask.title });
   row.classList.add('popover-menu__trigger');
@@ -293,7 +328,7 @@ function wireSubtaskDoerMenu(row, subtask, doers, ctx) {
     const name = document.createElement('span');
     name.textContent = person.display_name ?? '';
     item.append(icon, name);
-    item.addEventListener('click', () => completeSubtaskFor(subtask, person, ctx));
+    item.addEventListener('click', () => completeSubtaskFor(subtask, person, ctx, ui));
     panel.appendChild(item);
   }
   row.after(panel);
@@ -304,18 +339,44 @@ function wireSubtaskDoerMenu(row, subtask, doers, ctx) {
 /**
  * Eine Teilaufgabe aus der Detailansicht fuer eine benannte Person abhaken.
  *
- * DIESELBE ROUTE, DIESELBE PERSON. Nach dem Erfolg zieht die Umgebung nach
- * (`ctx.onChanged`): die Ansicht selbst malt die Zeile nicht optimistisch um,
- * weil nach dem Neuladen die Person und der Fortschritt der Karte dazugehoeren.
+ * DIESELBE ROUTE, DIESELBE PERSON - und SOFORT SICHTBAR (Entscheidung des
+ * Eigentuemers, 2026-12-08). Vorher rief die Funktion nur `ctx.onChanged()`;
+ * am Kiosk repaintete das die LISTE, nicht das Blatt, und die Spunta kam erst
+ * beim Neuladen der Seite. Jetzt malt `ui.setDone(true)` die Zeile im Moment
+ * des Tipps (wie `toggleSubtaskStatus()` es fuer den direkten Haken tut) und
+ * nimmt sie im Fehlerfall zurueck. `ctx.onChanged()` bleibt: es versoehnt die
+ * Umgebung mit dem Serverstand, es annulliert die Spunta nicht.
+ *
+ * DIE ANSICHT BLEIBT OFFEN: wer eine Teilaufgabe abhakt, hat oft noch zwei
+ * weitere vor sich; ein schliessendes Blatt zwaenge ihn, die Aufgabe erneut zu
+ * oeffnen.
+ *
+ * @param {any} subtask
+ * @param {any} person
+ * @param {any} ctx
+ * @param {{setDone?: (done: boolean, restoreStatus?: string) => void}} [ui]
  */
-async function completeSubtaskFor(subtask, person, ctx) {
+async function completeSubtaskFor(subtask, person, ctx, ui = {}) {
+  // DER STAND VOR DEM TIPP, nicht „open": eine Zeile kann `in_progress` sein,
+  // und ein abgelehnter PATCH darf sie nicht auf „zu tun" zuruecksetzen.
+  const previousStatus = subtask?.status && subtask.status !== 'done' ? subtask.status : 'open';
+  ui.setDone?.(true);
+  // ERST DAS SCHREIBEN, DANN DIE ANSICHT. Standen beide im selben `try`, nahm
+  // ein gescheitertes NACHLADEN die Spunta zurueck, obwohl der Server sie
+  // angenommen hatte - und zwei Toasts widersprachen sich (gemessen). Jetzt
+  // gilt: ein Fehler beim PATCH rollt die Malerei zurueck; ein Fehler beim
+  // Nachladen ist eine Aktualisierungswarnung (`reloadAfterSave`) und lässt
+  // die Spunta stehen.
   try {
     await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
-    window.yuvomi.showToast(t('tasks.doneByToast', { name: person.display_name ?? '' }));
-    await ctx.onChanged();
   } catch (err) {
+    // Der vorgezogene Haken geht zurueck - auf den STAND VON VORHER.
+    ui.setDone?.(false, previousStatus);
     window.yuvomi.showToast(errorSentence(err), 'danger');
+    return;
   }
+  window.yuvomi.showToast(t('tasks.doneByToast', { name: person.display_name ?? '' }));
+  await reloadAfterSave(() => ctx.onChanged());
 }
 
 /** Teilaufgaben mit ihrem Stand - die Liste führt sie, also führt die Ansicht sie auch. */
@@ -406,7 +467,7 @@ function subtaskListNode(task, ctx) {
     // Zustandszeichen - nie ein Knopf, der in eine 400 laeuft. Erledigt bleibt
     // erledigt (das Tablett nimmt nichts zurueck), und ohne waehlbare Person
     // steht der Zustand.
-    const displayDoers = ctx.displayMode && s.status !== 'done' ? displayDoersFor(s, ctx) : [];
+    const displayDoers = ctx.displayMode && s.status !== 'done' ? displayDoersFor(s, ctx, task) : [];
     const staticRow = nurLesen || (ctx.displayMode && (s.status === 'done' || displayDoers.length === 0));
     const row = document.createElement(staticRow ? 'span' : 'button');
     if (!staticRow) row.type = 'button';
@@ -427,7 +488,52 @@ function subtaskListNode(task, ctx) {
       // `popovertarget` auf ein Panel, das es nicht gab, und der Tipp am Kiosk
       // tat nichts. Deshalb steht `appendChild` hier VOR dem Verdrahten.
       wrap.appendChild(row);
-      wireSubtaskDoerMenu(row, s, displayDoers, ctx);
+      /**
+       * Die Zeile als erledigt malen bzw. die Malerei zuruecknehmen.
+       * DIESELBEN BAUSTEINE WIE `paint()`: Ring, Klassen und Beschriftung
+       * kommen aus derselben Stelle, damit die spaetere Neuzeichnung durch den
+       * Server nichts springen laesst.
+       * @param {boolean} done
+       * @param {string} [restoreStatus] beim Zuruecknehmen der Stand, der vor
+       *        dem Tipp galt (nicht stur „open")
+       */
+      const setDone = (done, restoreStatus = 'open') => {
+        const wasDone = s.status === 'done';
+        if (done === wasDone) return;
+        paint(row, done ? 'done' : restoreStatus, s.title, done);
+        if (done) {
+          row.removeAttribute('aria-pressed');
+          row.setAttribute('role', 'img');
+          row.removeAttribute('popovertarget');
+          row.removeAttribute('aria-haspopup');
+          row.removeAttribute('aria-expanded');
+          row.removeAttribute('title');
+          row.classList.remove('popover-menu__trigger');
+          /** @type {any} */ (row).disabled = true;
+        } else {
+          row.removeAttribute('role');
+          /** @type {any} */ (row).disabled = false;
+          row.classList.add('popover-menu__trigger');
+          const pickLabel = t('tasks.doneByPick', { title: s.title });
+          row.setAttribute('title', pickLabel);
+          row.setAttribute('aria-haspopup', 'menu');
+          row.setAttribute('aria-expanded', 'false');
+          row.setAttribute('popovertarget', `detail-subtask-doer-${s.id}`);
+        }
+        s.status = done ? 'done' : restoreStatus;
+        // DEN VATER MITZAEHLEN - AUS DEN ZEILEN, NICHT AUS EINEM ZAEHLER, DEN
+        // DIESE ANTWORT NICHT KENNT. `GET /tasks/:id` liefert `subtasks`, aber
+        // nicht `subtask_total`/`subtask_done`; ein optimistischer Zaehler
+        // startete damit bei `1/undefined` (gemessen). Beide Werte kommen
+        // deshalb aus den geladenen Zeilen, und ohne Zeilen gibt es nichts
+        // nachzuziehen.
+        if (Array.isArray(task.subtasks)) {
+          task.subtask_total = task.subtasks.length;
+          task.subtask_done = task.subtasks.filter((row) => row.status === 'done').length;
+          syncSubtaskProgress(task);
+        }
+      };
+      wireSubtaskDoerMenu(row, s, displayDoers, ctx, { setDone });
       return row;
     }
 
@@ -1825,4 +1931,4 @@ function seriesHistoryNode(task) {
  * der sich die Nur-lesen-Regel (#467) an dieser Ansicht MESSEN laesst - alles
  * andere hier haengt an `openDetailView` und damit am echten DOM.
  */
-export const __test = { subtaskListNode, descriptionNode, documentListNode, doerChoices, wireDetailDoerMenu, wireDetailMoreMenu, DOER_BUTTON_ID, completeFor, advanceTaskStatus, toggleTaskArchive, toggleDescriptionCheck, commentRowNode, startCommentEdit, rotationDetailRow };
+export const __test = { subtaskListNode, descriptionNode, documentListNode, doerChoices, displayDoersFor, completeSubtaskFor, wireDetailDoerMenu, wireDetailMoreMenu, DOER_BUTTON_ID, completeFor, advanceTaskStatus, toggleTaskArchive, toggleDescriptionCheck, commentRowNode, startCommentEdit, rotationDetailRow };

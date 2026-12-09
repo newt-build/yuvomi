@@ -117,20 +117,29 @@ export function displayActingPerson(req, rawId, moduleKey, { db } = {}) {
  * Verlauf und die Punkte tragen danach einen Namen, der die Aufgabe nicht
  * hatte.
  *
- * DREI FAELLE, UND NUR DER MITTLERE IST NEU:
+ * DREI FAELLE, IN DIESER REIHENFOLGE - dieselbe, die die Anzeige anbietet:
  *
- * 1. Die Aufgabe hat Zugewiesene: abhaken darf sie nur eine von ihnen. Jede
+ * 1. EINE UNTERAUFGABE FOLGT DEM VATER (Entscheidung des Eigentuemers,
+ *    2026-12-08). Hat die Elternaufgabe Zugewiesene, sind SIE die
+ *    Zustaendigkeit; die Zuweisung der Zeile ist der Rueckfall, nicht die
+ *    erste Frage. Die Anzeige bietet am Kiosk genau diese Menge an - stünde
+ *    hier die alte Regel (nur die Zeile), waere die angebotene Wahl eine 403
+ *    und „Alle abhaken" braeche mitten im Lauf ab. Hat der Vater keine, gilt
+ *    die Zeile.
+ * 2. SONST (Aufgabe ohne Vater, oder keine Zugewiesenen auf beiden Ebenen):
+ *    hat die Zeile Zugewiesene, darf sie nur eine von ihnen abhaken. Jede
  *    andere Person bekommt eine eigene 403 mit `display_not_assignee` - nicht
  *    die 404 der Sichtbarkeit (die Aufgabe existiert fuer dieses Geraet) und
  *    nicht die 400 der fehlenden Person (es ist eine da, sie ist nur nicht
  *    gemeint). Der Zustand bleibt unveraendert: die Pruefung steht VOR jeder
  *    Buchung.
- * 2. Die Aufgabe hat keine Zugewiesenen: jede Person mit `tasks: write` darf
- *    sie abhaken, wie bisher. Ohne diesen Zweig blieben an der Wand Aufgaben
- *    stehen, die niemand schliessen kann.
- * 3. Eine Unteraufgabe fragt nach IHREN Zugewiesenen, nicht nach denen des
- *    Vaters. Sie ist die Zeile, an der getippt wird, und ihre Zuweisung ist
- *    die Aussage darueber, wer sie tut.
+ * 3. GAR KEINE Zugewiesenen (weder Vater noch Zeile): jede Person mit
+ *    `tasks: write` darf abhaken, wie bisher. Ohne diesen Zweig blieben an der
+ *    Wand Aufgaben stehen, die niemand schliessen kann.
+ *
+ * NICHT WEITER: wer weder am Vater noch an der Zeile steht, bekommt 403. Die
+ * Regel ist bewusst NICHT „jeder Haushaltsangehoerige mit tasks: write", denn
+ * dann waere die Zuweisung an der Wand bedeutungslos.
  *
  * DIE REGEL GILT NUR FUER EIN DISPLAY (`isDisplayRequest`). Fuer Menschen
  * bleibt alles wie es war: wer `tasks: write` hat, hakt die sichtbaren
@@ -144,10 +153,10 @@ export function displayActingPerson(req, rawId, moduleKey, { db } = {}) {
  * @returns {{ ok: true } | { ok: false, status: number, error: string, reason: string }}
  */
 export function displayAssigneeGate(database, taskId, userId) {
-  const assignees = database
-    .prepare('SELECT user_id FROM task_assignments WHERE task_id = ? ORDER BY user_id')
-    .all(taskId)
-    .map((row) => row.user_id);
+  const assignees = displayAssigneeIds(database, taskId);
+  // LEER HEISST „NIEMAND ZUSTAENDIG", nicht „alle duerfen": der Aufrufer hat
+  // die Person schon als Haushaltsmitglied mit `tasks: write` geprueft, und
+  // ohne Zugewiesene bleibt es bei der Regel von heute.
   if (assignees.length === 0) return { ok: true };
   if (assignees.includes(Number(userId))) return { ok: true };
   return {
@@ -156,4 +165,33 @@ export function displayAssigneeGate(database, taskId, userId) {
     error: 'Only the people assigned to this task can tick it off here.',
     reason: 'display_not_assignee',
   };
+}
+
+/**
+ * Wen dieses Geraet fuer die Zeile annehmen darf - die EINE Regel, aus der
+ * `displayAssigneeGate()` und die Anzeige (public/utils/task-doers.js)
+ * dieselbe Reihenfolge lesen:
+ *
+ *   Vater -> Zeile -> niemand (leere Liste = keine Zustaendigen).
+ *
+ * Eine leere Liste ist die Antwort „keine Zustaendigen" und nicht „alle": die
+ * Aufrufer entscheiden, dass dann jede Person mit `tasks: write` darf.
+ *
+ * @param {any} database
+ * @param {number|string} taskId
+ * @returns {number[]} user_ids, aufsteigend; leer ohne Zugewiesene
+ */
+function displayAssigneeIds(database, taskId) {
+  /** @param {number|string} id */
+  const idsOf = (id) => database
+    .prepare('SELECT user_id FROM task_assignments WHERE task_id = ? ORDER BY user_id')
+    .all(id)
+    .map((/** @type {any} */ row) => row.user_id);
+  const own = idsOf(taskId);
+  const parentId = /** @type {any} */ (database
+    .prepare('SELECT parent_task_id FROM tasks WHERE id = ?')
+    .get(taskId))?.parent_task_id;
+  if (parentId == null) return own;
+  const fromParent = idsOf(parentId);
+  return fromParent.length ? fromParent : own;
 }

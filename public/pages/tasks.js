@@ -53,6 +53,7 @@ import {
   setTaskArchived, toggleSubtaskStatus,
 } from '/components/task-detail.js';
 import { reloadAfterSave } from '/utils/reload-after-save.js';
+import { eligibleDisplayDoers } from '/utils/task-doers.js';
 import { errorSentence, isAlreadyDeleted, loadErrorSentence } from '/utils/friendly-error.js';
 
 /**
@@ -524,39 +525,39 @@ function renderLockedBadge(task) {
  */
 
 /**
- * Die Zugewiesenen einer Zeile - Aufgabe ODER Unteraufgabe.
+ * Wen ein Wandtablett fuer DIESE Zeile anbieten darf (#1209).
  *
- * ZWEI FORMEN, EIN LESER: die Aufgabe kommt aus `GET /tasks` mit
- * `assigned_users` (Objekte, Name und Bild), die Unteraufgabe traegt
- * `assigned_user_ids` (nur Zahlen, die Zeile braucht keinen Namen). Beide
- * heissen hier dasselbe.
+ * DIE REIHENFOLGE STEHT IN `utils/task-doers.js` - EINE Regel fuer Liste,
+ * Detailblatt und (serverseitig) `displayAssigneeGate()`: Vater -> Zeile ->
+ * alle. Hier bleibt nur, was diese Seite dazugibt: die Menschen, die der
+ * Server fuer das Geraet freigegeben hat (`displayPeople`, schon auf
+ * `tasks: write` gefiltert). Hat die zustaendige Quelle Zugewiesene, aber
+ * keiner davon ist waehlbar, ist die Antwort LEER - der Zustand steht dann als
+ * Zeichen da statt eines Knopfes, der in eine 403 fuehrt.
+ *
+ * @param {any} entry die Zeile (Aufgabe oder Teilaufgabe)
+ * @param {any} [parent] die Elternaufgabe, wenn `entry` eine Zeile ist
  */
-function assigneeIdsOf(entry) {
-  if (Array.isArray(entry?.assigned_users)) return entry.assigned_users.map((person) => person.id);
-  if (Array.isArray(entry?.assigned_user_ids)) return entry.assigned_user_ids;
-  return [];
+function displayEligibleDoers(entry, parent = null) {
+  return eligibleDisplayDoers(state.displayPeople ?? [], entry, parent);
 }
 
 /**
- * Wen ein Wandtablett fuer DIESE Zeile anbieten darf (#1209).
- *
- * DIE ENTSCHEIDUNG IST DER SERVER, DIES IST IHRE ANZEIGE. Hat die Aufgabe
- * Zugewiesene, stehen nur sie im Waehler; ohne Zugewiesene bleibt es bei der
- * Liste von heute. `state.displayPeople` traegt bereits nur Menschen mit
- * `tasks: write` (der Server setzt `can_tick_off`), also ist die Schnittmenge
- * genau die Menge, die die Route durchlaesst - keine Ueberraschung nach dem
- * Tipp. Eine leere Liste ist ein Ergebnis, kein Fehler: dann steht dort der
- * Zustand statt eines Knopfes, der in eine 403 fuehrt.
+ * Die geladene (Eltern-)Aufgabe zu einer ID - fuer den Zaehler und den Waehler.
+ * @param {number|string} taskId
+ * @returns {any}
  */
-function displayEligibleDoers(entry) {
-  const people = state.displayPeople ?? [];
-  const assignees = assigneeIdsOf(entry);
-  return assignees.length ? people.filter((person) => assignees.includes(person.id)) : people;
+function taskEntry(taskId) {
+  return /** @type {any[]} */ (state.tasks).find((task) => String(task.id) === String(taskId)) ?? null;
 }
 
-/** Die geladene Zeile zu einer Unteraufgaben-ID - die Karte traegt sie in `subtasks`. */
+/**
+ * Die geladene Zeile zu einer Unteraufgaben-ID - die Karte traegt sie in `subtasks`.
+ * @param {number|string} subtaskId
+ * @returns {any}
+ */
 function subtaskEntry(subtaskId) {
-  for (const task of state.tasks) {
+  for (const task of /** @type {any[]} */ (state.tasks)) {
     const hit = (task.subtasks ?? []).find((sub) => String(sub.id) === String(subtaskId));
     if (hit) return hit;
   }
@@ -607,7 +608,7 @@ function taskStatusControlHtml(task, { isDone, archived, darfAbhaken }) {
  * Zustandszeichen (das Tablett nimmt nichts zurueck), ebenso eine, fuer die
  * niemand waehlbar ist, und der Auswahlmodus zeigt weiter Zeichen.
  */
-function subtaskCheckHtml(subtask, { selecting, darfAbhaken }) {
+function subtaskCheckHtml(subtask, { selecting, darfAbhaken, parent = null }) {
   const done = subtask.status === 'done';
   // DIE REIHENFOLGE DER KLASSEN IST GEMESSEN (test:tasks-bulk-archive): erst
   // die Bauart (`subtask-item__checkbox`, `--static`), dann der geteilte Ring
@@ -628,11 +629,12 @@ function subtaskCheckHtml(subtask, { selecting, darfAbhaken }) {
             <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
           </span>`;
   }
-  if (actingAsDisplay() && displayEligibleDoers(subtask).length > 0) {
+  if (actingAsDisplay() && displayEligibleDoers(subtask, parent).length > 0) {
     return renderDoerPicker(subtask, false, false, {
       action: 'pick-subtask-doer',
       panelPrefix: SUBTASK_DOER_PANEL_PREFIX,
       triggerClass: ringClass(),
+      parent,
     });
   }
   return `<span class="${ringClass(true)}"
@@ -644,7 +646,7 @@ function subtaskToggleHtml(task, expanded) {
   return `<button type="button" class="subtask-toggle" data-action="toggle-subtasks" data-id="${task.id}"
                     aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="subtasks-${task.id}">
               <span class="sr-only">${esc(t('tasks.subtasksLabel'))}</span>
-              <span>${task.subtask_done}/${task.subtask_total}</span>
+              <span class="subtask-toggle__count">${task.subtask_done}/${task.subtask_total}</span>
               <i data-lucide="chevron-down" class="icon-sm subtask-toggle__chevron" aria-hidden="true"></i>
             </button>`;
 }
@@ -689,7 +691,7 @@ function renderTaskCard(task, opts = {}) {
                   data-action="toggle-subtask" data-id="${s.id}"
                   data-status="${s.status}" aria-label="${t('tasks.subtaskMarkDone', { title: esc(s.title) })}">
             <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
-          </button>` : subtaskCheckHtml(s, { selecting, darfAbhaken })}
+          </button>` : subtaskCheckHtml(s, { selecting, darfAbhaken, parent: task })}
           <span class="subtask-item__title">${esc(s.title)}</span>
           ${/* UMBENENNEN UND LOESCHEN IM ZEILENMENUE (R23, D7): Stift und
                Papierkorb standen dauerhaft an jeder Teilaufgabe - zwei
@@ -962,7 +964,9 @@ function renderTaskGroups(tasks, groupMode, rowsHtml = (items, render) => items.
         ${rowsHtml(sorted, (t) => renderSwipeRow(t, renderTaskCard(t, {
           selecting: state.bulkSelectMode,
           selected: state.bulkSelectMode && state.selectedTaskIds.has(t.id),
-          expandedSubtasks: state.subtasksExpandedByDefault,
+          expandedSubtasks: state.subtaskOpenOverrides.has(String(/** @type {any} */ (t).id))
+            ? state.subtaskOpenOverrides.get(String(/** @type {any} */ (t).id)) === true
+            : state.subtasksExpandedByDefault,
           showCategory: groupMode !== 'category',
           reorderable,
         })))}
@@ -1740,6 +1744,12 @@ let state = {
   history:         { entries: [], hasMore: false, cursor: null, userId: null, loading: null, error: null },
   showFuture:      false,
   subtasksExpandedByDefault: false,
+  // EXPLIZITER ZUSTAND JE ZEILE, der das „standardmaessig aufgeklappt" schlaegt
+  // (`true` = offen, `false` = zu). Ein Nachladen (auch nach dem Abhaken einer
+  // Teilaufgabe) darf eine Zeile nicht wieder aufklappen, und mit der Vorgabe
+  // „immer offen" darf ein bewusstes Zuklappen nicht in der naechsten
+  // Zeichnung verschwinden.
+  subtaskOpenOverrides: new Map(),
   // Persönliche Standard-Erinnerungsliste für neue Aufgaben (#695), leer = nur
   // lokal. Wird beim Öffnen des Dialogs als Vorauswahl gesetzt.
   defaultSyncTarget: '',
@@ -4086,12 +4096,13 @@ function doerPanelTaskId(el, prefix = DOER_PANEL_PREFIX) {
  * @param {object} task  die Zeile (Aufgabe oder Unteraufgabe)
  * @param {boolean} isDone
  * @param {boolean} archived
- * @param {{ action?: string, panelPrefix?: string, triggerClass?: string }} [options]
+ * @param {{ action?: string, panelPrefix?: string, triggerClass?: string, parent?: any }} [options]
  *        `action`/`panelPrefix` sind der Unterschied zwischen den beiden
- *        Zeilen; `triggerClass` traegt den Ring der Unteraufgabe. Die Route
- *        und die Person am Rumpf sind fuer beide dieselben.
+ *        Zeilen; `triggerClass` traegt den Ring der Unteraufgabe; `parent` ist
+ *        die Elternaufgabe, deren Zugewiesene fuer eine Zeile zaehlen (#1209).
+ *        Die Route und die Person am Rumpf sind fuer beide dieselben.
  */
-function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelPrefix = DOER_PANEL_PREFIX, triggerClass = null } = {}) {
+function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelPrefix = DOER_PANEL_PREFIX, triggerClass = null, parent = null } = {}) {
   if (isDone || archived) return '';
   // AM TABLETT IST DIESE AUSWAHL DER EINE ERLAUBTE SCHREIBWEG (#1209), fuer
   // einen MENSCHEN mit `tasks: read` ist sie eine reine Handlung und faellt weg
@@ -4106,7 +4117,7 @@ function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelP
   // einem Haushalt mit einer Person gaebe es ohnehin nichts zu waehlen. Am
   // Display gibt es kein „selbst" - auch die einzige Person des Haushalts muss
   // benannt werden, sonst traegt der Verlauf ein Geraet als Erledigerin.
-  const members = tablett ? displayEligibleDoers(task) : (state.users ?? []);
+  const members = tablett ? displayEligibleDoers(task, parent) : (state.users ?? []);
   if (!tablett && members.length < 2) return '';
   if (tablett && members.length === 0) return '';
   return popoverMenuHtml({
@@ -6054,7 +6065,10 @@ async function completeTaskFor(container, taskId, userId) {
   const eligibleSubtasks = actingAsDisplay()
     ? (before?.openSubtaskIds ?? []).filter((subtaskId) => {
       const subtask = subtaskEntry(subtaskId);
-      return subtask && displayEligibleDoers(subtask).some((candidate) => candidate.id === userId);
+      // DERSELBE MASSSTAB WIE DAS MENUE: fuer eine Zeile zaehlt der
+      // Zugewiesene des PADRES (Rueckfall: die Zeile selbst). Sonst boete der
+      // Toast "Alle abhaken" Zeilen an, die der Server mit 403 abweist.
+      return subtask && displayEligibleDoers(subtask, taskEntry(taskId)).some((candidate) => candidate.id === userId);
     })
     : [];
   // Die Quittung braucht die Antwort (Serie, #1603) - sie kommt nach dem
@@ -6121,9 +6135,98 @@ async function completeTaskFor(container, taskId, userId) {
  * kommt die Liste frisch (Fortschritt der Karte und Zeile), die Quittung nennt
  * die Person wie beim grossen Haken.
  */
-async function completeSubtaskFor(container, subtaskId, userId) {
+/** Laufende Schreibvorgaenge je UNTERAUFGABEN-ID (nicht je Knoten). */
+const pendingSubtaskWrites = new Set();
+
+/**
+ * Den Haken einer Teilaufgabe SOFORT malen - und bei einem Fehler zuruecknehmen.
+ *
+ * DIE QUITTUNG GEHOERT ZUM TIPP, nicht zum Roundtrip (Entscheidung des
+ * Eigentuemers, 2026-12-08). Der Personen-Waehler der Zeile schreibt ueber
+ * dieselbe Route wie der grosse Haken; bis dahin trug nur der seine Animation
+ * im Moment der Beruehrung. Am Kiosk stand die Zeile deshalb still, bis die
+ * Liste neu geladen war - bei einer langsamen Verbindung sah das aus, als haette
+ * der Tipp nichts getan.
+ *
+ * Gemalt wird DASSELBE wie im Erfolgsfall (Ring `--done`, Zeile `--done`, der
+ * Zaehler des Vaters), damit das spaetere Neuladen nichts springen laesst.
+ * Zurueckgegeben wird die Ruecknahme; `null`, wenn die Zeile nicht mehr steht.
+ *
+ * @param {any} clicked der Menueeintrag, der gedrueckt wurde
+ * @param {number|string} subtaskId
+ * @param {boolean} done
+ * @returns {(() => void) | null}
+ */
+function paintSubtaskDone(clicked, subtaskId, done) {
+  const item = clicked?.closest?.('.subtask-item');
+  if (!item) return null;
+  // DER AUSLOESER IST DER RING, NICHT EIN MENUEEINTRAG: `data-action` traegt
+  // nur der (verborgene) Eintrag im Popover; der sichtbare Knopf ist
+  // `.popover-menu__trigger` mit dem Ring der Zeile. Und nur eine OFFENE Zeile
+  // (Knopf mit `popovertarget`) wird gemalt - ein Zustandszeichen bleibt.
+  const trigger = item.querySelector?.('.subtask-item__checkbox.popover-menu__trigger');
+  if (!trigger || String(trigger.tagName).toLowerCase() !== 'button' || !trigger.hasAttribute?.('popovertarget')) return null;
+  const card = item.closest?.('.task-card');
+  const id = card?.dataset?.taskId;
+  const task = id == null ? null : taskEntry(id);
+  const subtask = subtaskEntry(subtaskId);
+  const counter = card?.querySelector?.('.subtask-toggle__count');
+  const beforeCount = counter?.textContent;
+  const beforeDone = task?.subtask_done;
+  const beforeStatus = subtask?.status;
+
+  item.classList?.toggle?.('subtask-item--done', done);
+  trigger.classList.toggle('check-ring--done', done);
+  trigger.classList.toggle('subtask-item__checkbox--static', done);
+  if (subtask) subtask.status = done ? 'done' : 'open';
+  if (task) {
+    const current = Number(task.subtask_done ?? 0);
+    task.subtask_done = Math.max(0, Math.min(Number(task.subtask_total ?? current), done ? current + 1 : current - 1));
+    if (counter) counter.textContent = `${task.subtask_done}/${task.subtask_total}`;
+  }
+
+  return () => {
+    item.classList?.toggle?.('subtask-item--done', !done);
+    trigger.classList.toggle('check-ring--done', !done);
+    trigger.classList.toggle('subtask-item__checkbox--static', !done);
+    if (subtask && beforeStatus !== undefined) subtask.status = beforeStatus;
+    if (task && beforeDone !== undefined) task.subtask_done = beforeDone;
+    if (counter && beforeCount !== undefined) counter.textContent = beforeCount;
+  };
+}
+
+/**
+ * @param {any} container
+ * @param {number|string} subtaskId
+ * @param {number} userId
+ * @param {any} [clicked] der gedrueckte Menueeintrag (fuer die Malerei)
+ */
+async function completeSubtaskFor(container, subtaskId, userId, clicked = null) {
+  const key = String(subtaskId);
+  // EIN TIPP, EINE RICHTUNG. Der Personen-Waehler schliesst sich erst mit der
+  // Antwort; zwei schnelle Tipps am Kiosk (mit einem Finger der Normalfall)
+  // trafen bisher ZWEIMAL dieselbe Route, und der Zaehler sprang 0/3 -> 2/3.
+  // Die Sperre haengt an der ID der Zeile, nicht am gemalten Knoten: das
+  // Neuladen tauscht den Knoten, die ID bleibt.
+  if (pendingSubtaskWrites.has(key)) return;
+  pendingSubtaskWrites.add(key);
+
   const person = (state.displayPeople ?? []).find((candidate) => candidate.id === userId);
   const scope = window.yuvomi?.feedbackScope?.() ?? null;
+  const item = clicked?.closest?.('.subtask-item');
+  const trigger = item?.querySelector?.('.subtask-item__checkbox.popover-menu__trigger');
+  const triggerPopover = trigger?.getAttribute?.('popovertarget') ?? null;
+  // SOFORT SICHTBAR (siehe paintSubtaskDone) - VOR dem Entschaerfen, weil die
+  // Malerei den offenen Knopf (mit `popovertarget`) als Vorbedingung liest.
+  const undoPaint = paintSubtaskDone(clicked, subtaskId, true);
+  // UND DER AUSLOESER WIRD STUMM, SOLANGE DIE ANTWORT AUSSTEHT: ein zweiter
+  // Tipp oeffnet kein Menue und findet keinen Eintrag mehr vor. Zurueck kommt
+  // er nur, wenn die Antwort da ist (Erfolg = Neuladen ersetzt die Zeile).
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.setAttribute('aria-disabled', 'true');
+    trigger.removeAttribute('popovertarget');
+  }
   try {
     await api.patch(`/tasks/${subtaskId}/status`, { status: 'done', done_by_user_id: userId });
     // GESPEICHERT IST GESPEICHERT (#2069): ein gescheitertes Nachladen ist eine
@@ -6137,8 +6240,19 @@ async function completeSubtaskFor(container, subtaskId, userId) {
       { scope },
     );
   } catch (err) {
+    // Der vorgezogene Haken geht zurueck - der Server kennt ihn nicht.
+    undoPaint?.();
     window.yuvomi.showToast(errorSentence(err), 'danger');
     await loadTasks(container);
+  } finally {
+    pendingSubtaskWrites.delete(key);
+    // Nur wenn das Neuladen die Zeile NICHT ersetzt hat (es scheiterte), steht
+    // derselbe Knoten noch: dann wird er wieder bedienbar.
+    if (trigger && trigger.isConnected !== false) {
+      trigger.disabled = false;
+      trigger.removeAttribute('aria-disabled');
+      if (triggerPopover) trigger.setAttribute('popovertarget', triggerPopover);
+    }
   }
 }
 
@@ -6356,7 +6470,7 @@ function wireTaskList(container) {
       const userId = Number(target.dataset.id);
       if (taskId && Number.isInteger(userId)) {
         vibrate(15);
-        if (isSubtask) await completeSubtaskFor(container, taskId, userId);
+        if (isSubtask) await completeSubtaskFor(container, taskId, userId, target);
         else await completeTaskFor(container, taskId, userId);
       }
       return;
@@ -6367,6 +6481,11 @@ function wireTaskList(container) {
       if (subtaskList) {
         const open = subtaskList.classList.toggle('subtask-list--visible');
         target.setAttribute('aria-expanded', String(open));
+        // GEMERKT, NICHT NUR GEZEICHNET: nach dem Abhaken einer Zeile laedt die
+        // Liste neu, und die eben aufgeklappte Karte soll offen bleiben. Die
+        // Zeile gilt auch gegen die Vorgabe „standardmaessig offen": wer sie
+        // zuklappt, will sie zu sehen, nicht die Vorgabe.
+        state.subtaskOpenOverrides.set(String(id), open);
       }
     }
 
@@ -7345,7 +7464,7 @@ export const __test = {
   // fragen kann. Beide Funktionen stehen hier, damit das messbar ist und nicht
   // nur im Quelltext behauptet: die Karte fuer das Markup, das Einhaengen der
   // Wischgeste fuer den Weg, der gar kein Markup hat.
-  renderTaskCard, wireSwipeGestures,
+  renderTaskCard, wireSwipeGestures, paintSubtaskDone, completeSubtaskFor, wireTaskList,
   // Handordnung: Vergleich, Griffe, Persistenz (Test: test-tasks-reorder-ui.js).
   sortTasksManual, canReorderTasks, moveTaskRow, wireTaskReorder, resetTaskOrder,
   // #1808: ein Display hat kein „mir" - der gespeicherte Schalter wird dort

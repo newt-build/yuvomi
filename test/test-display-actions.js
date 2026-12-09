@@ -156,6 +156,9 @@ function addMember(username, name, familyRole = 'child') {
 
 const LEA = addMember('lea', 'Lea');
 const MAX = addMember('max', 'Max');
+// Ein weiteres Haushaltsmitglied MIT Schreibrecht, das nirgends zugewiesen
+// ist: die „Estranea", die auf beiden Wegen 403 sehen muss.
+const GINA = addMember('gina', 'Gina');
 // Ein Gast der geteilten Ausgaben ist ausdruecklich KEIN Haushaltsmitglied.
 const GAST = addMember('gast', 'Gast');
 db.prepare('INSERT INTO split_expense_guest_users(user_id) VALUES (?)').run(GAST);
@@ -508,6 +511,81 @@ test('das Tablett hakt eine zugewiesene Aufgabe NICHT fuer eine andere Person ab
   // Die zugewiesene Person selbst geht durch - die Absage galt der Person,
   // nicht der Aufgabe.
   assert.equal((await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: LEA })).status, 200);
+});
+
+test('die Zustaendigkeit einer Unteraufgabe folgt dem Vater: Vater -> Zeile -> alle', async () => {
+  // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-08), hier am SERVER gemessen: die
+  // Anzeige bietet am Kiosk die Zugewiesenen des VATERS an, also muss die
+  // Route genau diese Menge annehmen - und NICHT mehr.
+  //
+  // GEWAEHLTE REGEL: hat der Vater Zugewiesene, GEWINNT DER VATER. Die Zeile
+  // ist der Rueckfall. Grund: die Zustaendigkeit steht am grossen Haken (wer
+  // „Zaehne putzen fuer Francesco" abschliessen darf, darf es auch an den
+  // Schritten), und ein Vater mit eigenen Leuten macht die Zeilen-Zuweisung
+  // zur zweiten, widersprechenden Aussage. Wer weder am Vater noch an der
+  // Zeile steht, bekommt weiter 403.
+
+  // 1. Vater = Lea, Zeile = Max: Lea wird angenommen, Max abgewiesen.
+  const beide = addTask('Vater gewinnt');
+  const zeile = addSubtask(beide, 'Zahnpasta');
+  assign(beide, LEA);
+  assign(zeile, MAX);
+  const lea = await display('PATCH', `/tasks/${zeile}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(lea.status, 200, 'Lea steht am Vater und wird angenommen');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(zeile).status, 'done');
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(zeile);
+  const max = await display('PATCH', `/tasks/${zeile}/status`, { status: 'done', done_by_user_id: MAX });
+  assert.equal(max.status, 403, 'Max steht nur an der Zeile: der Vater gewinnt');
+  assert.equal(max.body.reason, 'display_not_assignee');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(zeile).status, 'open',
+    'die Absage laesst den Zustand unveraendert');
+
+  // 2. Vater = Lea, Zeile ohne Zugewiesene: Lea wird angenommen.
+  const ohneZeile = addTask('Vater ohne Zeile');
+  const leer = addSubtask(ohneZeile, 'Schritt');
+  assign(ohneZeile, LEA);
+  const viaVater = await display('PATCH', `/tasks/${leer}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(viaVater.status, 200, 'ohne Zeilen-Zuweisung gilt der Vater');
+
+  // 3. Vater ohne, Zeile = Max: Max wird angenommen, Lea abgewiesen.
+  const ohneVater = addTask('Zeile ohne Vater');
+  const nurZeile = addSubtask(ohneVater, 'Schritt');
+  assign(nurZeile, MAX);
+  const maxOk = await display('PATCH', `/tasks/${nurZeile}/status`, { status: 'done', done_by_user_id: MAX });
+  assert.equal(maxOk.status, 200, 'der Rueckfall auf die Zeile gilt');
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(nurZeile);
+  const leaNein = await display('PATCH', `/tasks/${nurZeile}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(leaNein.status, 403, 'Lea ist weder am Vater noch an der Zeile');
+
+  // 4. „Alle abhaken" (der Fall, der heute mitten im Lauf abbrach): Vater =
+  //    Lea, eine Zeile = Max, eine ohne Zugewiesene - der Batch mit Lea
+  //    schreibt JEDE Zeile durch, statt an der zweiten zu scheitern.
+  const batch = addTask('Alle abhaken');
+  const erste = addSubtask(batch, 'Erste');
+  const zweite = addSubtask(batch, 'Zweite');
+  assign(batch, LEA);
+  assign(erste, MAX);
+  const batchIds = [erste, zweite];
+  for (const id of batchIds) {
+    const res = await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: LEA });
+    assert.equal(res.status, 200, `Batch-Zeile ${id} geht durch`);
+  }
+  assert.deepEqual(batchIds.map((id) => db.prepare('SELECT status FROM tasks WHERE id = ?').get(id).status),
+    ['done', 'done'], 'der Batch bleibt nicht an der Zeile mit fremder Zuweisung stehen');
+
+  // 5. Eine Haushaltsangehoerige mit Schreibrecht, die NIRGENDS zugewiesen
+  //    ist, bleibt auf BEIDEN Wegen abgewiesen - die Regel ist nicht „alle
+  //    mit tasks: write".
+  for (const id of [beide, zeile]) {
+    db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(id);
+  }
+  for (const id of [beide, zeile]) {
+    const fremd = await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: GINA });
+    assert.equal(fremd.status, 403, `Gina ist an ${id} nicht zustaendig`);
+    assert.equal(fremd.body.reason, 'display_not_assignee');
+    assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(id).status, 'open',
+      'und der Zustand bleibt stehen');
+  }
 });
 
 test('ohne Zugewiesene hakt das Tablett fuer jede Person mit Schreibrecht ab', async () => {

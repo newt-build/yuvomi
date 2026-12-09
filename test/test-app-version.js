@@ -18,8 +18,10 @@
  *           einen wartenden Worker SKIP_WAITING nehmen und laedt erst nach
  *           `controllerchange`; ohne Worker/Registration laedt es direkt.
  *
- *        Dazu die Verdrahtung als Behauptung im Bericht (Kiosk-Shell, Blatt
- *        System) und das Artefakt: `dist/version.json` liegt im Build (die Docker-
+ *        Dazu die Oberflaeche: die Fassungsnummer steht NUR im Blatt System
+ *        (2026-12-09 aus der Kiosk-Ecke entfernt), und das Kiosk traegt
+ *        stattdessen einen immer sichtbaren Aktualisieren-Knopf, der
+ *        denselben `reloadToLatest()`-Weg geht. Dann das Artefakt: `dist/version.json` liegt im Build (die Docker-
  *        Laufzeit kopiert `dist/`), wird OHNE Anmeldung ausgeliefert und steht
  *        NICHT im Precache - waere es dort, beantwortete der Worker die Frage
  *        "was liegt jetzt in Produktion?" mit der alten Antwort.
@@ -28,7 +30,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   builtAtFromEnv,
@@ -365,8 +367,95 @@ test('ein scheiterndes update() haelt den Reload nicht auf', async () => {
   assert.equal(sw.reloads, 1);
 });
 
+test('eine haengende update()-Anfrage laesst den Knopf nicht ewig „beschaeftigt"', async () => {
+  // REVIEW (2026-12-09): die Frist wurde erst NACH `registration.update()`
+  // angestellt; blieb der Aufruf haengen, gab es weder Reload noch Ende und
+  // der Kiosk-Knopf blieb fuer immer busy. Sie laeuft jetzt ab dem ersten
+  // Schritt und deckt update(), Warten und Reload ab.
+  /** @type {any} */
+  let timeoutFn = null;
+  let updateCalled = 0;
+  const registration = {
+    waiting: null,
+    installing: null,
+    update: () => { updateCalled += 1; return new Promise(() => {}); },
+  };
+  const sw = fakeServiceWorker({ registration });
+  const pending = reloadToLatest({
+    serviceWorker: sw.sw,
+    location: sw.location,
+    waitMs: 5000,
+    setTimeout: (/** @type {any} */ fn) => { timeoutFn = fn; return 7; },
+    clearTimeout() {},
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(updateCalled, 1);
+  assert.equal(typeof timeoutFn, 'function',
+    'die Frist steht, obwohl update() noch nicht geantwortet hat');
+  assert.equal(sw.reloads, 0, 'vor der Frist wird nicht geladen');
+  timeoutFn();
+  assert.equal(await pending, 'updated');
+  assert.equal(sw.reloads, 1, 'die Frist beendet den Versuch mit einem Reload');
+});
+
 // --------------------------------------------------------
-// 4. Das Artefakt: gebaut, ausgeliefert, nicht precacht
+// 4. Die Oberflaeche: Nummer nur im Blatt System, Knopf am Kiosk
+// --------------------------------------------------------
+
+test('die Fassungsnummer steht in den Einstellungen - und nicht mehr in der Kiosk-Ecke', () => {
+  // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-09): die Zahl bei jedem Blick in
+  // der Ecke sagte immer dasselbe. Das Blatt System nennt sie weiter.
+  const system = read('../public/settings/pages/admin-system.js');
+  assert.match(system, /settings\.systemVersionLabel/, 'das Blatt System nennt die Fassung');
+
+  assert.equal(existsSync(new URL('../public/components/version-badge.js', import.meta.url)), false,
+    'das Abzeichen der Kiosk-Ecke ist entfernt');
+  const router = read('../public/router.js');
+  assert.doesNotMatch(router, /version-badge/, 'kein Verweis mehr auf das Abzeichen');
+  assert.doesNotMatch(router, /createVersionBadge/, 'und kein Aufruf mehr');
+});
+
+test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
+  const router = read('../public/router.js');
+  assert.match(router, /import \{ createKioskRefresh \} from '\/components\/kiosk-refresh\.js'/);
+  // Er haengt an der Display-Schale, NICHT an einer gemeldeten neuen Fassung:
+  // der reale Fall ist "die UI wirkt alt und niemand weiss es".
+  assert.match(router, /if \(isDisplayShell\) shellNodes\.push\(createKioskRefresh\(\)\)/,
+    'er steht immer da, sobald die Sitzung ein Display ist');
+  assert.match(router, /setAttribute\('data-display-shell'/,
+    'die Schale setzt die Marke, an der die CSS-Regeln des Geraets haengen');
+
+  const component = read('../public/components/kiosk-refresh.js');
+  // KEINE ZWEITE LOGIK: derselbe Weg wie der Toast-Knopf.
+  assert.match(component, /import \{ reloadToLatest \} from '\/utils\/app-version\.js'/);
+  assert.match(component, /reloadToLatest\(\)/);
+  assert.match(component, /t\('common\.refreshInterface'\)/,
+    'Beschriftung und Tooltip kommen aus i18n');
+
+  // 44x44 Trefferflaeche, in der Ecke des FAB und auf der Wand ausgeblendet.
+  const css = read('../public/styles/layout.css');
+  const block = css.slice(css.indexOf('.kiosk-refresh {'), css.indexOf('.kiosk-refresh:hover'));
+  assert.match(block, /inline-size: var\(--target-base\)/);
+  assert.match(block, /block-size: var\(--target-base\)/);
+  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh \{[^}]*display: none/,
+    'die Wand ist eine Anzeige, kein Kiosk');
+  // Die Aktualisieren-Aktion der Meldung ist am Display ein volles Ziel.
+  assert.match(css, /html\[data-display-shell\] \.toast__undo \{[^}]*min-block-size: var\(--target-base\)/);
+});
+
+test('der neue Schluessel steht in jeder Sprache', () => {
+  const dirs = readdirSync(new URL('../public/locales/', import.meta.url));
+  assert.ok(dirs.length >= 20, `nur ${dirs.length} Locales gefunden`);
+  for (const file of dirs.filter((name) => name.endsWith('.json'))) {
+    const dict = JSON.parse(read(`../public/locales/${file}`));
+    const value = dict?.common?.refreshInterface;
+    assert.equal(typeof value, 'string', `${file} nennt common.refreshInterface nicht`);
+    assert.ok(value.trim().length > 0, `${file}: der Wert ist leer`);
+  }
+});
+
+// --------------------------------------------------------
+// 5. Das Artefakt: gebaut, ausgeliefert, nicht precacht
 // --------------------------------------------------------
 
 test('dist/version.json nennt Fassung, Upstream, Patch, Datum und Revision', () => {

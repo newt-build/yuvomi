@@ -41,6 +41,7 @@
         "yesterday": "Вчера",
         "skipToContent": "Перейти к содержимому",
         "reload": "Обновить",
+        "refreshInterface": "Обновить интерфейс",
         "errorOccurred": "Что-то пошло не так.",
         "unexpectedError": "Произошла непредвиденная ошибка.",
         "errorDetails": "Технические подробности",

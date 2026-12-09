@@ -39,6 +39,7 @@
         "yesterday": "昨日",
         "skipToContent": "コンテンツへスキップ",
         "reload": "再読み込み",
+        "refreshInterface": "インターフェースを更新",
         "errorOccurred": "問題が発生しました。",
         "unexpectedError": "予期しないエラーが発生しました。",
         "errorDetails": "技術的な詳細",

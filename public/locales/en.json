@@ -49,6 +49,7 @@
         "yesterday": "Yesterday",
         "skipToContent": "Skip to content",
         "reload": "Reload",
+        "refreshInterface": "Refresh the interface",
         "errorOccurred": "Something went wrong.",
         "unexpectedError": "An unexpected error occurred.",
         "errorDetails": "Technical details",

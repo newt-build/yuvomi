@@ -291,7 +291,7 @@ test('R24: der Stand der Teilaufgaben steht als Knopf in der Metazeile, die List
   const meta = /<div class="task-card__meta">([\s\S]*?)\n          <\/div>/.exec(html)?.[1] ?? '';
   assert.match(meta, /<button type="button" class="subtask-toggle" data-action="toggle-subtasks"[^>]*aria-expanded="false"/,
     'der Aufklapper steht IN der Metazeile');
-  assert.match(meta, /<span>1\/2<\/span>/, 'mit dem Stand als Text');
+  assert.match(meta, /<span class="subtask-toggle__count">1\/2<\/span>/, 'mit dem Stand als Text');
   assert.doesNotMatch(html, /subtask-progress/, 'kein 26px-Balken mehr unter der Zeile');
   const flaeche = regel(tasksCss, '.subtask-toggle::before');
   assert.match(flaeche?.body ?? '', /inset-block:\s*calc\(50% - var\(--target-base\) \/ 2\)/, 'Trefferflaeche 44 hoch');

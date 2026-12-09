@@ -1,5 +1,8 @@
 # Dependencies
 node_modules/
+# ...und die Wurzel selbst: ein SYMLINK namens `node_modules` (Worktree-Hilfe)
+# faellt nicht unter `node_modules/`, weil das Muster ein Verzeichnis meint.
+/node_modules
 
 # External/customized modules
 modules/*
