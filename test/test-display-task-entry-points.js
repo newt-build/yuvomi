@@ -149,6 +149,7 @@ test('am Display folgt der Waehler dem Zugewiesenen des VATERS', () => {
     subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: zeile }],
   });
   /** @param {any} task */
+  /** @param {any} task */
   const html = (task) => alsRolleMitLeuten('display', menschen, () => tasks.renderTaskCard(task));
 
   // 1. Vater an EINE Person; die Zeile traegt eine ANDERE - der Vater gewinnt.
@@ -340,13 +341,21 @@ test('una sottoattività rifiutata dal server torna indietro', async () => {
   }
 });
 
+const { createKioskRefresh } = await import('../public/components/kiosk-refresh.js');
+/**
+ * Der Knopf mit den Test-Haken (`reload`, `setTimeout`). EINE Stelle, damit die
+ * Wall-Mode-Faelle denselben Bauteil messen wie der Produktionspfad.
+ * @param {any} [options]
+ * @returns {any}
+ */
+const createKioskRefreshForTest = (options = {}) => createKioskRefresh(options);
+
 test('il comando di aggiornamento del kiosk riusa reloadToLatest', async () => {
-  const { createKioskRefresh } = await import('../public/components/kiosk-refresh.js');
   let calls = 0;
   /** @type {any} */
   let release = null;
   const pending = new Promise((resolve) => { release = resolve; });
-  const button = createKioskRefresh({ reload: () => { calls += 1; return pending; } });
+  const button = createKioskRefreshForTest({ reload: () => { calls += 1; return pending; } });
 
   assert.equal(button.id, 'kiosk-refresh');
   assert.equal(button.className, 'kiosk-refresh');
@@ -369,6 +378,86 @@ test('il comando di aggiornamento del kiosk riusa reloadToLatest', async () => {
   assert.doesNotMatch(button.className, /kiosk-refresh--busy/,
     'bleibt der Reload aus, wird der Knopf wieder benutzbar');
   assert.equal(button.getAttribute('aria-busy'), null);
+});
+
+test('in der Wand ist der Aktualisieren-Knopf unsichtbar, aber ein Ziel', () => {
+  // BEFUND VOM MAUER-TEST (2026-12-09): die CSS-Regel
+  // `[data-wall-mode] .kiosk-refresh { display: none }` blendete den Knopf
+  // genau dort aus, wo er der einzige Weg zu einer frischen Shell ist. Jetzt
+  // bleibt ein 44x44-Ziel; ein Tipp deckt auf, ein zweiter laedt.
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  try {
+    let calls = 0;
+    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('reloaded'); } });
+    assert.equal(button.getAttribute('hidden'), null, 'das NODE ist da - es ist das Ziel');
+    assert.match(button.className, /kiosk-refresh--concealed/, 'unsichtbar, aber treffbar');
+    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
+    assert.equal(calls, 0, 'Vorbedingung: noch kein Reload');
+
+    // (b) EIN Tipp deckt auf und laedt NICHT.
+    button.click();
+    assert.equal(calls, 0, 'der Aufdeck-Tipp laedt nichts');
+    assert.match(button.className, /kiosk-refresh--revealed/, 'jetzt sichtbar');
+    assert.doesNotMatch(button.className, /kiosk-refresh--concealed/);
+  } finally {
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('der zweite Tipp in der Wand laedt genau einmal', async () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  try {
+    let calls = 0;
+    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('reloaded'); } });
+    button.click();
+    assert.equal(calls, 0);
+    const pending = button.click();
+    assert.equal(calls, 1, 'erst der zweite Tipp laedt');
+    await pending;
+    assert.doesNotMatch(button.className, /kiosk-refresh--busy/);
+  } finally {
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('die Aufdeckung geht nach der Frist von selbst zurueck', () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  /** @type {any[]} */
+  const timerFns = [];
+  try {
+    const button = createKioskRefreshForTest({
+      reload: () => Promise.resolve('reloaded'),
+      setTimeout: (/** @type {any} */ fn) => { timerFns.push(fn); return timerFns.length; },
+      clearTimeout: () => {},
+    });
+    button.click();
+    assert.match(button.className, /kiosk-refresh--revealed/);
+    assert.equal(timerFns.length, 1, 'die Frist steht');
+    timerFns[0]();
+    assert.match(button.className, /kiosk-refresh--concealed/, 'danach wieder unsichtbar');
+    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
+    // Und der Knopf ist wieder ein blosses Ziel: der naechste Tipp deckt auf.
+    let calls = 0;
+    const second = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('x'); } });
+    second.click();
+    assert.equal(calls, 0);
+  } finally {
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('ausserhalb der Wand ist der Knopf sofort sichtbar', () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.removeAttribute('data-wall-mode');
+  let calls = 0;
+  const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('x'); } });
+  assert.doesNotMatch(button.className, /kiosk-refresh--concealed/);
+  assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
+  button.click();
+  assert.equal(calls, 1, 'dort laedt schon der erste Tipp');
 });
 
 test('am Display faellt nur die SCHREIB-Seite der Wischgeste weg, die Lese-Seite bleibt', () => {
@@ -624,11 +713,16 @@ test('das Detailblatt am Tablett gibt der Teilaufgabe ihre Personenwahl', () => 
       ['pick-subtask-doer', '11'], ['pick-subtask-doer', '12'],
     ], 'die Zeile waehlt ueber dieselbe Route wie die Liste, mit Person');
 
-    // Die erledigte Zeile bleibt ein Zustandszeichen - das Tablett nimmt
-    // nichts zurueck - und traegt kein Panel.
+    // 2026-12-09: EINE ERLEDIGTE ZEILE IST ZURUECKNEHMBAR. Sie ist ein Knopf,
+    // der das Panel «Rimuovi la spunta» oeffnet - ein Fehltipp an der Wand war
+    // vorher unumkehrbar. Ohne waehlbare Person bleibt sie ein Zeichen (siehe
+    // der naechste Fall).
     const doneRow = wrap.childNodes[2];
-    assert.equal(doneRow.tagName, 'span');
-    assert.equal(doneRow.getAttribute('popovertarget'), null);
+    assert.equal(doneRow.tagName, 'button');
+    assert.equal(doneRow.getAttribute('popovertarget'), 'detail-subtask-undo-72');
+    const undoPanel = wrap.childNodes[3];
+    assert.equal(undoPanel?.id, 'detail-subtask-undo-72');
+    assert.match(undoPanel.outerHTML, /tasks\.undoSubtask/, 'die ausdrueckliche Stimme steht drin');
   });
 });
 
@@ -1054,5 +1148,145 @@ test('eine abgelehnte Zeile kehrt in IHREN Stand zurueck, nicht auf „offen"', 
   } finally {
     delete globalAny.__apiStub;
     globalAny.window.yuvomi.showToast = vorherToast;
+  }
+});
+
+test('eine erledigte Zeile bietet am Tablet «Rimuovi la spunta» an, eine offene nicht', () => {
+  // 2026-12-09: ein Fehltipp an der Wand war unumkehrbar. Der Ring der
+  // erledigten Zeile oeffnet DASSELBE Panel - mit den Menschen und der
+  // ausdruecklichen Stimme als Gruppe (die Trennlinie ist der Gruppenkopf,
+  // weil das Zuruecknehmen eine benannte Person braucht: der Gate prueft sie).
+  const menschen = [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }];
+  /** @param {string} status @returns {any} */
+  const karte = (status) => ({
+    ...AUFGABE,
+    assigned_users: [{ id: 11, display_name: 'Lea' }],
+    subtasks: [{ id: 71, title: 'Teller', status, assigned_user_ids: [11] }],
+  });
+  /** @param {any} task */
+  const html = (task) => alsRolleMitLeuten('display', menschen, () => tasks.renderTaskCard(task));
+
+  const erledigt = html(karte('done'));
+  assert.match(erledigt, /id="subtask-undo-71"/, 'das Panel der erledigten Zeile');
+  assert.match(erledigt, /tasks\.undoSubtask\b/, 'die ausdrueckliche Stimme steht drin');
+  assert.match(erledigt, /data-action="unpick-subtask-doer" data-id="11"/, 'und die Person, die handelt');
+  assert.match(erledigt, /check-ring--done/, 'der Ring bleibt als erledigt gezeichnet');
+
+  const offen = html(karte('open'));
+  assert.ok(!offen.includes('unpick-subtask-doer'), 'eine offene Zeile bietet kein Zuruecknehmen an');
+  assert.ok(!offen.includes('subtask-undo-71'));
+  assert.match(offen, /data-action="pick-subtask-doer"/, 'sie bietet das Abhaken an');
+});
+
+test('das Zuruecknehmen malt die Zeile sofort und schreibt genau einmal', async () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  const card = doc.createElement('div');
+  card.className = 'task-card';
+  card.dataset.taskId = '7';
+  const count = doc.createElement('span');
+  count.className = 'subtask-toggle__count';
+  count.textContent = '1/3';
+  card.appendChild(count);
+  const item = doc.createElement('div');
+  item.className = 'subtask-item subtask-item--done';
+  item.dataset.subtaskId = '71';
+  const trigger = doc.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'subtask-item__checkbox check-ring check-ring--sm check-ring--done popover-menu__trigger';
+  trigger.setAttribute('popovertarget', 'subtask-undo-71');
+  item.appendChild(trigger);
+  card.appendChild(item);
+  item.closest = (/** @type {string} */ sel) => (sel === '.task-card' ? card : null);
+  item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? trigger : null);
+  card.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-toggle__count' ? count : null);
+  const clicked = { closest: (/** @type {string} */ sel) => (sel === '.subtask-item' ? item : null) };
+
+  const state = /** @type {any} */ (tasks.state);
+  const vorher = state.tasks;
+  const fakeTask = {
+    id: 7, subtask_total: 3, subtask_done: 1,
+    subtasks: [{ id: 71, title: 'Teller', status: 'done' }],
+  };
+  state.tasks = [fakeTask];
+  /** @type {any[]} */
+  const calls = [];
+  /** @type {any} */
+  let release = null;
+  globalAny.__apiStub = {
+    patch: (/** @type {any} */ path, /** @type {any} */ body) => new Promise((resolve) => {
+      calls.push({ path, body });
+      release = resolve;
+    }),
+  };
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  /** @type {any[]} */
+  const toasts = [];
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  try {
+    const first = tasks.undoSubtaskDone(null, 71, 11, clicked);
+    // ZWEI Tipps sind EINE Anfrage (dieselbe Sperre wie beim Abhaken).
+    const second = tasks.undoSubtaskDone(null, 71, 11, clicked);
+    assert.equal(calls.length, 1, 'eine Anfrage');
+    assert.equal(await second, undefined);
+    assert.deepEqual(calls[0].body, { status: 'open', previous_status: 'open', done_by_user_id: 11 });
+    // SOFORT: Ring und Zaehler zeigen den zurueckgenommenen Stand.
+    assert.doesNotMatch(trigger.className, /check-ring--done/);
+    assert.match(item.className, /subtask-item/);
+    assert.doesNotMatch(item.className, /subtask-item--done/);
+    assert.equal(count.textContent, '0/3', 'der Zaehler geht um eins zurueck');
+    assert.equal(fakeTask.subtask_done, 0);
+    assert.equal(fakeTask.subtasks[0].status, 'open');
+    assert.equal(trigger.disabled, true, 'waehrend des Schreibens stumm');
+
+    release({ data: { id: 71, status: 'open' } });
+    await first;
+    assert.equal(trigger.disabled, false);
+    assert.match(String(toasts.at(-1)?.message), /tasks\.undoSubtaskToast/);
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+    state.tasks = vorher;
+  }
+});
+
+test('ein abgelehntes Zuruecknehmen bringt die Spunta zurueck', async () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  const card = doc.createElement('div');
+  card.className = 'task-card';
+  card.dataset.taskId = '7';
+  const item = doc.createElement('div');
+  item.className = 'subtask-item subtask-item--done';
+  item.dataset.subtaskId = '71';
+  const trigger = doc.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'subtask-item__checkbox check-ring check-ring--sm check-ring--done popover-menu__trigger';
+  trigger.setAttribute('popovertarget', 'subtask-undo-71');
+  item.appendChild(trigger);
+  card.querySelector = () => null;
+  item.closest = (/** @type {string} */ sel) => (sel === '.task-card' ? card : null);
+  item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? trigger : null);
+  const clicked = { closest: (/** @type {string} */ sel) => (sel === '.subtask-item' ? item : null) };
+
+  const state = /** @type {any} */ (tasks.state);
+  const vorher = state.tasks;
+  const fakeTask = { id: 7, subtask_total: 3, subtask_done: 1, subtasks: [{ id: 71, title: 'Teller', status: 'done' }] };
+  state.tasks = [fakeTask];
+  globalAny.__apiStub = {
+    patch: () => Promise.reject(Object.assign(new Error('no'), { status: 403 })),
+  };
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  /** @type {any[]} */
+  const toasts = [];
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  try {
+    await tasks.undoSubtaskDone(null, 71, 11, clicked);
+    assert.match(trigger.className, /check-ring--done/, 'die Spunta ist wieder da');
+    assert.match(item.className, /subtask-item--done/);
+    assert.equal(fakeTask.subtasks[0].status, 'done');
+    assert.equal(toasts.at(-1)?.tone, 'danger', 'mit einer klaren Meldung');
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+    state.tasks = vorher;
   }
 });

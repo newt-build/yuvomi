@@ -513,6 +513,144 @@ test('das Tablett hakt eine zugewiesene Aufgabe NICHT fuer eine andere Person ab
   assert.equal((await display('PATCH', `/tasks/${id}/status`, { status: 'done', done_by_user_id: LEA })).status, 200);
 });
 
+test('das Tablet nimmt eine Unteraufgabe zurueck - mit dem genannten Vorher-Stand', async () => {
+  // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-09): an der Wand ist ein Fehltipp
+  // sonst unumkehrbar. Der Client nennt den Stand von vorher (`open` oder
+  // `in_progress`); der Server kennt ihn nicht (keine neue Spalte) und prueft
+  // nur, dass das Ziel einer der beiden Werte ist. Reihenfolge wie beim Haken:
+  // Sichtbarkeit (404) -> Gate der Zustaendigen (403) -> Schreiben.
+  const parent = addTask('Ruecknahme Vater');
+  const sub = addSubtask(parent, 'Schritt');
+  assign(sub, LEA);
+  // Vorbedingung: abgehakt.
+  const done = await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(done.status, 200);
+
+  // (a) zurueck nach `open`
+  const open = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA,
+  });
+  assert.equal(open.status, 200, 'das Zuruecknehmen geht durch');
+  assert.equal(open.body.data.status, 'open');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'open');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(parent).status, 'open',
+    'der Vater bleibt offen');
+
+  // (b) zurueck nach `in_progress`
+  db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(sub);
+  await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  const back = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'in_progress', previous_status: 'in_progress', done_by_user_id: LEA,
+  });
+  assert.equal(back.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'in_progress');
+
+  // (c) eine Fremde: 403, Zustand unveraendert
+  db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(sub);
+  const fremd = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: GINA,
+  });
+  assert.equal(fremd.status, 403);
+  assert.equal(fremd.body.reason, 'display_not_assignee');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done',
+    'die Absage laesst den Zustand stehen');
+
+  // (e) `done` funktioniert weiter wie bisher
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(sub);
+  const again = await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(again.status, 200, 'abhaken bleibt unveraendert');
+});
+
+test('das Zuruecknehmen verlangt den passenden Vorher-Stand und nur Unteraufgaben', async () => {
+  const parent = addTask('Ruecknahme Grenzen');
+  const sub = addSubtask(parent, 'Schritt');
+  assign(sub, LEA);
+  await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+
+  // Ohne Vorher-Stand, mit einem unbekannten Wert oder mit einem anderen als
+  // dem genannten Ziel: keine stillschweigende Korrektur.
+  for (const body of [
+    { status: 'open', done_by_user_id: LEA },
+    { status: 'open', previous_status: 'done', done_by_user_id: LEA },
+    { status: 'open', previous_status: 'archived', done_by_user_id: LEA },
+    { status: 'open', previous_status: 'private', done_by_user_id: LEA },
+    { status: 'archived', previous_status: 'open', done_by_user_id: LEA },
+  ]) {
+    const res = await display('PATCH', `/tasks/${sub}/status`, body);
+    assert.ok(res.status === 400 || res.status === 403,
+      `abgewiesen: ${JSON.stringify(body)} -> ${res.status}`);
+    assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done',
+      'und der Zustand bleibt abgehakt');
+  }
+
+  // Das Ziel muss der genannte Vorher-Stand sein.
+  const mismatch = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'in_progress', done_by_user_id: LEA,
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.body.reason, 'display_undo_status');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
+
+  // NUR Unteraufgaben: eine ganze Aufgabe dreht das Tablet nicht zurueck.
+  const ganz = addTask('Ganze Aufgabe');
+  assign(ganz, LEA);
+  await display('PATCH', `/tasks/${ganz}/status`, { status: 'done', done_by_user_id: LEA });
+  const ganzBack = await display('PATCH', `/tasks/${ganz}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA,
+  });
+  assert.equal(ganzBack.status, 403, 'kein Zuruecknehmen einer Aufgabe am Tablet');
+  assert.equal(ganzBack.body.reason, 'display_action');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(ganz).status, 'done');
+});
+
+test('eine private Unteraufgabe bleibt beim Zuruecknehmen 404 wie beim Abhaken', async () => {
+  const parent = addTask('Privater Vater');
+  const sub = addSubtask(parent, 'Privater Schritt', { visibility: 'private' });
+  assign(sub, LEA);
+  // Der Zustand wird direkt gesetzt (das Tablet soll die private Zeile nie
+  // gesehen haben; hier interessiert nur die Absage der Route).
+  db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(sub);
+  const res = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA,
+  });
+  assert.equal(res.status, 404, 'dieselbe 404 wie beim Abhaken');
+  assert.equal(res.body.reason, 'tasks_task_not_found');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
+});
+
+test('das Zuruecknehmen revoziert die Gutschrift genau einmal', async () => {
+  const parent = addTask('Ruecknahme Punkte', 'all', 0);
+  const sub = addSubtask(parent, 'Punkte-Schritt', { points: 10 });
+  assign(sub, LEA);
+  const balance = () => Number(db.prepare(
+    "SELECT COALESCE(SUM(delta), 0) AS n FROM reward_ledger WHERE user_id = ? AND unit = 'points'",
+  ).get(LEA).n);
+  const before = balance();
+
+  const done = await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(done.status, 200);
+  const earned = balance();
+  assert.equal(earned - before, 10, 'die Spunta hat gutgeschrieben');
+
+  const undo = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA,
+  });
+  assert.equal(undo.status, 200);
+  assert.equal(balance(), before, 'die Gutschrift ist genau zurueckgenommen');
+
+  // Ein ZWEITER Zurueckruf ist kein zweiter Vorgang: derselbe erreichte Stand,
+  // keine neue Gegenbuchung.
+  const rows = () => Number(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sub).n);
+  const ledgerRows = rows();
+  const twice = await display('PATCH', `/tasks/${sub}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA,
+  });
+  assert.equal(twice.status, 200, 'idempotent: der Stand ist erreicht');
+  assert.equal(twice.body.data.status, 'open');
+  assert.equal(balance(), before, 'kein doppelter Abzug');
+  assert.equal(rows(), ledgerRows, 'und keine zweite Gegenbuchung');
+});
+
 test('die Zustaendigkeit einer Unteraufgabe folgt dem Vater: Vater -> Zeile -> alle', async () => {
   // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-08), hier am SERVER gemessen: die
   // Anzeige bietet am Kiosk die Zugewiesenen des VATERS an, also muss die

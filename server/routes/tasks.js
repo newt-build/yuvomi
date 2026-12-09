@@ -2178,6 +2178,51 @@ function spawnRecurrenceFollowup(task) {
   return !!syncTarget || handedOver;
 }
 
+/**
+ * Was ein gekoppeltes Display auf dieser Route tun darf - EINE Stelle fuer
+ * Abhaken und Zuruecknehmen (2026-12-09).
+ *
+ * Reihenfolge wie im Handler: Sichtbarkeit (404 wie eine Aufgabe, die es nicht
+ * gibt) -> erlaubtes Ziel (403 `display_action`) -> benannte Person und ihre
+ * Modulrechte (`displayActingPerson`) -> Zustaendigkeit (`displayAssigneeGate`).
+ * Gibt entweder `{ deny }` (fertige Antwort) oder `{ doneBy, reversal }`.
+ *
+ * ZURUECKNEHMEN ist NUR auf einer Unteraufgabe erlaubt und NUR mit dem
+ * ausdruecklich genannten Vorher-Stand (`previous_status`, `open` oder
+ * `in_progress`): am Kiosk wird ein Fehltipp korrigiert, keine Aufgabe und
+ * keine Serie zurueckgedreht. Eine neue Spalte braucht das nicht - der Server
+ * kennt den IST-Zustand `done` und prueft das Ziel.
+ *
+ * @param {any} req
+ * @param {any} prev die Zeile vor diesem Wechsel (ganze Zeile)
+ * @param {string} status das Ziel aus dem Rumpf
+ * @param {any} db
+ * @returns {{ deny?: { status: number, body: any }, doneBy?: number, reversal?: boolean }}
+ */
+function displayStatusGate(req, prev, status, db) {
+  if (prev.visibility !== 'all') {
+    return { deny: { status: 404, body: { error: 'Task not found.', code: 404, reason: 'tasks_task_not_found' } } };
+  }
+  const reversal = status === 'open' || status === 'in_progress';
+  const previous = req.body.previous_status;
+  const undoAllowed = reversal && prev.parent_task_id != null && ['open', 'in_progress'].includes(previous);
+  if (status !== 'done' && !undoAllowed) {
+    return { deny: { status: 403, body: { error: 'A paired display can only tick a task off.', code: 403, reason: 'display_action' } } };
+  }
+  if (reversal && status !== previous) {
+    return { deny: { status: 400, body: { error: 'Undo status must match previous_status (open or in_progress).', code: 400, reason: 'display_undo_status' } } };
+  }
+  const actor = displayActingPerson(req, req.body.done_by_user_id, 'tasks', { db });
+  if (!actor.ok) {
+    return { deny: { status: actor.status, body: { error: actor.error, code: actor.status, ...(actor.reason ? { reason: actor.reason } : {}) } } };
+  }
+  const gate = displayAssigneeGate(db, prev.id, actor.userId);
+  if (!gate.ok) {
+    return { deny: { status: gate.status, body: { error: gate.error, code: gate.status, reason: gate.reason } } };
+  }
+  return { doneBy: actor.userId, reversal };
+}
+
 // --------------------------------------------------------
 // PATCH /api/v1/tasks/:id/status
 // Status einer Aufgabe schnell wechseln (z.B. Swipe-Geste / Checkbox).
@@ -2265,31 +2310,33 @@ router.patch('/:id/status', (req, res) => {
     // Route jede Nutzlast auf eine unsichtbare Aufgabe gleich, und zwar mit
     // derselben 404 wie fuer eine, die es nie gab.
     let displayDoneBy = null;
+    let displayReversal = false;
     if (isDisplayRequest(req)) {
-      if (prev.visibility !== 'all') {
-        return res.status(404).json({ error: 'Task not found.', code: 404, reason: 'tasks_task_not_found' });
+      const decision = displayStatusGate(req, prev, status, db.get());
+      if (decision.deny) {
+        return res.status(decision.deny.status).json(decision.deny.body);
       }
-      if (status !== 'done') {
-        return res.status(403).json({
-          error: 'A paired display can only tick a task off.',
-          code: 403,
-          reason: 'display_action',
+      displayDoneBy = decision.doneBy;
+      displayReversal = decision.reversal === true;
+    }
+
+    // SCHON ZURUECKGENOMMEN IST KEIN ZWEITER VORGANG: ein zweiter Tipp auf eine
+    // Zeile, die nicht mehr `done` ist, antwortet mit dem erreichten Stand und
+    // schreibt nichts. Damit ist das Zuruecknehmen idempotent - ohne zweite
+    // Gegenbuchung im Ledger und ohne zweiten Verlaufs-Eintrag. War der Stand
+    // inzwischen ein ANDERER als der genannte, ist die Antwort 409 statt einer
+    // stillen Korrektur.
+    if (displayReversal && prev.status !== 'done') {
+      if (prev.status === req.body.previous_status) {
+        return res.json({
+          data: { id: Number(req.params.id), status: prev.status, archived_at: prev.archived_at, next_due_date: null },
         });
       }
-      const actor = displayActingPerson(req, req.body.done_by_user_id, 'tasks', { db: db.get() });
-      if (!actor.ok) {
-        return res.status(actor.status).json({ error: actor.error, code: actor.status, ...(actor.reason ? { reason: actor.reason } : {}) });
-      }
-      // ZUSTAENDIGKEIT AM KIOSK (#1209, Gabry 2026-11-19): hat die Aufgabe
-      // Zugewiesene, darf sie nur eine von ihnen abhaken. Die Pruefung steht
-      // VOR jedem Schreibzugriff (auch vor der Ablage-Abkuerzung darunter),
-      // also bleibt der Zustand bei einer Absage unveraendert. Fuer Menschen
-      // gilt sie nicht: dieser Block laeuft nur fuer ein gekoppeltes Display.
-      const gate = displayAssigneeGate(db.get(), prev.id, actor.userId);
-      if (!gate.ok) {
-        return res.status(gate.status).json({ error: gate.error, code: gate.status, reason: gate.reason });
-      }
-      displayDoneBy = actor.userId;
+      return res.status(409).json({
+        error: 'The subtask changed before it could be restored.',
+        code: 409,
+        reason: 'display_undo_stale',
+      });
     }
 
     // Ablegen ist kein Statuswechsel: kein Punkte-Storno, keine Serien-Bewegung,

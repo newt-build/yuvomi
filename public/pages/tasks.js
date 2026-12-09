@@ -125,7 +125,7 @@ const READ_SAFE_ACTIONS = new Set(['open-task', 'toggle-subtasks']);
  * Modulrecht - das Tablett hat `tasks:read` wie jeder Nur-lesen-Nutzer, und
  * ohne diese Ausnahme naehme der Riegel unten ihm seinen einzigen Zweck.
  */
-const DISPLAY_WRITE_ACTIONS = new Set(['pick-doer', 'pick-subtask-doer']);
+const DISPLAY_WRITE_ACTIONS = new Set(['pick-doer', 'pick-subtask-doer', 'unpick-subtask-doer']);
 
 function canEditTaskDefinition(task, parent = null) {
   return canEditTaskDefinitionFor(task, parent, viewer());
@@ -623,7 +623,21 @@ function subtaskCheckHtml(subtask, { selecting, darfAbhaken, parent = null }) {
     staticMode ? 'check-ring--static' : '',
     done ? 'check-ring--done' : '',
   ].filter(Boolean).join(' ');
-  if (selecting || done) {
+  if (selecting) {
+    return `<span class="${ringClass(true)}"
+                  role="img" aria-label="${esc(`${subtask.title}: ${statusLabel(subtask.status)}`)}">
+            <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
+          </span>`;
+  }
+  // EINE ERLEDIGTE ZEILE IST AM TABLETT ZURUECKNEHMBAR (2026-12-09): ein
+  // Fehltipp an der Wand war sonst unumkehrbar. Der Ring bleibt `--done`, ist
+  // aber ein Knopf, der DASSELBE Panel oeffnet - mit den Menschen und, durch
+  // eine Trennlinie abgesetzt, der ausdruecklichen Stimme «Rimuovi la spunta».
+  // Eine Zeile ohne waehlbare Person bleibt ein Zustandszeichen.
+  if (done) {
+    if (actingAsDisplay() && displayEligibleDoers(subtask, parent).length > 0) {
+      return renderSubtaskUndoPicker(subtask, parent, ringClass());
+    }
     return `<span class="${ringClass(true)}"
                   role="img" aria-label="${esc(`${subtask.title}: ${statusLabel(subtask.status)}`)}">
             <i data-lucide="check" class="check-ring__check" aria-hidden="true"></i>
@@ -963,7 +977,7 @@ function renderTaskGroups(tasks, groupMode, rowsHtml = (items, render) => items.
       ${collapsed ? '' : `<div class="row-carrier">
         ${rowsHtml(sorted, (t) => renderSwipeRow(t, renderTaskCard(t, {
           selecting: state.bulkSelectMode,
-          selected: state.bulkSelectMode && state.selectedTaskIds.has(t.id),
+          selected: state.bulkSelectMode && state.selectedTaskIds.has((/** @type {any} */ (t)).id),
           expandedSubtasks: state.subtaskOpenOverrides.has(String(/** @type {any} */ (t).id))
             ? state.subtaskOpenOverrides.get(String(/** @type {any} */ (t).id)) === true
             : state.subtasksExpandedByDefault,
@@ -4069,6 +4083,8 @@ const DOER_PANEL_PREFIX = 'task-doer-';
  * die Route ist dieselbe.
  */
 const SUBTASK_DOER_PANEL_PREFIX = 'subtask-doer-';
+/** Das Panel einer SCHON erledigten Zeile: Menschen + «Rimuovi la spunta». */
+const SUBTASK_UNDO_PANEL_PREFIX = 'subtask-undo-';
 
 /**
  * Handelt gerade ein Wandtablett (#1209)?
@@ -4143,6 +4159,43 @@ function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelP
     // beim Oeffnen (R22, D22; popover-menu.js `defer`).
     defer: true,
   });
+}
+
+/**
+ * Das Panel einer SCHON erledigten Unteraufgabe am Tablet (2026-12-09).
+ *
+ * DIESELBE BAUTART WIE DER PERSONEN-WAEHLER, nur mit umgekehrter Handlung: der
+ * Server nimmt das Zuruecknehmen nur MIT benannter Person an (der Gate prueft
+ * sie: Vater -> Zeile -> `tasks:write`), also ist die Menschenliste auch hier
+ * die Identitaet der Handlung. Darueber steht als GRUPPE die ausdrueckliche
+ * Stimme «Rimuovi la spunta» - sie ist die Trennlinie zwischen „wer" und
+ * „was", und ohne sie saehe das Panel aus wie der Waehler einer offenen Zeile.
+ *
+ * @param {any} subtask
+ * @param {any} parent
+ * @param {string} triggerClass der `--done`-Ring als Knopf
+ * @returns {string}
+ */
+function renderSubtaskUndoPicker(subtask, parent, triggerClass) {
+  const members = displayEligibleDoers(subtask, parent);
+  // Der Aufruf ist als Ganzes typisiert (`any`): die Optionsform von
+  // popoverMenuHtml kennt die Gruppe nur als Laufzeitform, und eine
+  // nachgebaute Typkopie waere eine zweite Wahrheit.
+  return popoverMenuHtml(/** @type {any} */ ({
+    id: `${SUBTASK_UNDO_PANEL_PREFIX}${subtask.id}`,
+    label: t('tasks.undoSubtaskPick', { title: subtask.title }),
+    icon: 'undo-2',
+    triggerClass: `${triggerClass} popover-menu__trigger`,
+    // Der Gruppenkopf ist die ausdrueckliche Stimme; die Eintraege darunter
+    // sind die Menschen, als die gehandelt wird (der Gate prueft sie).
+    items: [/** @type {any} */ ({
+      group: t('tasks.undoSubtask'),
+      items: members.map((/** @type {any} */ u) => ({
+        action: 'unpick-subtask-doer', id: u.id, label: u.display_name, icon: 'user-round',
+      })),
+    })],
+    defer: true,
+  }));
 }
 
 /**
@@ -6135,6 +6188,69 @@ async function completeTaskFor(container, taskId, userId) {
  * kommt die Liste frisch (Fortschritt der Karte und Zeile), die Quittung nennt
  * die Person wie beim grossen Haken.
  */
+/**
+ * Die Spunta einer Unteraufgabe am Tablet zuruecknehmen (2026-12-09).
+ *
+ * Der Stand, auf den die Zeile zurueckgeht, ist `open`: der Client weiss nicht
+ * mehr, ob sie vor dem Haken `open` oder `in_progress` war (das steht in keiner
+ * Spalte, und eine neue Spalte waere eine Migration). `open` ist die Wahrheit,
+ * die die Liste danach zeigt - und der Server nimmt genau `open`/`in_progress`
+ * an, alles andere weist er ab.
+ *
+ * Sonst dieselbe Bauart wie completeSubtaskFor(): sofort malen, Trigger
+ * disarmieren, per ID deduplizieren, bei einer Absage zuruecknehmen.
+ *
+ * @param {any} container
+ * @param {number|string} subtaskId
+ * @param {number} userId
+ * @param {any} [clicked]
+ */
+async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
+  const key = String(subtaskId);
+  if (pendingSubtaskWrites.has(key)) return;
+  pendingSubtaskWrites.add(key);
+
+  const person = /** @type {any[]} */ (state.displayPeople).find((candidate) => candidate.id === userId);
+  const scope = window.yuvomi?.feedbackScope?.() ?? null;
+  const item = clicked?.closest?.('.subtask-item');
+  const trigger = item?.querySelector?.('.subtask-item__checkbox.popover-menu__trigger');
+  const triggerPopover = trigger?.getAttribute?.('popovertarget') ?? null;
+  const undoPaint = paintSubtaskDone(clicked, subtaskId, false);
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.setAttribute('aria-disabled', 'true');
+    trigger.removeAttribute('popovertarget');
+  }
+  try {
+    // DER VORHER-STAND GEHT MIT (2026-12-09): der Server hat keine Spalte
+    // dafuer und prueft, dass der Wert einer der beiden erlaubten ist. Der
+    // Client kennt ihn nicht mehr und nennt darum `open` - die Wahrheit, die
+    // die Liste danach ohnehin zeigt.
+    await api.patch(`/tasks/${subtaskId}/status`, {
+      status: 'open', previous_status: 'open', done_by_user_id: userId,
+    });
+    await reloadAfterSave(() => loadTasks(container));
+    window.yuvomi.showToast(
+      t('tasks.undoSubtaskToast', { name: person?.display_name ?? '' }),
+      'default',
+      5000,
+      null,
+      { scope },
+    );
+  } catch (err) {
+    undoPaint?.();
+    window.yuvomi.showToast(errorSentence(err), 'danger');
+    await loadTasks(container);
+  } finally {
+    pendingSubtaskWrites.delete(key);
+    if (trigger && trigger.isConnected !== false) {
+      trigger.disabled = false;
+      trigger.removeAttribute('aria-disabled');
+      if (triggerPopover) trigger.setAttribute('popovertarget', triggerPopover);
+    }
+  }
+}
+
 /** Laufende Schreibvorgaenge je UNTERAUFGABEN-ID (nicht je Knoten). */
 const pendingSubtaskWrites = new Set();
 
@@ -6373,6 +6489,35 @@ function wireDoerContextMenu(listEl) {
   }, { capture: true });
 }
 
+/**
+ * Der Verteiler der Personen-Eintraege (#1209, 2026-12-09).
+ *
+ * DREI HANDLUNGEN, EIN WEG: die Aufgabe abhaken (`pick-doer`), eine
+ * Unteraufgabe abhaken (`pick-subtask-doer`) oder ihre Spunta zuruecknehmen
+ * (`unpick-subtask-doer`). Welches Panel den Eintrag trug, sagt der PREFIX
+ * seiner id; die Person steht als `data-id` daran. Geschrieben wird immer
+ * `PATCH /tasks/:id/status` mit `done_by_user_id`, genau einmal.
+ *
+ * @param {any} container
+ * @param {string} action
+ * @param {any} target der gedrueckte Eintrag
+ */
+async function handleDoerPick(container, action, target) {
+  const undo = action === 'unpick-subtask-doer';
+  const isSubtask = action === 'pick-subtask-doer';
+  const prefix = undo
+    ? SUBTASK_UNDO_PANEL_PREFIX
+    : (isSubtask ? SUBTASK_DOER_PANEL_PREFIX : DOER_PANEL_PREFIX);
+  const taskId = doerPanelTaskId(target, prefix);
+  const userId = Number(target.dataset.id);
+  if (taskId && Number.isInteger(userId)) {
+    vibrate(15);
+    if (undo) await undoSubtaskDone(container, taskId, userId, target);
+    else if (isSubtask) await completeSubtaskFor(container, taskId, userId, target);
+    else await completeTaskFor(container, taskId, userId);
+  }
+}
+
 function wireTaskList(container) {
   const listEl = container.querySelector('#task-list');
   if (!listEl) return;
@@ -6460,19 +6605,11 @@ function wireTaskList(container) {
       }
     }
 
-    if (action === 'pick-doer' || action === 'pick-subtask-doer') {
-      // EINE ROUTE, ZWEI ZEILEN: die Unteraufgabe (Fase 1) waehlt ihre Person
-      // ueber denselben Weg wie die Aufgabe. Nur die Quittung weiss, ob sie
-      // eine Karte oder eine Zeile betrifft - geschrieben wird `PATCH
-      // /tasks/:id/status` mit `done_by_user_id`, genau einmal.
-      const isSubtask = action === 'pick-subtask-doer';
-      const taskId = doerPanelTaskId(target, isSubtask ? SUBTASK_DOER_PANEL_PREFIX : DOER_PANEL_PREFIX);
-      const userId = Number(target.dataset.id);
-      if (taskId && Number.isInteger(userId)) {
-        vibrate(15);
-        if (isSubtask) await completeSubtaskFor(container, taskId, userId, target);
-        else await completeTaskFor(container, taskId, userId);
-      }
+    // EINE ROUTE, DREI RICHTUNGEN (Aufgabe abhaken, Zeile abhaken, Zeile
+    // zuruecknehmen). Der Verteiler steht als Helfer darunter, weil
+    // `wireTaskList()` sonst ueber die Laengengrenze des Linters laeuft.
+    if (action === 'pick-doer' || action === 'pick-subtask-doer' || action === 'unpick-subtask-doer') {
+      await handleDoerPick(container, action, target);
       return;
     }
 
@@ -7464,7 +7601,7 @@ export const __test = {
   // fragen kann. Beide Funktionen stehen hier, damit das messbar ist und nicht
   // nur im Quelltext behauptet: die Karte fuer das Markup, das Einhaengen der
   // Wischgeste fuer den Weg, der gar kein Markup hat.
-  renderTaskCard, wireSwipeGestures, paintSubtaskDone, completeSubtaskFor, wireTaskList,
+  renderTaskCard, wireSwipeGestures, paintSubtaskDone, completeSubtaskFor, undoSubtaskDone,
   // Handordnung: Vergleich, Griffe, Persistenz (Test: test-tasks-reorder-ui.js).
   sortTasksManual, canReorderTasks, moveTaskRow, wireTaskReorder, resetTaskOrder,
   // #1808: ein Display hat kein „mir" - der gespeicherte Schalter wird dort

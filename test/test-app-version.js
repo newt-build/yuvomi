@@ -437,8 +437,15 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
   const block = css.slice(css.indexOf('.kiosk-refresh {'), css.indexOf('.kiosk-refresh:hover'));
   assert.match(block, /inline-size: var\(--target-base\)/);
   assert.match(block, /block-size: var\(--target-base\)/);
-  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh \{[^}]*display: none/,
-    'die Wand ist eine Anzeige, kein Kiosk');
+  // IN DER WAND IST ER UNSICHTBAR, ABER EIN ZIEL (2026-12-09): die frueher hier
+  // erwartete Regel `display: none` war der Fehler - sie nahm dem Geraet ohne
+  // Tastatur den einzigen Weg zu einer frischen Shell. Jetzt deckt ein Tipp auf.
+  assert.doesNotMatch(css, /\[data-wall-mode\] \.kiosk-refresh\s*\{[^}]*display:\s*none/,
+    'die Wand blendet den Knopf nicht mehr aus');
+  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--concealed \{[^}]*opacity: 0/,
+    'sondern laesst ihn unsichtbar stehen (44x44 Ziel)');
+  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--revealed \{[^}]*opacity: 1/,
+    'und zeigt ihn nach einem Tipp');
   // Die Aktualisieren-Aktion der Meldung ist am Display ein volles Ziel.
   assert.match(css, /html\[data-display-shell\] \.toast__undo \{[^}]*min-block-size: var\(--target-base\)/);
 });

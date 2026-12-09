@@ -12632,10 +12632,31 @@ p.field-hint--warn svg {
   }
 }
 
-/* Die Wand ist eine Anzeige, kein Kiosk: dort tritt die Shell ab, und mit ihr
- * der Knopf. */
-[data-wall-mode] .kiosk-refresh {
-  display: none;
+/* DIE WAND IST EINE ANZEIGE, ABER DER KNOPF IST DORT PFLICHT (Befund vom
+ * Mauer-Test, 2026-12-09). Vorher stand hier `display: none` - und damit war
+ * das Geraet ohne Tastatur genau an der Stelle blind, an der es keinen anderen
+ * Weg zu einer frischen Shell hat. Jetzt bleibt ein UNSICHTBARES Ziel in der
+ * Ecke (dieselbe 44x44-Flaeche, derselbe Ort, keine Flaeche fuer den Inhalt):
+ * ein Tipp deckt den Knopf auf, ein zweiter laedt. Nichts bewegt sich, nichts
+ * blinkt - die Aufdeckung ist nur ein Wechsel der Sichtbarkeit. */
+[data-wall-mode] .kiosk-refresh--concealed {
+  opacity: 0;
+  background: transparent;
+  border-color: transparent;
+  color: transparent;
+  box-shadow: none;
+}
+
+[data-wall-mode] .kiosk-refresh--concealed:hover,
+[data-wall-mode] .kiosk-refresh--concealed:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  opacity: 0;
+}
+
+/* Aufgedeckt sieht er aus wie ausserhalb der Wand - dieselbe Grafik. */
+[data-wall-mode] .kiosk-refresh--revealed {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
