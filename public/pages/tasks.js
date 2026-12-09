@@ -4152,6 +4152,11 @@ function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelP
  * (#1836) - "Nicht mehr im Haushalt" waere fuer den zweiten Fall falsch.
  */
 function historyPersonLabel(entry) {
+  // Ein Systemvorgang hat keinen menschlichen Akteur. `beneficiary_name` ist
+  // der Empfaenger der Gutschrift/Serie, nicht die Person, die abgehakt hat;
+  // ihn als Namen der Zeile zu zeigen waere genau die Verwechslung, die diese
+  // Projektion verhindert.
+  if (entry.actor_kind === 'system') return t('tasks.historySystem');
   if (entry.person_name) return agentActorLabel(entry.person_name, entry.person_family_role, t);
   return entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember');
 }
@@ -4168,6 +4173,11 @@ function historyPersonLabel(entry) {
  */
 function renderHistoryEntry(entry) {
   const name = historyPersonLabel(entry);
+  const beneficiary = entry.beneficiary_name
+    ? t('tasks.historyBeneficiary', {
+      name: agentActorLabel(entry.beneficiary_name, entry.beneficiary_family_role, t) || entry.beneficiary_name,
+    })
+    : null;
   const tickedBy = entry.done_by_user_id && entry.done_by_user_id !== entry.user_id
     ? agentActorLabel(entry.user_name, entry.user_family_role, t) || t('tasks.historyUnknownMember')
     : null;
@@ -4193,7 +4203,7 @@ function renderHistoryEntry(entry) {
       <span class="list-row__main history-row__main">
         <span class="list-row__name">${esc(entry.title)}</span>
         <span class="list-row__meta">
-          ${esc(name)}${tickedBy ? ` <span class="history-row__by">${esc(t('tasks.historyTickedBy', { name: tickedBy }))}</span>` : ''}${entry.is_recurring
+          ${esc(name)}${beneficiary ? ` <span class="history-row__by">${esc(beneficiary)}</span>` : ''}${tickedBy ? ` <span class="history-row__by">${esc(t('tasks.historyTickedBy', { name: tickedBy }))}</span>` : ''}${entry.is_recurring
             ? ` <i data-lucide="repeat" class="icon-sm" aria-hidden="true"></i>` : ''}
         </span>
       </span>

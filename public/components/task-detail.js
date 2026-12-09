@@ -1899,12 +1899,19 @@ function seriesHistoryNode(task) {
       // Zeile im Haushaltsverlauf "Lea - abgehakt von Mama" ist und hier bloss
       // "Lea": genau die Auskunft, die diese Aenderung neu aufbewahrt, ginge in
       // der einen der beiden Ansichten wieder verloren (Review Runde 1).
-      who.textContent = agentActorLabel(
-        entry.person_name,
-        entry.person_family_role,
-        t,
-      ) || (entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember'));
+      who.textContent = entry.actor_kind === 'system'
+        ? t('tasks.historySystem')
+        : (agentActorLabel(entry.person_name, entry.person_family_role, t)
+          || (entry.source === 'caldav' ? t('tasks.historyViaSync') : t('tasks.historyUnknownMember')));
       row.append(when, who);
+      if (entry.beneficiary_name) {
+        const beneficiary = document.createElement('span');
+        beneficiary.className = 'detail-history__by';
+        beneficiary.textContent = t('tasks.historyBeneficiary', {
+          name: agentActorLabel(entry.beneficiary_name, entry.beneficiary_family_role, t) || entry.beneficiary_name,
+        });
+        row.append(beneficiary);
+      }
       if (entry.done_by_user_id && entry.done_by_user_id !== entry.user_id) {
         const by = document.createElement('span');
         by.className = 'detail-history__by';

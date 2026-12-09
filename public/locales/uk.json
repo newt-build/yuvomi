@@ -633,6 +633,8 @@
         "historyPersonFilter": "Фільтр за учасником",
         "historyUnknownMember": "Більше не в родині",
         "historyViaSync": "Через синхронізацію",
+        "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Поки нічого не записано",
         "historyEmptyPersonTitle": "Для цього учасника нічого не записано",
         "historyEmptyDescription": "Тут видно, хто і коли виконав яке завдання.",

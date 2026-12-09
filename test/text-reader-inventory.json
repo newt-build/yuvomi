@@ -151,6 +151,7 @@
   "test-language-lists.js": {"class":"M","sBlocks":8,"targets":["public/","public/i18n.js","public/lang-init.js","server/","server/utils/i18n.js"],"fate":"falls-with:public/i18n.js"},
   "test-layer-boundary.js": {"class":"S","sBlocks":3,"targets":["public/","server/"],"fate":"falls-with:public/"},
   "test-load-error.js": {"class":"M","sBlocks":1,"targets":["public/pages/budget.js","public/pages/schedule.js"],"fate":"falls-with:public/pages/budget.js"},
+  "test-logopedia-artifact.js": {"class":"V","sBlocks":0,"targets":["public/apps/logopedia/","public/apps/logopedia/assets/logopedia-today-BkQyG0vZ.js","public/apps/logopedia/assets/logopedia-today-edmcSfUn.css","public/apps/logopedia/index.html","public/apps/logopedia/logopedia-today-manifest.json","public/apps/logopedia/logopedia.html"],"fate":"stays:contract"},
   "test-lucide-icons.js": {"class":"M","sBlocks":2,"targets":["public/","public/lucide.min.js"],"fate":"falls-with:public/"},
   "test-manager-endzone.js": {"class":"M","sBlocks":1,"targets":["public/components/quick-links-manager.js","public/pages/subscriptions.js"],"fate":"falls-with:public/pages/subscriptions.js"},
   "test-markdown-toolbar.js": {"class":"M","sBlocks":6,"targets":["public/index.html","public/pages/notes.js","public/pages/tasks.js","public/styles/markdown-toolbar.css","public/styles/notes.css","public/styles/reset.css","public/utils/markdown-toolbar.js"],"fate":"falls-with:public/utils/markdown-toolbar.js"},

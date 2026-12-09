@@ -566,6 +566,8 @@
         "historyPersonFilter": "Filteren op persoon",
         "historyUnknownMember": "Niet meer in het huishouden",
         "historyViaSync": "Via synchronisatie",
+        "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Nog niets vastgelegd",
         "historyEmptyPersonTitle": "Niets vastgelegd voor deze persoon",
         "historyEmptyDescription": "Hier zie je wie welke taak heeft gedaan, en wanneer.",

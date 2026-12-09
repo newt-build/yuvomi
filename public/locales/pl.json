@@ -652,6 +652,8 @@
         "historyPersonFilter": "Filtruj według osoby",
         "historyUnknownMember": "Już nie w gospodarstwie domowym",
         "historyViaSync": "Przez synchronizację",
+        "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Jeszcze nic nie zapisano",
         "historyEmptyPersonTitle": "Brak zapisów dla tej osoby",
         "historyEmptyDescription": "Tutaj zobaczysz, kto wykonał które zadanie i kiedy.",

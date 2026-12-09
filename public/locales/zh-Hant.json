@@ -541,6 +541,8 @@
         "historyPersonFilter": "按成員篩選",
         "historyUnknownMember": "已不在家庭中",
         "historyViaSync": "透過同步",
+        "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "暫無記錄",
         "historyEmptyPersonTitle": "該成員暫無記錄",
         "historyEmptyDescription": "這裡顯示誰在什麼時候完成了哪項任務。",

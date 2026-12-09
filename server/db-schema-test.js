@@ -1757,6 +1757,7 @@ const MIGRATIONS_SQL = {
       WHEN NEW.avatar_data IS NOT NULL AND NEW.avatar_data <> ''
       BEGIN UPDATE users SET avatar_key = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
 `,
+  297: `ALTER TABLE task_completions ADD COLUMN reference TEXT;`,
 };
 
 export { MIGRATIONS_SQL };

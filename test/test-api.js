@@ -841,6 +841,9 @@ const REASONS_READ_BY_A_PAGE = new Map([
 ]);
 
 const REASONS_WITHOUT_SENTENCE = new Set([
+  // Der Kiosk sieht die History nicht; der Satz der Absage ist eine Produkt-
+  // entscheidung dieser Fork-Route und braucht keinen generischen UI-Satz.
+  'history',
   // Je Aufruf ein anderes Modul und ein anderes Recht - ein Satz fuer alle
   // braeuchte den Modulnamen aus der Antwort.
   'cross_module_access',
@@ -908,6 +911,10 @@ const REASONS_PASSED_THROUGH = new Map([
   ], why: 'VideogameError: 403 fuer die Katalogpflege und fuer die Person ohne Schreibrecht, sonst 400/404' }],
   ['routes/tasks.js: gate.reason', { sites: 1, at403: [['display_not_assignee', 'services/display-acting.js']],
     why: 'displayAssigneeGate: die Zustaendigkeit am Kiosk (#1209)' }],
+  // Logopedia-Kiosk: die reine Entscheidung liefert den Grund, der Proxy sendet
+  // ihn an der 403 fuer die gesperrte History.
+  ['routes/logopedia-proxy.js: decision.reason', { sites: 1, at403: [['history', 'services/logopedia-kiosk-scope.js']],
+    why: 'logopedia-kiosk-scope: 403 nur fuer history, sonst 400/404/405' }],
   ['services/family-streaks.js: `streak:${rule.id}`', { sites: 1, at403: [],
     why: 'Grund einer Ledger-Zeile (Bonus), nie ein Antwortgrund' }],
   // Familie-Module des Forks: die typisierte Fehlerklasse traegt Code, Status

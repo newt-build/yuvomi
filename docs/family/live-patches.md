@@ -41,11 +41,15 @@ German-commented upstream style, with Italian product names.
 | `server/services/family-streaks.js` | Streak engine shared by tasks and missions: streaks are derived (consecutive civil days in the household zone), awards are written once per reached block. `reconcileObjective()` is called by completion changes. |
 | `server/services/inventory-kiosk.js` | Server-owned policy for the inventory kiosk (agent adapter, G-1825): env JSON policy, safe DTOs, request hashing. |
 | `server/routes/inventory/kiosk.js` | `GET /inventory/kiosk/{items,items/:id,destinations}` and the single write `POST /inventory/kiosk/moves`, idempotent through `inventory_kiosk_moves`, with revision checks. |
-| `server/routes/logopedia-proxy.js` | Forwards `/api/logopedia` to the AgentOS backend with a server-side token; the browser never sees it. The Logopedia UI itself ships as a prebuilt bundle (see below). |
+| `server/routes/logopedia-proxy.js` | Forwards `/api/logopedia` to the AgentOS backend with a server-side token; the browser never sees it, and a paired display may consume only today. |
+| `server/services/logopedia-completion-intake.js` | AG-52: reception adapter for the authoritative completion event. NOT mounted, disabled by default, no route; only the fixture constructs it. |
 
 ### Server changes to existing files
 
-- `server/db.js`: migrations 287–294.
+- `server/db.js`: migrations 287–294 (the recovered tree). `main` after
+  Videogames #3 and Agente #6 carries 295 (`videogames`,
+  `videogame_ratings`) and 296 (`users.family_role` gains `agent`); those two
+  are not this branch's. This PR adds 297 on that base.
   - 287: `missions`, `mission_subjects`, `mission_completions`, `streak_rules`, `streak_awards`.
   - 288: `intentions`.
   - 289: monotonic `revision` columns and triggers on inventory items/locations (container moves and location edits bump inheriting rows).
@@ -54,6 +58,9 @@ German-commented upstream style, with Italian product names.
   - 292: `calendar_event_rdates` (RDATE, RFC 5545 3.8.5.2).
   - 293: `family_document_subjects` (several subjects per document, backfilled from `subject_user_id`).
   - 294: `housekeeping` shipped disabled (like `schedule`, migration 165).
+- `server/db.js` (this PR, on top of `main` 295/296): 297 adds
+  `task_completions.reference` (AG-52), the opaque reference of the non-human
+  event that closed the task; see `docs/family/logopedia-system-completion.md`.
 - `server/index.js`: mounts `/missions`, `/intentions`, `/api/logopedia`; wires the completion observer (`setCompletionObserver` → `reconcileObjective`) so streaks follow task completions without an import cycle.
 - `server/display-scopes.js`: display read scopes for documents/meals/shopping/pantry/waste/notes/search; write allowlist entries for mission completions, intentions and `POST /inventory/kiosk/moves`; read paths `/missions`, `/intentions`, `/family/members`; kiosk inventory read routes.
 - `server/routes/tasks.js`: attaches `intentions` badges to `GET /tasks`.
@@ -72,7 +79,7 @@ German-commented upstream style, with Italian product names.
 - `public/components/family-apps.js` + `public/styles/family-apps.css`: icon-only drawer button, home button as icon, placement above the mobile tab capsule.
 - `public/pages/pair-display.js`: pairing by URL (`?code=…`) for a wall tablet without a keyboard.
 - `public/locales/{de,en,it}.json`: `missions.title`.
-- `public/apps/logopedia/`: prebuilt Logopedia single-page app (hashed assets). **Build artifact**, produced outside this repository; committed so the served bytes are versioned. Its source lives with the Logopedia app, not here.
+- `public/apps/logopedia/`: the today-only Logopedia artifact built from AgentOS PR #42 (`history: false`), committed with its build manifest and a byte-identical `logopedia.html` alias. Source, hashes and rebuild command are in `docs/family/logopedia-today-artifact.md`.
 
 ## Known gap after the recovery
 

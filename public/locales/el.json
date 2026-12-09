@@ -541,6 +541,8 @@
         "historyPersonFilter": "Φιλτράρισμα κατά άτομο",
         "historyUnknownMember": "Δεν ανήκει πλέον στο νοικοκυριό",
         "historyViaSync": "Μέσω συγχρονισμού",
+        "historySystem": "Automatic",
+        "historyBeneficiary": "for {{name}}",
         "historyEmptyTitle": "Δεν έχει καταγραφεί τίποτα ακόμη",
         "historyEmptyPersonTitle": "Καμία καταγραφή για αυτό το άτομο",
         "historyEmptyDescription": "Εδώ βλέπεις ποιος έκανε ποια εργασία και πότε.",

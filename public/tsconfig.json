@@ -9,5 +9,5 @@
     "paths": { "/*": ["./*"] }
   },
   "include": ["./**/*", "../types/**/*.d.ts"],
-  "exclude": ["./vendor/**"]
+  "exclude": ["./vendor/**", "./apps/**"]
 }
