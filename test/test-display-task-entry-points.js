@@ -20,6 +20,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync as fsRead } from 'node:fs';
 
 globalThis.HTMLElement = globalThis.HTMLElement ?? class {};
 globalThis.customElements = globalThis.customElements ?? { define() {}, get() {} };
@@ -444,6 +445,84 @@ test('die Aufdeckung geht nach der Frist von selbst zurueck', () => {
     const second = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('x'); } });
     second.click();
     assert.equal(calls, 0);
+  } finally {
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('in der Wand haengt der Knopf im reservierten Platz des Fusses, nicht darueber', () => {
+  // BEFUND DER ZWEITEN REVIEW (2026-12-09): das fixierte 44x44-Ziel lag UEBER
+  // Fuss, Timer und "Esci" und fing deren Tipps ab. Der Platz ist jetzt ein
+  // Slot in der Knopfreihe des Fusses; die Wand zeichnet ihn (dashboard.js),
+  // die Shell zieht den Knopf hinein, sobald die Wand steht.
+  const fs = fsRead(new URL('../public/pages/dashboard.js', import.meta.url), 'utf8');
+  assert.match(fs, /<div class="wall__foot-slot" data-kiosk-refresh-slot><\/div>/,
+    'die Wand reserviert den Platz im Fuss');
+  const footEnd = fs.slice(fs.indexOf('<div class="wall__foot-end">'), fs.indexOf('data-kiosk-refresh-slot'));
+  assert.match(footEnd, /id="wall-exit"/, 'der Slot sitzt in der Knopfreihe mit dem Ausstieg');
+  const css = fsRead(new URL('../public/styles/layout.css', import.meta.url), 'utf8');
+  assert.match(css, /\.kiosk-refresh--slotted \{[^}]*position: static/,
+    'im Slot ist der Knopf NICHT fixiert');
+  assert.match(css, /\.wall__foot-slot \{[^}]*display: inline-flex/);
+
+  // Und die Shell zieht ihn wirklich hinein (gemessen am Aufbau, mit einem
+  // nachgebauten Slot: mini-dom kennt keine Layout-Engine).
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  const slot = doc.createElement('div');
+  slot.setAttribute('data-kiosk-refresh-slot', '');
+  const vorherQuery = doc.querySelector;
+  doc.querySelector = (/** @type {string} */ sel) => (sel === '[data-kiosk-refresh-slot]' ? slot : null);
+  try {
+    const button = createKioskRefreshForTest({ reload: () => Promise.resolve('x') });
+    assert.equal(button.parentNode, slot, 'der Knopf wohnt im reservierten Platz des Fusses');
+    assert.match(button.className, /kiosk-refresh--slotted/);
+  } finally {
+    doc.querySelector = vorherQuery;
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('der dritte Tipp in der Wand loest keinen zweiten Reload aus', async () => {
+  // Der zweite Tipp VERBRAUCHT die Aufdeckung: danach ist der Knopf wieder
+  // occult, und ein dritter Tipp deckt nur auf (er laedt nicht erneut), falls
+  // die Navigation noch laeuft.
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  let calls = 0;
+  /** @type {any} */
+  let release = null;
+  const pending = new Promise((resolve) => { release = resolve; });
+  try {
+    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return pending; } });
+    button.click(); // aufdecken
+    assert.equal(calls, 0);
+    const second = button.click(); // laden
+    assert.equal(calls, 1);
+    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/, 'die Aufdeckung ist verbraucht');
+    button.click(); // dritter Tipp: deckt nur auf
+    assert.equal(calls, 1, 'kein zweiter Reload');
+    assert.match(button.className, /kiosk-refresh--revealed/);
+    release('reloaded');
+    await second;
+  } finally {
+    doc.documentElement.removeAttribute('data-wall-mode');
+  }
+});
+
+test('occult ist der Knopf nicht im Tab-Gang, aufgedeckt schon - mit Fokusring', () => {
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  try {
+    const button = createKioskRefreshForTest({ reload: () => Promise.resolve('x') });
+    assert.equal(button.getAttribute('tabindex'), '-1', 'occult wird uebersprungen');
+    assert.equal(button.getAttribute('aria-hidden'), 'true', 'und ist fuer die Sprachausgabe weg');
+    button.click();
+    assert.equal(button.getAttribute('tabindex'), null, 'aufgedeckt ist er ein gewoehnlicher Knopf');
+    assert.equal(button.getAttribute('aria-hidden'), null);
+    const css = fsRead(new URL('../public/styles/layout.css', import.meta.url), 'utf8');
+    assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--revealed:focus-visible \{[^}]*color: var\(--color-text-primary\)/,
+      'der Fokus ist sichtbar, auch in der Wand');
   } finally {
     doc.documentElement.removeAttribute('data-wall-mode');
   }

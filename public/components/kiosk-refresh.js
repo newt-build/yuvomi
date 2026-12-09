@@ -41,6 +41,8 @@ const BUSY_CLASS = 'kiosk-refresh--busy';
 const CONCEALED_CLASS = 'kiosk-refresh--concealed';
 /** In der Wand: durch einen Tipp aufgedeckt. */
 const REVEALED_CLASS = 'kiosk-refresh--revealed';
+/** Im reservierten Platz des Wand-Fusses (layout.css: position static). */
+const SLOTTED_CLASS = 'kiosk-refresh--slotted';
 /** So lange bleibt der aufgedeckte Knopf stehen, wenn niemand ihn drueckt. */
 const REVEAL_GRACE_MS = 10 * 1000;
 
@@ -78,27 +80,66 @@ export function createKioskRefresh({
   let revealed = false;
   /** @type {any} */
   let hideTimer = null;
+  /** Wo der Knopf ausserhalb der Wand wohnt (die Shell hat ihn dort eingehaengt). */
+  /** @type {any} */
+  let home = null;
 
-  /** @param {boolean} on */
+  /**
+   * Sichtbarkeit UND Tastatur in einem Schritt: occult ist der Knopf unsichtbar
+   * und NICHT im Tab-Gang (`tabindex=-1`, `aria-hidden`), aufgedeckt ist er ein
+   * gewoehnlicher Knopf mit sichtbarem Fokusring. Eine Trappe entsteht nicht -
+   * es gibt genau ein Ziel, und das ist der Knopf selbst.
+   * @param {boolean} on
+   */
   const setRevealed = (on) => {
     revealed = on;
     button.classList.toggle(REVEALED_CLASS, on);
     button.classList.toggle(CONCEALED_CLASS, !on);
     if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
-    // Die Aufdeckung ist eine LEIHGABE: ohne zweiten Tipp geht sie von selbst.
-    if (on) hideTimer = later(() => setRevealed(false), graceMs);
+    if (on) {
+      button.removeAttribute('tabindex');
+      button.removeAttribute('aria-hidden');
+      // Die Aufdeckung ist eine LEIHGABE: ohne zweiten Tipp geht sie von selbst.
+      hideTimer = later(() => setRevealed(false), graceMs);
+    } else {
+      button.setAttribute('tabindex', '-1');
+      button.setAttribute('aria-hidden', 'true');
+    }
+  };
+
+  /**
+   * Den Knopf in den RESERVIERTEN PLATZ des Wand-Fusses haengen (und wieder
+   * heraus, wenn die Wand endet). Der Slot ist ein Platz in der Knopfreihe des
+   * Fusses - dort kann der Knopf keinen Inhalt treffen, den er nicht besitzt;
+   * ausserhalb der Wand steht er in der Ecke, deren Platz die untere Kapsel
+   * ohnehin freihaelt (der FAB fehlt am Kiosk).
+   */
+  const adopt = () => {
+    const wall = isWallMode();
+    const slot = wall ? document.querySelector?.('[data-kiosk-refresh-slot]') : null;
+    if (slot) {
+      home = button.parentNode && button.parentNode !== slot ? button.parentNode : home;
+      if (button.parentNode !== slot) slot.appendChild(button);
+      button.classList.add(SLOTTED_CLASS);
+    } else if (button.classList.contains(SLOTTED_CLASS)) {
+      button.classList.remove(SLOTTED_CLASS);
+      if (home) home.appendChild(button);
+    }
+    return wall;
   };
   // In der Wand startet der Knopf unsichtbar - er ist trotzdem ein Ziel.
   const syncWall = () => {
-    if (isWallMode()) {
+    if (adopt()) {
       if (!revealed) setRevealed(false);
       return;
     }
-    // Ausserhalb der Wand ist er immer da.
+    // Ausserhalb der Wand ist er immer da und immer im Tab-Gang.
     if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
     revealed = false;
     button.classList.remove(CONCEALED_CLASS);
     button.classList.remove(REVEALED_CLASS);
+    button.removeAttribute('tabindex');
+    button.removeAttribute('aria-hidden');
   };
   syncWall();
   // Der Wandmodus wird zur LAUFZEIT betreten und verlassen (utils/wall-mode.js
@@ -106,19 +147,43 @@ export function createKioskRefresh({
   // Knopf nach dem Betreten sichtbar ueber dem Wandbild, bis ihn jemand
   // antippt - genau die Stoerung, die er nicht sein soll.
   if (typeof MutationObserver === 'function') {
-    const observer = new MutationObserver(syncWall);
+    let queued = false;
+    const schedule = () => {
+      if (queued) return;
+      queued = true;
+      Promise.resolve().then(() => { queued = false; syncWall(); });
+    };
+    const observer = new MutationObserver(schedule);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wall-mode'] });
+    // Die Wand zeichnet sich bei jedem Datenabgleich neu - und mit ihr der
+    // Slot. Ohne diesen Blick bliebe der Knopf an einem entfernten Knoten
+    // haengen und waere weg. `childList` genuegt; der Beobachter ist billig,
+    // weil er nur EINMAL je Mikrotask nachsieht.
+    const body = document.body ?? document.documentElement;
+    if (body) observer.observe(body, { childList: true, subtree: true });
   }
 
   button.addEventListener('click', () => {
-    // Ein zweiter Tipp waehrend des Ladens ist kein zweiter Reload: der erste
-    // laedt die Seite ohnehin neu.
-    if (busy) return;
     // DER ERSTE TIPP AN DER WAND DECKT NUR AUF. Er laedt nichts: ein Kind, das
     // in die Ecke tippt, soll nicht die Anzeige der ganzen Kueche wegziehen.
+    // Steht das vor dem Busy-Riegel, deckt auch ein Tipp waehrend eines
+    // laufenden Versuchs nur auf - und loest nie einen zweiten Reload aus.
     if (isWallMode() && !revealed) {
       setRevealed(true);
       return;
+    }
+    // Ein zweiter Tipp auf einen AUFGEDECKTEN Knopf waehrend des Ladens ist
+    // kein zweiter Reload: der erste laedt die Seite ohnehin neu.
+    if (busy) return;
+    // DER ZWEITE TIPP VERBRAUCHT DIE AUFDECKUNG. Ein dritter Tipp deckt
+    // spaeter wieder auf (und laedt nicht), statt den Reload zu wiederholen -
+    // der Busy-Riegel oben deckt den Fall ab, dass die Navigation noch laeuft.
+    // Occult wird erst, wenn der Versuch endet: waehrend des Ladens bleibt der
+    // Fortschrittszeiger sichtbar statt eines leeren Platzes.
+    if (isWallMode()) {
+      revealed = false;
+      button.classList.remove(REVEALED_CLASS);
+      if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
     }
     busy = true;
     button.classList.add(BUSY_CLASS);
@@ -129,6 +194,8 @@ export function createKioskRefresh({
       busy = false;
       button.classList.remove(BUSY_CLASS);
       button.removeAttribute('aria-busy');
+      // Die Aufdeckung ist verbraucht: der naechste Tipp deckt neu auf.
+      if (isWallMode() && !revealed) setRevealed(false);
     });
   });
 

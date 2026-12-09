@@ -12632,13 +12632,29 @@ p.field-hint--warn svg {
   }
 }
 
-/* DIE WAND IST EINE ANZEIGE, ABER DER KNOPF IST DORT PFLICHT (Befund vom
- * Mauer-Test, 2026-12-09). Vorher stand hier `display: none` - und damit war
- * das Geraet ohne Tastatur genau an der Stelle blind, an der es keinen anderen
- * Weg zu einer frischen Shell hat. Jetzt bleibt ein UNSICHTBARES Ziel in der
- * Ecke (dieselbe 44x44-Flaeche, derselbe Ort, keine Flaeche fuer den Inhalt):
- * ein Tipp deckt den Knopf auf, ein zweiter laedt. Nichts bewegt sich, nichts
+/* DER KNOPF STEHT IN DER WAND IM FUSS, NICHT DARUEBER (Befund vom Mauer-Test,
+ * 2026-12-09). Zuerst stand hier `display: none` (er war weg, wo er gebraucht
+ * wird); dann lag ein fixiertes 44x44-Ziel ueber dem Fuss und fing Tipps ab,
+ * die Timer und "Esci" gehoerten. Beides ist behoben: in der Wand haengt der
+ * Knopf in `.wall__foot-slot`, einem RESERVIERTEN PLATZ der Knopfreihe des
+ * Fusses (dashboard.js), und ist dort `position: static`. Der Ausstieg und der
+ * Schoner ruecken um genau diese Breite nach innen - der Knopf kann keinen
+ * Inhalt treffen, den er nicht besitzt, und nichts liegt uebereinander.
+ *
+ * Occult ist er unsichtbar, aber der Platz bleibt (kein Springen der Reihe).
+ * Ein Tipp deckt ihn auf, ein zweiter laedt. Nichts bewegt sich, nichts
  * blinkt - die Aufdeckung ist nur ein Wechsel der Sichtbarkeit. */
+.wall__foot-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.kiosk-refresh--slotted {
+  position: static;
+  inset: auto;
+  z-index: auto;
+}
+
 [data-wall-mode] .kiosk-refresh--concealed {
   opacity: 0;
   background: transparent;
@@ -12647,16 +12663,22 @@ p.field-hint--warn svg {
   box-shadow: none;
 }
 
-[data-wall-mode] .kiosk-refresh--concealed:hover,
-[data-wall-mode] .kiosk-refresh--concealed:focus-visible {
+[data-wall-mode] .kiosk-refresh--concealed:hover {
   background: transparent;
   border-color: transparent;
   opacity: 0;
 }
 
-/* Aufgedeckt sieht er aus wie ausserhalb der Wand - dieselbe Grafik. */
+/* Aufgedeckt sieht er aus wie ausserhalb der Wand - dieselbe Grafik, mit
+ * sichtbarem Fokusring (Tastatur am Kiosk ist selten, aber nicht verboten). */
 [data-wall-mode] .kiosk-refresh--revealed {
   opacity: 1;
+}
+
+[data-wall-mode] .kiosk-refresh--revealed:focus-visible {
+  background: var(--color-surface-2);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
