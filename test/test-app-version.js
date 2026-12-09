@@ -420,8 +420,11 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
   assert.match(router, /import \{ createKioskRefresh \} from '\/components\/kiosk-refresh\.js'/);
   // Er haengt an der Display-Schale, NICHT an einer gemeldeten neuen Fassung:
   // der reale Fall ist "die UI wirkt alt und niemand weiss es".
-  assert.match(router, /if \(isDisplayShell\) shellNodes\.push\(createKioskRefresh\(\)\)/,
+  assert.match(router, /if \(isDisplayShell\) \{\s*const refresh = createKioskRefresh\(\);/,
     'er steht immer da, sobald die Sitzung ein Display ist');
+  assert.match(router, /_stopKioskRefresh = refresh\.dispose;/,
+    'und die Shell stoppt den Beobachter des alten Knopfes beim Neuaufbau');
+  assert.match(router, /_stopKioskRefresh\?\.\(\);/, 'sonst kriecht der alte Knopf in den neuen Slot');
   assert.match(router, /setAttribute\('data-display-shell'/,
     'die Schale setzt die Marke, an der die CSS-Regeln des Geraets haengen');
 
@@ -437,15 +440,11 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
   const block = css.slice(css.indexOf('.kiosk-refresh {'), css.indexOf('.kiosk-refresh:hover'));
   assert.match(block, /inline-size: var\(--target-base\)/);
   assert.match(block, /block-size: var\(--target-base\)/);
-  // IN DER WAND IST ER UNSICHTBAR, ABER EIN ZIEL (2026-12-09): die frueher hier
-  // erwartete Regel `display: none` war der Fehler - sie nahm dem Geraet ohne
-  // Tastatur den einzigen Weg zu einer frischen Shell. Jetzt deckt ein Tipp auf.
-  assert.doesNotMatch(css, /\[data-wall-mode\] \.kiosk-refresh\s*\{[^}]*display:\s*none/,
-    'die Wand blendet den Knopf nicht mehr aus');
-  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--concealed \{[^}]*opacity: 0/,
-    'sondern laesst ihn unsichtbar stehen (44x44 Ziel)');
-  assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--revealed \{[^}]*opacity: 1/,
-    'und zeigt ihn nach einem Tipp');
+  // In der Wand steht er im reservierten Platz des Fusses (position static) -
+  // und OHNE diesen Platz gibt es ihn gar nicht (kein Overlay ueber dem Inhalt).
+  assert.match(css, /\.kiosk-refresh--slotted \{[^}]*position: static/);
+  assert.match(css, /\.kiosk-refresh--unplaced \{[^}]*display: none/,
+    'ohne reservierten Platz kein Knopf');
   // Die Aktualisieren-Aktion der Meldung ist am Display ein volles Ziel.
   assert.match(css, /html\[data-display-shell\] \.toast__undo \{[^}]*min-block-size: var\(--target-base\)/);
 });

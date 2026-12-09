@@ -12655,6 +12655,13 @@ p.field-hint--warn svg {
   z-index: auto;
 }
 
+/* KEIN PLATZ, KEIN KNOPF: fehlt der reservierte Slot in der Wand, tritt der
+ * Knopf ab, statt als fixiertes 44x44-Ziel ueber dem Inhalt zu stehen und
+ * fremde Tipps zu fangen. "Kein Knopf" ist die ehrlichere Antwort. */
+.kiosk-refresh--unplaced {
+  display: none;
+}
+
 [data-wall-mode] .kiosk-refresh--concealed {
   opacity: 0;
   background: transparent;

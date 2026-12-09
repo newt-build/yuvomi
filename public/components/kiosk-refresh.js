@@ -8,7 +8,7 @@
  *
  * WARUM HIER UND NICHT IN router.js: die Verdrahtung ist die halbe Zusage, und
  *        eine Zusage ohne Test ist eine Behauptung. Als eigenes Modul laesst
- *        sich der Knopf mit mini-dom wirklich druecken (test:app-version).
+ *        sich der Knopf mit mini-dom wirklich druecken (test:display-task-entry-points).
  *        Die ARBEIT macht er nicht selbst: `reloadToLatest()` in
  *        utils/app-version.js stoesst `registration.update()` an, laesst einen
  *        wartenden/installierenden Worker `SKIP_WAITING` nehmen und laedt erst
@@ -21,13 +21,19 @@
  *        tragen `aria-label` und `title` (i18n), die Trefferflaeche steht in
  *        layout.css (44x44). Das Zeichen dreht sich nicht und blinkt nicht.
  *
- * WALL MODE BRAUCHT IHN AM MEISTEN (Befund vom Mauer-Test, 2026-12-09): die
- *        fruehere CSS-Regel `[data-wall-mode] .kiosk-refresh { display: none }`
- *        blendete ihn genau dort aus, wo er der einzige Weg zu einer frischen
- *        Shell ist. Jetzt bleibt in der Wand ein UNSICHTBARES Ziel von 44x44 in
- *        der Ecke: EIN Tipp darauf macht den Knopf sichtbar (und laedt NICHT),
- *        ein zweiter Tipp laedt; ohne zweiten Tipp verschwindet er nach der
- *        Frist von selbst. Ausserhalb der Wand ist er wie bisher immer da.
+ * IN DER WAND STEHT ER IM FUSS, NICHT DARUEBER (Befund vom Mauer-Test): die
+ *        Wand reserviert in ihrer Knopfreihe einen Platz
+ *        (`.wall__foot-slot[data-kiosk-refresh-slot]`), und der Knopf zieht
+ *        dorthin - `position: static`, nichts liegt uebereinander. Fehlt dieser
+ *        Platz, gibt es KEINEN Knopf: ein fixiertes 44x44-Ziel ueber dem Inhalt
+ *        fing frueher die Tipps von Timer und "Esci" ab, und "kein Knopf" ist
+ *        die ehrlichere Antwort als ein Knopf, der fremde Beruehrungen stiehlt.
+ *
+ * LEBENSZEIT: die Shell wird bei jedem Aufbau neu gehaengt. `createKioskRefresh()`
+ *        gibt deshalb `{ element, sync, dispose }` zurueck; `dispose()` stoppt
+ *        den Beobachter, haengt den Knopf an seinen Ursprungsort zurueck (nicht
+ *        in einen abgehaengten Baum) und macht ihn wieder sichtbar, damit ein
+ *        alter Knopf nichtt mehr in den neuen Slot kriecht.
  *
  * Abhaengigkeiten: i18n.js, utils/app-version.js
  */
@@ -35,7 +41,7 @@
 import { t } from '/i18n.js';
 import { reloadToLatest } from '/utils/app-version.js';
 
-/** Wie oft der Knopf hoechstens je Druecken arbeitet (der Reload beendet ihn). */
+/** Der Reload laeuft (der Knopf zeigt Fortschritt und nimmt keinen zweiten Tipp). */
 const BUSY_CLASS = 'kiosk-refresh--busy';
 /** In der Wand: unsichtbar, aber treffbar (44x44, layout.css). */
 const CONCEALED_CLASS = 'kiosk-refresh--concealed';
@@ -43,6 +49,8 @@ const CONCEALED_CLASS = 'kiosk-refresh--concealed';
 const REVEALED_CLASS = 'kiosk-refresh--revealed';
 /** Im reservierten Platz des Wand-Fusses (layout.css: position static). */
 const SLOTTED_CLASS = 'kiosk-refresh--slotted';
+/** Kein Platz in der Wand: der Knopf tritt ab (statt als Overlay zu stoeren). */
+const UNPLACED_CLASS = 'kiosk-refresh--unplaced';
 /** So lange bleibt der aufgedeckte Knopf stehen, wenn niemand ihn drueckt. */
 const REVEAL_GRACE_MS = 10 * 1000;
 
@@ -50,10 +58,11 @@ const REVEAL_GRACE_MS = 10 * 1000;
  * Baut den Knopf und verdrahtet ihn.
  *
  * @param {{ reload?: typeof reloadToLatest, isWallMode?: () => boolean,
- *           graceMs?: number, setTimeout?: any, clearTimeout?: any }} [options]
- *        Alle vier sind nur fuer Tests da; im Betrieb gilt `reloadToLatest`,
+ *           graceMs?: number, setTimeout?: any, clearTimeout?: any,
+ *           querySlot?: () => any, observe?: boolean }} [options]
+ *        Alle Haken sind nur fuer Tests da; im Betrieb gilt `reloadToLatest`,
  *        `document.documentElement[data-wall-mode]` und die Zehn-Sekunden-Frist.
- * @returns {HTMLButtonElement}
+ * @returns {{ element: HTMLButtonElement, sync: () => void, dispose: () => void }}
  */
 export function createKioskRefresh({
   reload = reloadToLatest,
@@ -61,6 +70,8 @@ export function createKioskRefresh({
   graceMs = REVEAL_GRACE_MS,
   setTimeout: later = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout,
+  querySlot = () => document.querySelector?.('[data-kiosk-refresh-slot]') ?? null,
+  observe = true,
 } = {}) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -78,19 +89,16 @@ export function createKioskRefresh({
 
   let busy = false;
   let revealed = false;
+  let disposed = false;
   /** @type {any} */
   let hideTimer = null;
-  /** Wo der Knopf ausserhalb der Wand wohnt (die Shell hat ihn dort eingehaengt). */
+  /** Wo die Shell den Knopf eingehaengt hat - EINMAL gemerkt, nie ueberschrieben. */
   /** @type {any} */
   let home = null;
+  /** @type {MutationObserver | null} */
+  let observer = null;
 
-  /**
-   * Sichtbarkeit UND Tastatur in einem Schritt: occult ist der Knopf unsichtbar
-   * und NICHT im Tab-Gang (`tabindex=-1`, `aria-hidden`), aufgedeckt ist er ein
-   * gewoehnlicher Knopf mit sichtbarem Fokusring. Eine Trappe entsteht nicht -
-   * es gibt genau ein Ziel, und das ist der Knopf selbst.
-   * @param {boolean} on
-   */
+  /** @param {boolean} on */
   const setRevealed = (on) => {
     revealed = on;
     button.classList.toggle(REVEALED_CLASS, on);
@@ -99,37 +107,47 @@ export function createKioskRefresh({
     if (on) {
       button.removeAttribute('tabindex');
       button.removeAttribute('aria-hidden');
-      // Die Aufdeckung ist eine LEIHGABE: ohne zweiten Tipp geht sie von selbst.
       hideTimer = later(() => setRevealed(false), graceMs);
-    } else {
-      button.setAttribute('tabindex', '-1');
-      button.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    // OCCULT IST NICHT FOKUSSIERBAR - und der Fokus darf nicht auf einem
+    // `tabindex=-1`-Knoten zurueckbleiben (er waere fuer die Tastatur weg, ohne
+    // dass es jemand merkt). Er geht an die Wand selbst, sonst an das Dokument.
+    button.setAttribute('tabindex', '-1');
+    button.setAttribute('aria-hidden', 'true');
+    if (typeof document !== 'undefined' && document.activeElement === button) {
+      const wall = /** @type {any} */ (document.querySelector?.('#wall-surface'));
+      if (wall && typeof wall.focus === 'function') wall.focus();
+      else button.blur?.();
     }
   };
 
-  /**
-   * Den Knopf in den RESERVIERTEN PLATZ des Wand-Fusses haengen (und wieder
-   * heraus, wenn die Wand endet). Der Slot ist ein Platz in der Knopfreihe des
-   * Fusses - dort kann der Knopf keinen Inhalt treffen, den er nicht besitzt;
-   * ausserhalb der Wand steht er in der Ecke, deren Platz die untere Kapsel
-   * ohnehin freihaelt (der FAB fehlt am Kiosk).
-   */
-  const adopt = () => {
+  const place = () => {
+    if (disposed) return;
     const wall = isWallMode();
-    const slot = wall ? document.querySelector?.('[data-kiosk-refresh-slot]') : null;
+    const slot = wall ? querySlot() : null;
+    if (wall && !slot) {
+      // KEIN PLATZ, KEIN KNOPF (siehe Kopf): kein fixiertes Rechteck ueber dem
+      // Inhalt. Er bleibt im Ursprungsort, aber unsichtbar und unantastbar.
+      button.classList.remove(SLOTTED_CLASS);
+      button.classList.add(UNPLACED_CLASS);
+      button.setAttribute('tabindex', '-1');
+      button.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    button.classList.remove(UNPLACED_CLASS);
     if (slot) {
-      home = button.parentNode && button.parentNode !== slot ? button.parentNode : home;
+      // `home` wird NUR beim ersten Mal gesetzt: ein spaeteres Umhaengen darf
+      // den Ursprungsort nicht durch den Slot ersetzen (sonst kehrte der Knopf
+      // beim Ausstieg in einen abgehaengten Baum zurueck).
+      if (!home && button.parentNode && button.parentNode !== slot) home = button.parentNode;
       if (button.parentNode !== slot) slot.appendChild(button);
       button.classList.add(SLOTTED_CLASS);
     } else if (button.classList.contains(SLOTTED_CLASS)) {
       button.classList.remove(SLOTTED_CLASS);
-      if (home) home.appendChild(button);
+      if (home && typeof home.appendChild === 'function') home.appendChild(button);
     }
-    return wall;
-  };
-  // In der Wand startet der Knopf unsichtbar - er ist trotzdem ein Ziel.
-  const syncWall = () => {
-    if (adopt()) {
+    if (wall) {
       if (!revealed) setRevealed(false);
       return;
     }
@@ -141,45 +159,21 @@ export function createKioskRefresh({
     button.removeAttribute('tabindex');
     button.removeAttribute('aria-hidden');
   };
-  syncWall();
-  // Der Wandmodus wird zur LAUFZEIT betreten und verlassen (utils/wall-mode.js
-  // setzt und entfernt `data-wall-mode`). Ohne diesen Beobachter stuende der
-  // Knopf nach dem Betreten sichtbar ueber dem Wandbild, bis ihn jemand
-  // antippt - genau die Stoerung, die er nicht sein soll.
-  if (typeof MutationObserver === 'function') {
-    let queued = false;
-    const schedule = () => {
-      if (queued) return;
-      queued = true;
-      Promise.resolve().then(() => { queued = false; syncWall(); });
-    };
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wall-mode'] });
-    // Die Wand zeichnet sich bei jedem Datenabgleich neu - und mit ihr der
-    // Slot. Ohne diesen Blick bliebe der Knopf an einem entfernten Knoten
-    // haengen und waere weg. `childList` genuegt; der Beobachter ist billig,
-    // weil er nur EINMAL je Mikrotask nachsieht.
-    const body = document.body ?? document.documentElement;
-    if (body) observer.observe(body, { childList: true, subtree: true });
-  }
+
+  const sync = () => place();
 
   button.addEventListener('click', () => {
+    if (disposed) return;
     // DER ERSTE TIPP AN DER WAND DECKT NUR AUF. Er laedt nichts: ein Kind, das
     // in die Ecke tippt, soll nicht die Anzeige der ganzen Kueche wegziehen.
-    // Steht das vor dem Busy-Riegel, deckt auch ein Tipp waehrend eines
-    // laufenden Versuchs nur auf - und loest nie einen zweiten Reload aus.
     if (isWallMode() && !revealed) {
       setRevealed(true);
       return;
     }
-    // Ein zweiter Tipp auf einen AUFGEDECKTEN Knopf waehrend des Ladens ist
-    // kein zweiter Reload: der erste laedt die Seite ohnehin neu.
+    // Ein Tipp auf einen AUFGEDECKTEN Knopf waehrend des Ladens ist kein
+    // zweiter Reload: der erste laedt die Seite ohnehin neu.
     if (busy) return;
-    // DER ZWEITE TIPP VERBRAUCHT DIE AUFDECKUNG. Ein dritter Tipp deckt
-    // spaeter wieder auf (und laedt nicht), statt den Reload zu wiederholen -
-    // der Busy-Riegel oben deckt den Fall ab, dass die Navigation noch laeuft.
-    // Occult wird erst, wenn der Versuch endet: waehrend des Ladens bleibt der
-    // Fortschrittszeiger sichtbar statt eines leeren Platzes.
+    // DER ZWEITE TIPP VERBRAUCHT DIE AUFDECKUNG.
     if (isWallMode()) {
       revealed = false;
       button.classList.remove(REVEALED_CLASS);
@@ -188,16 +182,47 @@ export function createKioskRefresh({
     busy = true;
     button.classList.add(BUSY_CLASS);
     button.setAttribute('aria-busy', 'true');
-    // Der Handler laedt die Seite. Bleibt sie stehen (Browser verweigert den
-    // Reload), wird der Knopf wieder benutzbar statt dauerhaft "beschaeftigt".
     return Promise.resolve(reload()).catch(() => {}).finally(() => {
       busy = false;
       button.classList.remove(BUSY_CLASS);
       button.removeAttribute('aria-busy');
-      // Die Aufdeckung ist verbraucht: der naechste Tipp deckt neu auf.
       if (isWallMode() && !revealed) setRevealed(false);
     });
   });
 
-  return button;
+  place();
+
+  if (observe && typeof MutationObserver === 'function') {
+    let queued = false;
+    observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      Promise.resolve().then(() => { queued = false; if (!disposed) place(); });
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wall-mode'] });
+    const body = document.body ?? document.documentElement;
+    if (body) observer.observe(body, { childList: true, subtree: true });
+  }
+
+  return {
+    element: button,
+    sync,
+    /**
+     * Die Shell wird ersetzt: Beobachter stoppen und den Knopf nach Hause
+     * haengen. Danach raeumt der Aufrufer den Container - ein alter Knopf darf
+     * im neuen Slot nichts mehr bewegen.
+     */
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      observer = null;
+      if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
+      if (button.classList.contains(SLOTTED_CLASS)) {
+        button.classList.remove(SLOTTED_CLASS);
+        if (home && typeof home.appendChild === 'function') home.appendChild(button);
+      }
+      button.classList.remove(UNPLACED_CLASS);
+    },
+  };
 }

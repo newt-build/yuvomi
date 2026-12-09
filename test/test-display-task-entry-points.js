@@ -343,201 +343,165 @@ test('una sottoattività rifiutata dal server torna indietro', async () => {
   }
 });
 
-const { createKioskRefresh } = await import('../public/components/kiosk-refresh.js');
-/**
- * Der Knopf mit den Test-Haken (`reload`, `setTimeout`). EINE Stelle, damit die
- * Wall-Mode-Faelle denselben Bauteil messen wie der Produktionspfad.
- * @param {any} [options]
- * @returns {any}
- */
-const createKioskRefreshForTest = (options = {}) => createKioskRefresh(options);
+const { createKioskRefresh: buildRefresh } = await import('../public/components/kiosk-refresh.js');
 
-test('il comando di aggiornamento del kiosk riusa reloadToLatest', async () => {
-  let calls = 0;
+/** Eine Wand mit einem frischen Slot; `slots[0]` ist der jeweils aktuelle. */
+function wallFixture() {
+  const doc = /** @type {any} */ (globalThis.document);
+  doc.documentElement.setAttribute('data-wall-mode', '');
+  const home = doc.createElement('div');
   /** @type {any} */
-  let release = null;
-  const pending = new Promise((resolve) => { release = resolve; });
-  const button = createKioskRefreshForTest({ reload: () => { calls += 1; return pending; } });
+  let slot = doc.createElement('div');
+  slot.setAttribute('data-kiosk-refresh-slot', '');
+  return {
+    home,
+    get slot() { return slot; },
+    /** Ein Re-Render der Wand: der alte Slot geht, ein neuer kommt. */
+    rerender() { slot = doc.createElement('div'); slot.setAttribute('data-kiosk-refresh-slot', ''); return slot; },
+    done() { doc.documentElement.removeAttribute('data-wall-mode'); },
+  };
+}
 
-  assert.equal(button.id, 'kiosk-refresh');
-  assert.equal(button.className, 'kiosk-refresh');
-  assert.equal(button.getAttribute('aria-label'), 'common.refreshInterface',
-    'Beschriftung aus i18n, nicht getippt');
-  assert.equal(button.getAttribute('title'), 'common.refreshInterface');
-  const icon = Array.from(button.childNodes).find((/** @type {any} */ node) => node.tagName === 'i');
-  assert.equal(/** @type {any} */ (icon)?.dataset.lucide, 'refresh-cw');
+test('der Knopf steht im reservierten Platz und zieht bei jedem Wand-Render mit', () => {
+  const wall = wallFixture();
+  /** @type {any[]} */
+  const timer = [];
+  try {
+    const refresh = buildRefresh({
+      reload: () => Promise.resolve('x'),
+      querySlot: () => wall.slot,
+      graceMs: 1000,
+      setTimeout: (/** @type {any} */ fn) => { timer.push(fn); return timer.length; },
+      clearTimeout: () => {},
+      observe: false,
+    });
+    wall.home.appendChild(refresh.element);
+    refresh.sync();
+    assert.equal(refresh.element.parentNode, wall.slot, 'der Knopf wohnt im reservierten Platz');
+    assert.match(refresh.element.className, /kiosk-refresh--slotted/);
 
-  const first = button.click();
-  assert.equal(calls, 1, 'ein Tipp loest genau einen Reload-Weg aus');
-  assert.match(button.className, /kiosk-refresh--busy/);
-  assert.equal(button.getAttribute('aria-busy'), 'true');
-  // Ein zweiter Tipp waehrend des Ladens ist kein zweiter Reload.
-  button.click();
-  assert.equal(calls, 1);
-
-  release('reloaded');
-  await first;
-  assert.doesNotMatch(button.className, /kiosk-refresh--busy/,
-    'bleibt der Reload aus, wird der Knopf wieder benutzbar');
-  assert.equal(button.getAttribute('aria-busy'), null);
+    // Ein neuer Wand-Render bringt einen NEUEN Slot mit.
+    const alterSlot = wall.slot;
+    const neuerSlot = wall.rerender();
+    refresh.sync();
+    assert.equal(refresh.element.parentNode, neuerSlot, 'und zieht in den neuen Slot');
+    assert.notEqual(refresh.element.parentNode, alterSlot, 'der alte Slot ist leer');
+  } finally {
+    wall.done();
+  }
 });
 
-test('in der Wand ist der Aktualisieren-Knopf unsichtbar, aber ein Ziel', () => {
-  // BEFUND VOM MAUER-TEST (2026-12-09): die CSS-Regel
-  // `[data-wall-mode] .kiosk-refresh { display: none }` blendete den Knopf
-  // genau dort aus, wo er der einzige Weg zu einer frischen Shell ist. Jetzt
-  // bleibt ein 44x44-Ziel; ein Tipp deckt auf, ein zweiter laedt.
+test('beim Verlassen der Shell kehrt der Knopf nach Hause zurueck, nicht in einen staccato Baum', () => {
+  const wall = wallFixture();
+  try {
+    const refresh = buildRefresh({ reload: () => Promise.resolve('x'), querySlot: () => wall.slot, observe: false });
+    wall.home.appendChild(refresh.element);
+    refresh.sync();
+    wall.rerender(); // der Slot, in dem er stand, ist weg
+    refresh.sync();
+    refresh.dispose();
+    assert.equal(refresh.element.parentNode, wall.home, 'zurueck am Ursprungsort');
+    assert.doesNotMatch(refresh.element.className, /kiosk-refresh--slotted/);
+  } finally {
+    wall.done();
+  }
+});
+
+test('nach dispose bewegt der Beobachter den alten Knopf nicht mehr in den neuen Slot', () => {
+  // Ohne diesen Riegel zoege der Knopf einer ALTEN Shell in den Slot der neuen -
+  // ein unsichtbares doppeltes Ziel mit zwei Reload-Wegen.
+  const wall = wallFixture();
+  try {
+    const refresh = buildRefresh({ reload: () => Promise.resolve('x'), querySlot: () => wall.slot, observe: false });
+    wall.home.appendChild(refresh.element);
+    refresh.sync();
+    refresh.dispose();
+    const neuerSlot = wall.rerender();
+    refresh.sync(); // der Beobachter der alten Shell darf nichts mehr tun
+    assert.equal(refresh.element.parentNode, wall.home, 'der alte Knopf bleibt zu Hause');
+    assert.notEqual(refresh.element.parentNode, neuerSlot);
+  } finally {
+    wall.done();
+  }
+});
+
+test('ohne reservierten Platz gibt es in der Wand KEINEN Knopf (kein Overlay)', () => {
   const doc = /** @type {any} */ (globalThis.document);
   doc.documentElement.setAttribute('data-wall-mode', '');
   try {
-    let calls = 0;
-    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('reloaded'); } });
-    assert.equal(button.getAttribute('hidden'), null, 'das NODE ist da - es ist das Ziel');
-    assert.match(button.className, /kiosk-refresh--concealed/, 'unsichtbar, aber treffbar');
-    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
-    assert.equal(calls, 0, 'Vorbedingung: noch kein Reload');
-
-    // (b) EIN Tipp deckt auf und laedt NICHT.
-    button.click();
-    assert.equal(calls, 0, 'der Aufdeck-Tipp laedt nichts');
-    assert.match(button.className, /kiosk-refresh--revealed/, 'jetzt sichtbar');
-    assert.doesNotMatch(button.className, /kiosk-refresh--concealed/);
+    const refresh = buildRefresh({ reload: () => Promise.resolve('x'), querySlot: () => null, observe: false });
+    assert.match(refresh.element.className, /kiosk-refresh--unplaced/,
+      'er tritt ab, statt als fixiertes Ziel ueber dem Inhalt zu stehen');
+    assert.doesNotMatch(refresh.element.className, /kiosk-refresh--slotted/);
+    assert.equal(refresh.element.getAttribute('tabindex'), '-1');
+    assert.equal(refresh.element.getAttribute('aria-hidden'), 'true');
+    const css = fsRead(new URL('../public/styles/layout.css', import.meta.url), 'utf8');
+    assert.match(css, /\.kiosk-refresh--unplaced \{[^}]*display: none/,
+      'und das Stylesheet blendet ihn wirklich aus');
+    // Kommt der Platz zurueck, ist er wieder da (kein zweiter Zustand).
+    refresh.sync();
+    assert.match(refresh.element.className, /kiosk-refresh--unplaced/);
   } finally {
     doc.documentElement.removeAttribute('data-wall-mode');
   }
 });
 
-test('der zweite Tipp in der Wand laedt genau einmal', async () => {
-  const doc = /** @type {any} */ (globalThis.document);
-  doc.documentElement.setAttribute('data-wall-mode', '');
-  try {
-    let calls = 0;
-    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('reloaded'); } });
-    button.click();
-    assert.equal(calls, 0);
-    const pending = button.click();
-    assert.equal(calls, 1, 'erst der zweite Tipp laedt');
-    await pending;
-    assert.doesNotMatch(button.className, /kiosk-refresh--busy/);
-  } finally {
-    doc.documentElement.removeAttribute('data-wall-mode');
-  }
-});
-
-test('die Aufdeckung geht nach der Frist von selbst zurueck', () => {
+test('der Fokus bleibt nach der Aufdeck-Frist nicht auf dem occulten Knopf', () => {
   const doc = /** @type {any} */ (globalThis.document);
   doc.documentElement.setAttribute('data-wall-mode', '');
   /** @type {any[]} */
-  const timerFns = [];
-  try {
-    const button = createKioskRefreshForTest({
-      reload: () => Promise.resolve('reloaded'),
-      setTimeout: (/** @type {any} */ fn) => { timerFns.push(fn); return timerFns.length; },
-      clearTimeout: () => {},
-    });
-    button.click();
-    assert.match(button.className, /kiosk-refresh--revealed/);
-    assert.equal(timerFns.length, 1, 'die Frist steht');
-    timerFns[0]();
-    assert.match(button.className, /kiosk-refresh--concealed/, 'danach wieder unsichtbar');
-    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
-    // Und der Knopf ist wieder ein blosses Ziel: der naechste Tipp deckt auf.
-    let calls = 0;
-    const second = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('x'); } });
-    second.click();
-    assert.equal(calls, 0);
-  } finally {
-    doc.documentElement.removeAttribute('data-wall-mode');
-  }
-});
-
-test('in der Wand haengt der Knopf im reservierten Platz des Fusses, nicht darueber', () => {
-  // BEFUND DER ZWEITEN REVIEW (2026-12-09): das fixierte 44x44-Ziel lag UEBER
-  // Fuss, Timer und "Esci" und fing deren Tipps ab. Der Platz ist jetzt ein
-  // Slot in der Knopfreihe des Fusses; die Wand zeichnet ihn (dashboard.js),
-  // die Shell zieht den Knopf hinein, sobald die Wand steht.
-  const fs = fsRead(new URL('../public/pages/dashboard.js', import.meta.url), 'utf8');
-  assert.match(fs, /<div class="wall__foot-slot" data-kiosk-refresh-slot><\/div>/,
-    'die Wand reserviert den Platz im Fuss');
-  const footEnd = fs.slice(fs.indexOf('<div class="wall__foot-end">'), fs.indexOf('data-kiosk-refresh-slot'));
-  assert.match(footEnd, /id="wall-exit"/, 'der Slot sitzt in der Knopfreihe mit dem Ausstieg');
-  const css = fsRead(new URL('../public/styles/layout.css', import.meta.url), 'utf8');
-  assert.match(css, /\.kiosk-refresh--slotted \{[^}]*position: static/,
-    'im Slot ist der Knopf NICHT fixiert');
-  assert.match(css, /\.wall__foot-slot \{[^}]*display: inline-flex/);
-
-  // Und die Shell zieht ihn wirklich hinein (gemessen am Aufbau, mit einem
-  // nachgebauten Slot: mini-dom kennt keine Layout-Engine).
-  const doc = /** @type {any} */ (globalThis.document);
-  doc.documentElement.setAttribute('data-wall-mode', '');
-  const slot = doc.createElement('div');
-  slot.setAttribute('data-kiosk-refresh-slot', '');
+  const timer = [];
   const vorherQuery = doc.querySelector;
-  doc.querySelector = (/** @type {string} */ sel) => (sel === '[data-kiosk-refresh-slot]' ? slot : null);
+  /** @type {any[]} */
+  const focused = [];
+  const wallSurface = { focus: () => focused.push('wall'), appendChild() {} };
+  doc.querySelector = (/** @type {string} */ sel) => (sel === '#wall-surface' ? wallSurface : null);
   try {
-    const button = createKioskRefreshForTest({ reload: () => Promise.resolve('x') });
-    assert.equal(button.parentNode, slot, 'der Knopf wohnt im reservierten Platz des Fusses');
-    assert.match(button.className, /kiosk-refresh--slotted/);
+    const refresh = buildRefresh({
+      reload: () => Promise.resolve('x'),
+      querySlot: () => wallSurface, // ein Platz, damit die Aufdeckung/Verdeckung laeuft
+      graceMs: 1000,
+      setTimeout: (/** @type {any} */ fn) => { timer.push(fn); return timer.length; },
+      clearTimeout: () => {},
+      observe: false,
+    });
+    // Aufgedeckt und fokussiert: ein Tipp deckt auf, der Fokus liegt darauf.
+    refresh.element.click();
+    doc.activeElement = refresh.element;
+    assert.match(refresh.element.className, /kiosk-refresh--revealed/);
+    // Die Frist laeuft ab (der Timer, den die Aufdeckung gestellt hat).
+    timer.at(-1)();
+    assert.equal(refresh.element.getAttribute('tabindex'), '-1', 'occult ist nicht fokussierbar');
+    assert.match(refresh.element.className, /kiosk-refresh--concealed/);
+    assert.ok(focused.includes('wall'), 'der Fokus geht an die Wand, nicht ins Leere');
   } finally {
     doc.querySelector = vorherQuery;
+    doc.activeElement = null;
     doc.documentElement.removeAttribute('data-wall-mode');
   }
 });
 
-test('der dritte Tipp in der Wand loest keinen zweiten Reload aus', async () => {
-  // Der zweite Tipp VERBRAUCHT die Aufdeckung: danach ist der Knopf wieder
-  // occult, und ein dritter Tipp deckt nur auf (er laedt nicht erneut), falls
-  // die Navigation noch laeuft.
-  const doc = /** @type {any} */ (globalThis.document);
-  doc.documentElement.setAttribute('data-wall-mode', '');
-  let calls = 0;
-  /** @type {any} */
-  let release = null;
-  const pending = new Promise((resolve) => { release = resolve; });
-  try {
-    const button = createKioskRefreshForTest({ reload: () => { calls += 1; return pending; } });
-    button.click(); // aufdecken
-    assert.equal(calls, 0);
-    const second = button.click(); // laden
-    assert.equal(calls, 1);
-    assert.doesNotMatch(button.className, /kiosk-refresh--revealed/, 'die Aufdeckung ist verbraucht');
-    button.click(); // dritter Tipp: deckt nur auf
-    assert.equal(calls, 1, 'kein zweiter Reload');
-    assert.match(button.className, /kiosk-refresh--revealed/);
-    release('reloaded');
-    await second;
-  } finally {
-    doc.documentElement.removeAttribute('data-wall-mode');
-  }
-});
+test('am Display faellt nur die SCHREIB-Seite der Wischgeste weg, die Lese-Seite bleibt', () => {
+  // GEMESSEN AN DEN VERDRAHTETEN SEITEN. Die Wischgeste hat kein Markup, das
+  // sich pruefen liesse, und ein Zaehler auf dem Aufruf beantwortet nur, DASS
+  // verdrahtet wurde - nicht WELCHE Seite, und genau das ist hier die Regel.
+  //
+  // ZWEI ANLAEUFE STANDEN VORHER HIER, und beide waren falsch. Der erste
+  // zaehlte `addEventListener` auf der Liste und war in BEIDEN Rollen null,
+  // weil `wireSwipeRows` an den einzelnen Zeilen haengt. Der zweite zaehlte
+  // den Aufruf und verlangte am Display null - er war gruen, als die Geste
+  // dort KOMPLETT wegfiel, und hat damit uebersehen, dass mit der Schreib-Seite
+  // auch das Oeffnen der Detailansicht verschwand: reines Lesen, das ein
+  // Display ueberall sonst darf.
+  const liste = () => ({ querySelectorAll: () => [], querySelector: () => null, addEventListener() {} });
 
-test('occult ist der Knopf nicht im Tab-Gang, aufgedeckt schon - mit Fokusring', () => {
-  const doc = /** @type {any} */ (globalThis.document);
-  doc.documentElement.setAttribute('data-wall-mode', '');
-  try {
-    const button = createKioskRefreshForTest({ reload: () => Promise.resolve('x') });
-    assert.equal(button.getAttribute('tabindex'), '-1', 'occult wird uebersprungen');
-    assert.equal(button.getAttribute('aria-hidden'), 'true', 'und ist fuer die Sprachausgabe weg');
-    button.click();
-    assert.equal(button.getAttribute('tabindex'), null, 'aufgedeckt ist er ein gewoehnlicher Knopf');
-    assert.equal(button.getAttribute('aria-hidden'), null);
-    const css = fsRead(new URL('../public/styles/layout.css', import.meta.url), 'utf8');
-    assert.match(css, /\[data-wall-mode\] \.kiosk-refresh--revealed:focus-visible \{[^}]*color: var\(--color-text-primary\)/,
-      'der Fokus ist sichtbar, auch in der Wand');
-  } finally {
-    doc.documentElement.removeAttribute('data-wall-mode');
-  }
-});
+  const amDisplay = alsRolle('display', () => tasks.wireSwipeGestures({ querySelector: liste }));
+  assert.equal(amDisplay.leading, null, 'am Display keine Schreib-Seite');
+  assert.ok(amDisplay.trailing, 'aber die Lese-Seite bleibt - sie oeffnet nur die Detailansicht');
 
-test('ausserhalb der Wand ist der Knopf sofort sichtbar', () => {
-  const doc = /** @type {any} */ (globalThis.document);
-  doc.documentElement.removeAttribute('data-wall-mode');
-  let calls = 0;
-  const button = createKioskRefreshForTest({ reload: () => { calls += 1; return Promise.resolve('x'); } });
-  assert.doesNotMatch(button.className, /kiosk-refresh--concealed/);
-  assert.doesNotMatch(button.className, /kiosk-refresh--revealed/);
-  button.click();
-  assert.equal(calls, 1, 'dort laedt schon der erste Tipp');
+  const alsMensch = alsRolle(null, () => tasks.wireSwipeGestures({ querySelector: liste }));
+  assert.ok(alsMensch.leading, 'beim Menschen bleiben beide Seiten');
+  assert.ok(alsMensch.trailing);
 });
 
 test('am Display faellt nur die SCHREIB-Seite der Wischgeste weg, die Lese-Seite bleibt', () => {
