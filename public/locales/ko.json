@@ -39,6 +39,7 @@
         "yesterday": "어제",
         "skipToContent": "본문으로 건너뛰기",
         "reload": "새로고침",
+        "refreshInterface": "인터페이스 새로 고침",
         "errorOccurred": "문제가 발생했습니다.",
         "unexpectedError": "예기치 못한 오류가 발생했습니다.",
         "errorDetails": "기술 세부 정보",

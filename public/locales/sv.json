@@ -39,6 +39,7 @@
         "yesterday": "I går",
         "skipToContent": "Hoppa till innehållet",
         "reload": "Ladda om",
+        "refreshInterface": "Uppdatera gränssnittet",
         "errorOccurred": "Något gick fel.",
         "unexpectedError": "Ett oväntat fel inträffade.",
         "errorDetails": "Tekniska detaljer",

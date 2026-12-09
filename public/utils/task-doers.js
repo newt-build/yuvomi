@@ -1,0 +1,65 @@
+/**
+ * Modul: Wen ein Wandtablett fuer eine Aufgabe anbieten (und annehmen) darf
+ * Zweck: DIE EINE Regel fuer den Personen-Waehler am Kiosk (#1209). Sie steht
+ *        hier, weil sie an zwei Stellen gelesen wird - der Liste
+ *        (`pages/tasks.js`) und dem Detailblatt (`components/task-detail.js`) -,
+ *        und weil der Server dieselbe Reihenfolge prueft
+ *        (`displayAssigneeIds()` in `server/services/display-acting.js`). Zwei
+ *        Kopien derselben Reihenfolge liefen sonst genau dann auseinander,
+ *        wenn eine davon angefasst wird: die Anzeige boete eine Person an, die
+ *        Route antwortet mit 403, und „Alle abhaken" braeche mitten im Lauf ab.
+ *
+ * DIE REIHENFOLGE (Entscheidung des Eigentuemers, 2026-12-08):
+ *
+ *   1. Zugewiesene des VATERS - wer die grosse Aufgabe fuer Francesco
+ *      abschliessen darf, darf auch ihre Schritte abhaken.
+ *   2. Hat der Vater keine, die der ZEILE.
+ *   3. Hat keiner von beiden welche: leere Liste. Das heisst „niemand
+ *      zustaendig", und die Aufrufer lassen dann alle waehlbaren Menschen zu
+ *      (Aufgabe ohne Zustaendige gehoert allen) - Verhalten wie bisher.
+ *
+ * NICHT WEITER: hat die Quelle Zugewiesene, aber keiner davon darf am Geraet
+ * schreiben (`displayPeople` kommt vom Server schon auf `tasks: write`
+ * gefiltert), bleibt die Liste LEER. Dann steht der Zustand als Zeichen da
+ * statt eines Knopfes, der in eine 403 fuehrt.
+ *
+ * Abhaengigkeiten: keine (reine Funktionen, ohne DOM und ohne Zustand).
+ */
+
+/**
+ * Die Zugewiesenen einer Zeile, in den beiden Formen, die die API liefert:
+ * `assigned_users` (Objekte, Aufgaben) und `assigned_user_ids` (nur IDs,
+ * Unteraufgaben).
+ * @param {any} entry
+ * @returns {number[]}
+ */
+function assigneeIdsOf(entry) {
+  if (Array.isArray(entry?.assigned_users)) return entry.assigned_users.map((/** @type {any} */ person) => person.id);
+  if (Array.isArray(entry?.assigned_user_ids)) return entry.assigned_user_ids;
+  return [];
+}
+
+/**
+ * Die Zugewiesenen-IDs, die fuer diese Zeile zaehlen: Vater -> Zeile -> leer.
+ * @param {any} entry die Zeile (Aufgabe oder Unteraufgabe)
+ * @param {any} [parent] die Elternaufgabe, wenn `entry` eine Zeile ist
+ * @returns {number[]} leer = keine Zustaendigen (Aufrufer: alle zulassen)
+ */
+function displayAssigneeIds(entry, parent = null) {
+  const own = assigneeIdsOf(entry);
+  const fromParent = parent ? assigneeIdsOf(parent) : [];
+  return fromParent.length ? fromParent : own;
+}
+
+/**
+ * Die Menschen, die das Geraet fuer diese Zeile anbieten darf.
+ * @param {any[]} people `displayPeople` des Servers (`can_tick_off` gefiltert)
+ * @param {any} entry
+ * @param {any} [parent]
+ * @returns {any[]} leer, wenn die Zustaendigen am Geraet nicht schreiben duerfen
+ */
+export function eligibleDisplayDoers(people, entry, parent = null) {
+  const ids = displayAssigneeIds(entry, parent);
+  const waehlbar = (people ?? []).filter((/** @type {any} */ person) => person && person.id != null);
+  return ids.length ? waehlbar.filter((/** @type {any} */ person) => ids.includes(person.id)) : waehlbar;
+}

@@ -54,7 +54,7 @@ import { triggerPageFab, syncFabName, fabActionLabel } from '/utils/fab.js';
 import { hasLeaveGuard, mayLeave } from '/utils/leave-guard.js';
 import { createUpdateFlow, isUserBusy } from '/utils/app-update.js';
 import { startVersionWatch, onVersionState, reloadToLatest } from '/utils/app-version.js';
-import { createVersionBadge } from '/components/version-badge.js';
+import { createKioskRefresh } from '/components/kiosk-refresh.js';
 import { createStartHandoff } from '/utils/start-handoff.js';
 import { showSessionUnreachable, showPageUnreachable, isUnreachableFailure } from '/utils/session-unreachable.js';
 import { createOfflineSession } from '/utils/offline-session.js';
@@ -2210,18 +2210,18 @@ async function renderPage(route, previousPath = null, scrollTarget = 0, { signal
 /** Baut den Beobachter der Toast-Lage ab (#1160); je Shell-Aufbau einer. */
 let _stopToastPlacement = null;
 let _familyApps = null;
-// Abzeichen und Hinweis der Versionswache (utils/app-version.js). Beide haengen
-// an einem Knoten dieser Shell; ein neuer Aufbau meldet die alten Empfaenger ab.
-/** @type {(() => void) | null} */
-let _stopVersionBadge = null;
+// Der Hinweis der Versionswache (utils/app-version.js) haengt an einem Knoten
+// dieser Shell; ein neuer Aufbau meldet den alten Empfaenger ab.
 /** @type {(() => void) | null} */
 let _stopVersionNotice = null;
 
 /**
- * Der Hinweis "neue Fassung" fuer die normale App (der Kiosk hat sein
- * Abzeichen, components/version-badge.js). Er kommt aus der geteilten Wache,
- * die hier ihren einzigen Startpunkt hat; der Toast traegt den Knopf, der den
- * Service Worker aktualisiert (utils/app-version.js, reloadToLatest).
+ * Der Hinweis "neue Fassung" fuer JEDE Sitzung, auch am Kiosk. Er kommt aus
+ * der geteilten Wache, die hier ihren einzigen Startpunkt hat; der Toast traegt
+ * den Knopf, der den Service Worker aktualisiert (utils/app-version.js,
+ * reloadToLatest). Am Display ist er zusammen mit dem festen Aktualisieren-
+ * Knopf der einzige Weg zu einer neuen Fassung - die Fassungsnummer selbst
+ * steht seit 2026-12-09 nur noch in Einstellungen > System.
  */
 function watchVersionNotice() {
   if (_stopVersionNotice) return;
@@ -2244,8 +2244,6 @@ function watchVersionNotice() {
 function renderAppShell(container) {
   _familyApps?.destroy();
   _familyApps = null;
-  _stopVersionBadge?.();
-  _stopVersionBadge = null;
   // Gast und Display teilen sich die schmale Navigation: beide sind
   // Nicht-Mitglieder mit einer festen, kleinen Erlaubnis, und beide haben
   // nichts von Mehr-Menue, Suchleiste und System-Reihe. Was sie
@@ -2253,6 +2251,12 @@ function renderAppShell(container) {
   const isGuest = routerState.currentUser?.access_scope === 'split_guest';
   const isDisplayShell = routerState.currentUser?.access_scope === 'display';
   const isMinimalNav = isGuest || isDisplayShell;
+  // EINE MARKE FUER DIE GANZE SHELL, nicht fuer einen einzelnen Knopf (#1209,
+  // 2026-12-09): das Display hat eigene Regeln in layout.css (Aktualisieren-
+  // Knopf, groessere Trefferflaeche der Toast-Aktion). Sie haengt am Dokument,
+  // damit ein Shell-Neuaufbau (Sprachwechsel, Login) sie mit umschaltet.
+  if (isDisplayShell) document.documentElement.setAttribute('data-display-shell', '');
+  else document.documentElement.removeAttribute('data-display-shell');
   const skipLink = document.createElement('a');
   skipLink.href = '#main-content';
   skipLink.className = 'sr-only';
@@ -2660,14 +2664,16 @@ function renderAppShell(container) {
   if (backdrop)   shellNodes.push(backdrop);
   if (moreSheet)  shellNodes.push(moreSheet);
   shellNodes.push(searchOverlay, routeAnnouncer);
-  // Am Kiosk steht die geladene Fassung dauerhaft in der Ecke; sie wird der
-  // Knopf, sobald eine neue ausgeliefert wird. Die normale App zeigt sie im
-  // Blatt System und meldet die neue Fassung als Toast (watchVersionNotice).
-  if (isDisplayShell) {
-    const badge = createVersionBadge();
-    _stopVersionBadge = badge.stop;
-    shellNodes.push(badge.element);
-  }
+  // DIE FASSUNGSNUMMER STEHT NUR NOCH IN DEN EINSTELLUNGEN (Entscheidung des
+  // Eigentuemers, 2026-12-09): Einstellungen > System nennt sie bereits. Am
+  // Kiosk wiederholte das Abzeichen in der Ecke bei jedem Blick dieselbe Zahl.
+  // Was bleibt, ist der eine Knopf, den ein Geraet ohne Tastatur braucht: die
+  // Oberflaeche neu laden, auch ohne Meldung einer neuen Fassung (unten).
+  // Die normale App meldet eine neue Fassung weiter als Toast.
+  //
+  // Der Knopf, der eine alte Shell ersetzt, steht am Kiosk immer da (unten in
+  // der Ecke, layout.css). Beide Wege rufen dieselbe Funktion.
+  if (isDisplayShell) shellNodes.push(createKioskRefresh());
   container.replaceChildren(...shellNodes);
   // Ein Start, eine Wache: startVersionWatch() ist idempotent, ein zweiter
   // Shell-Aufbau (Sprachwechsel, Login) wirft sie nicht erneut an.

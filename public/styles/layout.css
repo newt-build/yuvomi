@@ -704,6 +704,15 @@ html:active-view-transition-type(region-fade)::view-transition-new(region-swap) 
   --fab-tail: var(--fab-safe-zone);
 }
 
+/* AM KIOSK STEHT DER AKTUALISIEREN-KNOPF IN DERSELBEN ECKE (2026-12-09): auch
+ * ohne FAB haelt die Seite denselben Freiraum frei. Ab 1024px gibt es keine
+ * untere Leiste, die den Knopf ohnehin freihielte - ohne diesen Nachlauf
+ * scrollte die letzte Zeile unter ihm durch. Dieselbe Variable, kein zweiter
+ * Mechanismus. */
+html[data-display-shell] .app-shell {
+  --fab-tail: var(--fab-safe-zone);
+}
+
 /* ── UND DER DRITTE FIXIERTE KÖRPER: DER INSTALL-BANNER ──
  *
  * FAB und Sammelaktions-Pille bekamen ihren Nachlauf, der Banner nie - obwohl
@@ -10809,6 +10818,18 @@ html:has(.search-overlay--visible) .bulk-pill-layer {
   opacity: 0.85;
 }
 
+/* AM KIOSK IST DIE TOAST-AKTION EIN VOLLES ZIEL (2026-12-09). Die Ruecknahme
+ * im Toast bleibt ueberall sonst eine Fussnote (28px hoch, mit unsichtbarem
+ * Saum); auf einem Touchpanel ohne Tastatur ist "Aggiorna" aber der einzige
+ * Weg zu einer neuen Fassung, wenn die Meldung erscheint. 44px aus
+ * `--target-base`, seitlich dieselbe Kapsel. */
+html[data-display-shell] .toast__undo {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-base);
+  padding-inline: var(--space-3);
+}
+
 .toast__undo:hover {
   opacity: 1;
 }
@@ -12541,82 +12562,84 @@ p.field-hint--warn svg {
 }
 
 /* --------------------------------------------------------
- * Versionsabzeichen am Kiosk (Family-Fork)
+ * Aktualisieren-Knopf am Kiosk (Family-Fork, 2026-12-09)
  *
- * Der Eigentuemer muss ohne Menue sehen, welche Fassung gerade laeuft, und
- * eine alte Fassung mit EINEM Tipp ersetzen koennen - das Tablet haengt an der
- * Wand und wird tagelang nicht von Hand neu geladen. Das Abzeichen steht
- * deshalb in der Ecke, klein und ohne Fokus zu stehlen; erst wenn eine neue
- * Fassung ausgeliefert wird, wird es zur Flaeche mit Knopf (rot/akzentuiert,
- * zwei Meter lesbar). Deutsch/Italienisch kommt aus den vorhandenen
- * Schluesseln der Sprache, kein eigener Text hier.
+ * Ein Wandtablett hat keine Tastatur. Ohne einen Knopf auf dem Schirm gibt es
+ * keinen Weg, eine haengende alte Oberflaeche zu ersetzen - und genau das ist
+ * der Alltag: die UI *wirkt* alt, und niemand weiss, ob eine neue Fassung
+ * ausgeliefert wurde. Der Knopf steht deshalb IMMER da, nicht nur bei
+ * gemeldeter neuer Fassung (die Meldung bleibt daneben bestehen).
+ *
+ * WO ER STEHT: in der Ecke, in der sonst der page-fab sitzt. Am Kiosk ist der
+ * FAB nie da (alle Module sind dort nur lesbar), und die Kapsel der unteren
+ * Leiste haelt genau diesen Platz ueber `padding-inline-end` frei. Klein und
+ * leise (Opazitaet 0.55, volle erst bei Hover/Fokus/Druck), Trefferflaeche
+ * 44x44 aus `--target-base` - kein Ziel, das man beim Wischen trifft.
+ *
+ * Den Text traegt nur `aria-label`/`title` aus i18n; sichtbar ist das Zeichen.
  * -------------------------------------------------------- */
-.version-badge {
+.kiosk-refresh {
   position: fixed;
-  /* OBEN RECHTS: unten links steht die Seitenleiste (Konto), unten rechts der
-   * Fuss der Wand (Ausstieg, Timer) und die Toast-Spalte. Oben rechts ist die
-   * ruhige Ecke - im Wand-Modus steht dort nur die Uhr links. */
-  inset-inline-end: max(var(--space-3), env(safe-area-inset-right, 0px));
-  inset-block-start: calc(var(--safe-area-inset-top) + var(--space-2));
-  z-index: calc(var(--z-nav) + 1);
+  bottom: var(--fab-offset-bottom);
+  inset-inline-end: var(--space-4);
+  z-index: calc(var(--z-nav) - 1);
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  max-inline-size: min(90vw, 32rem);
-  padding: var(--space-1) var(--space-3);
+  justify-content: center;
+  inline-size: var(--target-base);
+  block-size: var(--target-base);
+  padding: 0;
   border: 1px solid var(--glass-border-subtle);
   border-radius: var(--radius-full);
   background: var(--glass-bg-capsule);
-  color: var(--color-text-tertiary);
-  font-size: var(--type-caption);
-  line-height: 1.2;
-  /* Die Flaeche nimmt keinen Tipp; nur der Knopf im Update-Fall tut es. */
-  pointer-events: none;
-  opacity: 0.72;
-  transition: opacity var(--transition-fast), background var(--transition-fast);
-}
-
-/* Die globale [hidden]-Regel in reset.css blendet aus; hier wird nur die
- * Anzeige ART gesetzt, und zwar erst, wenn das Attribut fehlt - sonst schluege
- * diese Regel die globale (test:hidden-cascade). */
-.version-badge:not([hidden]) {
-  display: inline-flex;
-}
-
-.version-badge__code {
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-
-.version-badge--update {
-  padding-inline-end: var(--space-1);
-  background: var(--color-surface);
-  border-color: var(--color-accent);
+  /* KEIN AUSBLENDEN DES ZEICHENS: Opazitaet 0.55 nahm auch dem Glyph Kontrast
+   * (gemessen unter 3:1 fuer ein Bedienelement). Zurueckhaltend ist hier die
+   * GROESSE und das Material, nicht die Unsichtbarkeit - der Knopf muss als
+   * Ziel erkennbar sein. */
   color: var(--color-text-secondary);
-  opacity: 1;
-  box-shadow: var(--shadow-md);
-}
-
-.version-badge__reload {
-  pointer-events: auto;
-  min-block-size: var(--target-base);
-  padding-inline: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-ink-on-vivid);
-  font: inherit;
-  font-weight: var(--font-weight-semibold);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--duration-2xs) var(--ease-out);
 }
 
+.kiosk-refresh:hover,
+.kiosk-refresh:focus-visible,
+.kiosk-refresh--busy {
+  background: var(--color-surface-2);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
 
-.version-badge--busy .version-badge__reload {
-  opacity: 0.6;
+.kiosk-refresh:active {
+  transform: scale(var(--press-scale-sm));
+}
+
+.kiosk-refresh:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.kiosk-refresh--busy {
   cursor: progress;
 }
 
+/* Unter 1024px schwebt die Kapsel der unteren Leiste; der Knopf rueckt in
+ * ihren freigehaltenen FAB-Platz (dieselbe Geometrie wie `.page-fab`). */
+@media (max-width: 1023px) {
+  .kiosk-refresh {
+    inset-inline-end: calc(var(--nav-capsule-inset) + var(--nav-fab-inset));
+    z-index: calc(var(--z-nav) + 1);
+  }
+}
+
+/* Die Wand ist eine Anzeige, kein Kiosk: dort tritt die Shell ab, und mit ihr
+ * der Knopf. */
+[data-wall-mode] .kiosk-refresh {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .version-badge {
+  .kiosk-refresh {
     transition: none;
   }
 }

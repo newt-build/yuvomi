@@ -49,6 +49,7 @@
         "yesterday": "Gestern",
         "skipToContent": "Zum Inhalt springen",
         "reload": "Neu laden",
+        "refreshInterface": "Oberfläche aktualisieren",
         "errorOccurred": "Etwas ist schiefgelaufen.",
         "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten.",
         "errorDetails": "Technische Details",

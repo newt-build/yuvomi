@@ -140,7 +140,25 @@ class MiniElement {
    * Rechten weglassen soll. Ohne diese Spur liefe so eine Zusicherung ins
    * Leere - `assert.equal(knoten.listener, undefined)` waere immer wahr.
    */
-  addEventListener(typ) { this.listener = typ; }
+  /** @param {string} typ @param {Function} [fn] */
+  addEventListener(typ, fn) {
+    this.listener = typ;
+    // Der Handler wird zusaetzlich GEMERKT, damit ein Test klicken kann. Die
+    // bestehenden Suiten fragen nur `listener` (ob ueberhaupt verdrahtet
+    // wurde) - das bleibt unveraendert.
+    if (typeof fn === 'function') {
+      if (!this.listeners) this.listeners = new Map();
+      this.listeners.set(typ, fn);
+    }
+  }
+  /**
+   * Loest den gemerkten `click`-Handler aus und gibt sein Ergebnis zurueck
+   * (asynchrone Handler lassen sich damit awaiten).
+   * @returns {any}
+   */
+  click() {
+    return this.listeners?.get('click')?.({ target: this, currentTarget: this });
+  }
   removeEventListener() {}
   querySelector() { return null; }
   querySelectorAll() { return []; }

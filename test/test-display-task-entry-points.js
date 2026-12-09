@@ -50,6 +50,30 @@ const AUFGABE = {
   subtask_total: 1, subtask_done: 0,
 };
 
+/** @type {any} */
+const detailAny = detail;
+/** @type {any} */
+const globalAny = globalThis;
+
+const DETAIL_TASK = () => ({
+  id: 7, title: 'Zaehne putzen', status: 'open', category: 'household',
+  visibility: 'all', created_by: 1, locked: 0, archived_at: null,
+  assigned_users: [], subtasks: [
+    { id: 71, title: 'Teller', status: 'open', assigned_user_ids: [] },
+    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [] },
+  ],
+});
+
+/** @param {any} action */
+const actionId = (action) => action.id;
+
+/** `tasks: read` - der Stand, den ein Wandtablett aus DISPLAY_SCOPES hat.
+ *  @param {() => any} fn */
+function mitLeserecht(fn) {
+  setPermissions({ admin: false, modules: { tasks: 'read' }, widgets: {}, capabilities: {} });
+  try { return fn(); } finally { clearPermissions(); }
+}
+
 /** Die Seite in eine Rolle versetzen und danach sauber zuruecklassen. */
 function alsRolle(scope, fn) {
   const vorher = tasks.state.user;
@@ -108,53 +132,243 @@ test('die Teilaufgabe behaelt beim Menschen ihren Haken und bekommt am Display e
   assert.match(label, /Teller: tasks\.status/, `sie nennt den Zustand, war: ${label}`);
 });
 
-test('am Display bietet der Waehler nur die Zugewiesenen an', () => {
-  // FASE 2 (2026-11-19): hat die Zeile Zugewiesene, ist die Zuweisung die
-  // Zustaendigkeit. Der Waehler zeigt nur sie; die Regel selbst haelt der
-  // Server (test:display-actions), hier steht die ANZEIGE.
-  const zugewiesen = {
+test('am Display folgt der Waehler dem Zugewiesenen des VATERS', () => {
+  // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-08): wer die grosse Aufgabe fuer
+  // Francesco abschliessen darf, darf auch ihre Schritte abhaken. Die
+  // Zuweisung der Zeile ist der RUECKFALL, nicht die erste Frage. Reihenfolge:
+  // Vater -> Zeile -> alle (Aufgabe ohne Zustaendige gehoert allen).
+  const menschen = [
+    { id: 11, display_name: 'Lea' },
+    { id: 12, display_name: 'Max' },
+    { id: 13, display_name: 'Ada' },
+  ];
+  /** @param {any[]} vater @param {any[]} zeile @returns {any} */
+  const karte = (vater, zeile) => ({
     ...AUFGABE,
-    assigned_users: [{ id: 11, display_name: 'Lea' }],
-    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [11] }],
-  };
-  const html = alsRolleMitLeuten('display',
-    [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }],
-    () => tasks.renderTaskCard(zugewiesen));
-  assert.match(html, /data-action="pick-doer" data-id="11"/, 'Lea steht in der Auswahl');
-  assert.ok(!html.includes('data-action="pick-doer" data-id="12"'),
-    'Max nicht - die Aufgabe ist Lea zugewiesen');
-  assert.match(html, /data-action="pick-subtask-doer" data-id="11"/, 'die Zeile ebenso');
-  assert.ok(!html.includes('data-action="pick-subtask-doer" data-id="12"'),
-    'und die Unteraufgabe fragt nach IHRER Zuweisung, nicht nach der des Vaters');
+    assigned_users: vater.map((/** @type {any} */ id) => ({ id, display_name: `P${id}` })),
+    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: zeile }],
+  });
+  /** @param {any} task */
+  const html = (task) => alsRolleMitLeuten('display', menschen, () => tasks.renderTaskCard(task));
 
-  // Weicht die Zuweisung der Unteraufgabe von der der Aufgabe ab, gewinnt die
-  // Zeile: sie ist die, an der getippt wird.
-  const eigeneZeile = {
-    ...zugewiesen,
-    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [12] }],
-  };
-  const htmlZeile = alsRolleMitLeuten('display',
-    [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }],
-    () => tasks.renderTaskCard(eigeneZeile));
-  assert.match(htmlZeile, /data-action="pick-subtask-doer" data-id="12"/);
-  assert.ok(!htmlZeile.includes('data-action="pick-subtask-doer" data-id="11"'));
+  // 1. Vater an EINE Person; die Zeile traegt eine ANDERE - der Vater gewinnt.
+  const eins = html(karte([11], [12]));
+  assert.match(eins, /data-action="pick-subtask-doer" data-id="11"/, 'Lea (Vater) steht in der Auswahl');
+  assert.ok(!eins.includes('data-action="pick-subtask-doer" data-id="12"'),
+    'Max (Zeile) nicht - die Zustaendigkeit steht am Vater');
+  assert.ok(!eins.includes('data-action="pick-subtask-doer" data-id="13"'));
 
-  // Kein Zugewiesener mit Schreibrecht: der Waehler faellt weg, der Zustand
-  // bleibt - am Display und an der Zeile.
-  const niemand = {
-    ...zugewiesen,
-    assigned_users: [{ id: 99, display_name: 'Gast' }],
-    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: [99] }],
+  // 2. Vater an ZWEI Personen - beide stehen da.
+  const zwei = html(karte([11, 12], [13]));
+  assert.match(zwei, /data-action="pick-subtask-doer" data-id="11"/);
+  assert.match(zwei, /data-action="pick-subtask-doer" data-id="12"/);
+  assert.ok(!zwei.includes('data-action="pick-subtask-doer" data-id="13"'));
+
+  // 3. Vater OHNE Zugewiesene - Rueckfall auf die Zeile.
+  const rueckfall = html(karte([], [13]));
+  assert.match(rueckfall, /data-action="pick-subtask-doer" data-id="13"/);
+  assert.ok(!rueckfall.includes('data-action="pick-subtask-doer" data-id="11"'));
+
+  // 4. Keiner von beiden - alle waehlbaren Menschen (Verhalten wie bisher).
+  const alle = html(karte([], []));
+  for (const id of [11, 12, 13]) {
+    assert.match(alle, new RegExp(`data-action="pick-subtask-doer" data-id="${id}"`),
+      `ohne Zustaendige bleibt die ganze Liste (${id})`);
+  }
+
+  // 5. Zugewiesen, aber am Geraet NICHT waehlbar (kein tasks: write): der
+  //    Waehler faellt weg, der Zustand bleibt - und NICHT die ganze Familie.
+  const niemand = html(karte([99], []));
+  assert.ok(!niemand.includes('data-action="pick-subtask-doer"'),
+    'niemand Waehlbares: kein Waehler an der Zeile');
+  assert.match(niemand, /subtask-item__checkbox--static/, 'die Zeile nennt den Zustand');
+  assert.ok(!niemand.includes('data-action="pick-doer"'), 'auch am Vater keiner');
+});
+
+test('das Detailblatt folgt derselben Reihenfolge (Vater, Zeile, alle)', () => {
+  const people = [
+    { id: 11, display_name: 'Lea' },
+    { id: 12, display_name: 'Max' },
+    { id: 13, display_name: 'Ada' },
+  ];
+  const ctx = () => ({
+    displayMode: true, displayPeople: people, users: [], currentUserId: 1,
+    isAdmin: false, categories: [], container: null, onChanged: () => {},
+  });
+  /** @param {any[]} vater @param {any[]} zeile @returns {any} */
+  const werkzeug = (vater, zeile) => ({
+    ...DETAIL_TASK(),
+    assigned_users: vater.map((/** @type {any} */ id) => ({ id, display_name: `P${id}` })),
+    subtasks: [{ id: 71, title: 'Teller', status: 'open', assigned_user_ids: zeile }],
+  });
+  /** Die Personen-Eintraege des Panels, in Reihenfolge.
+   *  @param {any} panel @returns {string[]} */
+  const ids = (panel) => panel.childNodes
+    .filter((/** @type {any} */ node) => node.tagName === 'button')
+    .map((/** @type {any} */ node) => node.dataset.id);
+
+  // 1. Vater an einer Person, Zeile an einer anderen: Vater gewinnt.
+  const eins = detailAny.subtaskListNode(werkzeug([11], [12]), ctx());
+  assert.deepEqual(ids(eins.childNodes[1]), ['11']);
+  // Und das Menue des VATERS selbst folgt der eigenen Zuweisung.
+  assert.deepEqual(detailAny.doerChoices(werkzeug([11], [12]), ctx(), false).map((/** @type {any} */ p) => p.id), [11]);
+
+  // 2. Vater an zwei.
+  const zwei = detailAny.subtaskListNode(werkzeug([11, 12], [13]), ctx());
+  assert.deepEqual(ids(zwei.childNodes[1]), ['11', '12']);
+
+  // 3. Vater ohne: Rueckfall auf die Zeile.
+  const rueckfall = detailAny.subtaskListNode(werkzeug([], [13]), ctx());
+  assert.deepEqual(ids(rueckfall.childNodes[1]), ['13']);
+
+  // 4. Keiner: alle.
+  const alle = detailAny.subtaskListNode(werkzeug([], []), ctx());
+  assert.deepEqual(ids(alle.childNodes[1]), ['11', '12', '13']);
+
+  // 5. Zugewiesen, aber nicht waehlbar: Zustandszeichen, kein Panel.
+  const niemand = detailAny.subtaskListNode(werkzeug([99], []), ctx());
+  assert.equal(niemand.childNodes.length, 1, 'kein Panel ohne waehlbare Person');
+  assert.equal(niemand.childNodes[0].tagName, 'span');
+  assert.equal(detailAny.doerChoices(werkzeug([99], []), ctx(), false).length, 0);
+});
+
+test('la spunta della sottoattività compare SUBITO, senza chiudere il foglio', async () => {
+  // ENTSCHEIDUNG DES EIGENTUEMERS (2026-12-08): der Waehler schrieb und rief
+  // `ctx.onChanged()`, aber die ZEILE im Blatt blieb offen, bis jemand die
+  // Seite neu lud. Gemalt wird optimistisch (wie toggleSubtaskStatus), mit
+  // Ruecknahme bei einer Absage des Servers.
+  const task = /** @type {any} */ (DETAIL_TASK());
+  // WIE DIE ANTWORT VON `GET /tasks/:id`: `subtasks`, aber KEINE Zaehler. Ein
+  // optimistischer Zaehler startete hier frueher bei `1/undefined` (Review).
+  assert.equal(task.subtask_total, undefined, 'Vorbedingung: die Antwort nennt keinen Zaehler');
+  assert.equal(task.subtask_done, undefined);
+  /** @type {any[]} */
+  const calls = [];
+  globalAny.__apiStub = {
+    patch: (/** @type {string} */ path, /** @type {any} */ body) => new Promise((resolve, reject) => {
+      calls.push({ path, body, resolve, reject });
+    }),
   };
-  const htmlNiemand = alsRolleMitLeuten('display',
-    [{ id: 11, display_name: 'Lea' }],
-    () => tasks.renderTaskCard(niemand));
-  assert.ok(!htmlNiemand.includes('data-action="pick-doer"'),
-    'niemand Waehlbares: kein Waehler an der Aufgabe');
-  assert.ok(!htmlNiemand.includes('data-action="pick-subtask-doer"'),
-    'und keiner an der Zeile');
-  assert.match(htmlNiemand, /task-status-btn--static/, 'der Zustandskreis steht trotzdem da');
-  assert.match(htmlNiemand, /subtask-item__checkbox--static/);
+  /** @type {any[]} */
+  const toasts = [];
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  let changed = 0;
+  const ctx = {
+    displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }], users: [],
+    currentUserId: 1, isAdmin: false, categories: [], container: null,
+    onChanged: async () => { changed += 1; },
+  };
+
+  try {
+    const wrap = detailAny.subtaskListNode(task, ctx);
+    const row = wrap.childNodes[0];
+    const panel = wrap.childNodes[1];
+    /** @param {any} node */
+    const istPerson = (node) => node.dataset?.id === '11';
+    const item = panel.childNodes.find(istPerson);
+    const pending = item.click();
+
+    // VOR der Antwort des Servers: die Zeile ist erledigt, der Zaehler steht -
+    // und zwar aus den ZEILEN abgeleitet (2 Zeilen, beide erledigt), nicht aus
+    // einem Feld, das diese Antwort nicht kennt.
+    assert.match(row.className, /detail-subtask--done/, 'die Zeile ist sofort erledigt gemalt');
+    assert.match(row.className, /detail-subtask--static/, 'und keine Handlung mehr');
+    assert.equal(row.getAttribute('role'), 'img');
+    assert.equal(row.disabled, true, 'kein zweiter Tipp auf dieselbe Zeile');
+    assert.equal(task.subtasks[0].status, 'done', 'der lokale Stand folgt');
+    assert.equal(task.subtask_total, 2, 'das Total kommt aus den Zeilen');
+    assert.equal(task.subtask_done, 2, 'und die Erledigten ebenso (kein 1/undefined)');
+
+    calls[0].resolve({ data: { id: 71, status: 'done' } });
+    await pending;
+
+    assert.equal(changed, 1, 'ctx.onChanged() riconcilia, es annulliert die Spunta nicht');
+    assert.equal(calls[0].path, '/tasks/71/status');
+    assert.deepEqual(calls[0].body, { status: 'done', done_by_user_id: 11 });
+    assert.match(row.className, /detail-subtask--done/, 'nach dem Erfolg bleibt sie erledigt');
+    assert.equal(task.subtasks[0].status, 'done');
+    assert.equal(toasts.length, 1, 'eine Quittung, kein zweiter Toast');
+    assert.match(String(toasts[0].message), /tasks\.doneByToast/, 'die Quittung nennt die Person');
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+  }
+});
+
+test('una sottoattività rifiutata dal server torna indietro', async () => {
+  const task = /** @type {any} */ (DETAIL_TASK());
+  task.subtask_total = 2;
+  task.subtask_done = 1;
+  /** @type {any[]} */
+  const calls = [];
+  globalAny.__apiStub = {
+    patch: (/** @type {string} */ path, /** @type {any} */ body) => new Promise((resolve, reject) => {
+      calls.push({ path, body, resolve, reject });
+    }),
+  };
+  /** @type {any[]} */
+  const toasts = [];
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  let changed = 0;
+  const ctx = {
+    displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }], users: [],
+    currentUserId: 1, isAdmin: false, categories: [], container: null,
+    onChanged: async () => { changed += 1; },
+  };
+  try {
+    const wrap = detailAny.subtaskListNode(task, ctx);
+    const row = wrap.childNodes[0];
+    const panel = wrap.childNodes[1];
+    /** @param {any} node */
+    const istPerson = (node) => node.dataset?.id === '11';
+    const pending = panel.childNodes.find(istPerson).click();
+    calls[0].reject(Object.assign(new Error('nope'), { status: 403 }));
+    await pending;
+
+    assert.doesNotMatch(row.className, /detail-subtask--done/, 'die Zeile ist wieder offen');
+    assert.equal(row.getAttribute('role'), null);
+    assert.equal(row.disabled, false);
+    assert.equal(task.subtasks[0].status, 'open');
+    assert.equal(task.subtask_done, 1, 'der Zaehler steht wieder auf 1');
+    assert.equal(changed, 0, 'kein Nachladen fuer einen Schreibversuch, der nicht stattfand');
+    assert.equal(toasts.at(-1)?.tone, 'danger');
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+  }
+});
+
+test('il comando di aggiornamento del kiosk riusa reloadToLatest', async () => {
+  const { createKioskRefresh } = await import('../public/components/kiosk-refresh.js');
+  let calls = 0;
+  /** @type {any} */
+  let release = null;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const button = createKioskRefresh({ reload: () => { calls += 1; return pending; } });
+
+  assert.equal(button.id, 'kiosk-refresh');
+  assert.equal(button.className, 'kiosk-refresh');
+  assert.equal(button.getAttribute('aria-label'), 'common.refreshInterface',
+    'Beschriftung aus i18n, nicht getippt');
+  assert.equal(button.getAttribute('title'), 'common.refreshInterface');
+  const icon = Array.from(button.childNodes).find((/** @type {any} */ node) => node.tagName === 'i');
+  assert.equal(/** @type {any} */ (icon)?.dataset.lucide, 'refresh-cw');
+
+  const first = button.click();
+  assert.equal(calls, 1, 'ein Tipp loest genau einen Reload-Weg aus');
+  assert.match(button.className, /kiosk-refresh--busy/);
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  // Ein zweiter Tipp waehrend des Ladens ist kein zweiter Reload.
+  button.click();
+  assert.equal(calls, 1);
+
+  release('reloaded');
+  await first;
+  assert.doesNotMatch(button.className, /kiosk-refresh--busy/,
+    'bleibt der Reload aus, wird der Knopf wieder benutzbar');
+  assert.equal(button.getAttribute('aria-busy'), null);
 });
 
 test('am Display faellt nur die SCHREIB-Seite der Wischgeste weg, die Lese-Seite bleibt', () => {
@@ -383,30 +597,6 @@ test('der Seitenaufbau von Aufgaben und Kalender uebergeht am Display ein gespei
 // ganz leer. Ein Tipp am Kiosk tat nichts.
 // --------------------------------------------------------
 
-/** @type {any} */
-const detailAny = detail;
-/** @type {any} */
-const globalAny = globalThis;
-
-const DETAIL_TASK = () => ({
-  id: 7, title: 'Zaehne putzen', status: 'open', category: 'household',
-  visibility: 'all', created_by: 1, locked: 0, archived_at: null,
-  assigned_users: [], subtasks: [
-    { id: 71, title: 'Teller', status: 'open', assigned_user_ids: [] },
-    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [] },
-  ],
-});
-
-/** @param {any} action */
-const actionId = (action) => action.id;
-
-/** `tasks: read` - der Stand, den ein Wandtablett aus DISPLAY_SCOPES hat.
- *  @param {() => any} fn */
-function mitLeserecht(fn) {
-  setPermissions({ admin: false, modules: { tasks: 'read' }, widgets: {}, capabilities: {} });
-  try { return fn(); } finally { clearPermissions(); }
-}
-
 test('das Detailblatt am Tablett gibt der Teilaufgabe ihre Personenwahl', () => {
   const people = [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }];
   mitLeserecht(() => {
@@ -580,4 +770,289 @@ test('von der Uebersicht geoeffnet bleibt ein Display ein Display', async () => 
   assert.ok(ids.includes('task-detail-done-by'),
     `von der Uebersicht geoeffnet fehlt der Personenwaehler, gefunden: ${ids.join(', ')}`);
   assert.ok(!ids.includes('task-detail-finish'), 'kein Statusknopf ohne Person');
+});
+
+test('una vista che non si aggiorna NON annulla la spunta', async () => {
+  // REVIEW (2026-12-09): l'espressione stava in un solo try; un `onChanged`
+  // respinto faceva tornare la riga «aperta» pur essendo il PATCH riuscito, e
+  // due toast si contraddicevano. Ora: errore di scrittura = rollback; errore
+  // di aggiornamento vista = avviso, spunta resta.
+  const task = /** @type {any} */ (DETAIL_TASK());
+  /** @type {any[]} */
+  const calls = [];
+  globalAny.__apiStub = {
+    patch: (/** @type {any} */ path, /** @type {any} */ body) => {
+      calls.push({ path, body });
+      return Promise.resolve({ data: { id: 71, status: 'done' } });
+    },
+  };
+  /** @type {any[]} */
+  const toasts = [];
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  const vorherWarn = console.warn;
+  console.warn = () => {};
+  const ctx = {
+    displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }], users: [],
+    currentUserId: 1, isAdmin: false, categories: [], container: null,
+    onChanged: async () => { throw new Error('rete'); },
+  };
+  try {
+    const wrap = detailAny.subtaskListNode(task, ctx);
+    const row = wrap.childNodes[0];
+    const panel = wrap.childNodes[1];
+    /** @param {any} node */
+    const istPerson = (node) => node.dataset?.id === '11';
+    await panel.childNodes.find(istPerson).click();
+
+    assert.equal(calls.length, 1, 'il PATCH e stato fatto una volta');
+    assert.match(row.className, /detail-subtask--done/, 'la spunta RESTA: il server l ha accettata');
+    assert.equal(task.subtasks[0].status, 'done');
+    assert.equal(toasts.length, 2, 'la quittanza + un avviso, non due errori');
+    assert.match(String(toasts[0].message), /tasks\.doneByToast/);
+    assert.equal(toasts[1].tone, 'warning', 'aggiornamento vista = avviso, non errore');
+    assert.match(String(toasts[1].message), /common\.savedReloadFailed/);
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+    console.warn = vorherWarn;
+  }
+});
+
+test('la lista dipinge il RING della riga, non la voce nascosta del popover', () => {
+  // REVIEW (2026-12-09): `[data-action="pick-subtask-doer"]` findet den
+  // verborgenen Menueeintrag (der sichtbare Knopf traegt kein data-action), und
+  // „der erste span" konnte Prioritaet oder Faelligkeit sein. Beides gemessen:
+  // hier stehen absichtlich ein Priority-span VOR dem Zaehler und der
+  // Menueeintrag VOR dem Ring im Baum.
+  const doc = /** @type {any} */ (globalThis.document);
+  const card = doc.createElement('div');
+  card.className = 'task-card';
+  card.dataset.taskId = '7';
+  const meta = doc.createElement('div');
+  const prio = doc.createElement('span');
+  prio.className = 'priority-badge';
+  prio.textContent = 'hoch';
+  const count = doc.createElement('span');
+  count.className = 'subtask-toggle__count';
+  count.textContent = '1/2';
+  meta.append(prio, count);
+  card.appendChild(meta);
+
+  const item = doc.createElement('div');
+  item.className = 'subtask-item';
+  item.dataset.subtaskId = '71';
+  const menuItem = doc.createElement('button');
+  menuItem.className = 'popover-menu__item';
+  menuItem.dataset.action = 'pick-subtask-doer';
+  menuItem.dataset.id = '11';
+  const trigger = doc.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'subtask-item__checkbox check-ring check-ring--sm popover-menu__trigger';
+  trigger.setAttribute('popovertarget', 'subtask-doer-71');
+  item.append(menuItem, trigger);
+  card.appendChild(item);
+
+  // mini-dom hat keinen Selektor-Resolver; hier wird der Baum explizit
+  // verdrahtet, damit der Test die AUSWAHL misst und nicht einen Stub.
+  item.closest = (/** @type {string} */ sel) => (sel === '.task-card' ? card : null);
+  item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? trigger : null);
+  card.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-toggle__count' ? count : null);
+  const clicked = { closest: (/** @type {string} */ sel) => (sel === '.subtask-item' ? item : null) };
+
+  const state = /** @type {any} */ (tasks.state);
+  const vorherTasks = state.tasks;
+  const fakeTask = {
+    id: 7, subtask_total: 2, subtask_done: 1,
+    subtasks: [{ id: 71, title: 'Teller', status: 'open' }],
+  };
+  state.tasks = [fakeTask];
+  try {
+    const undo = tasks.paintSubtaskDone(clicked, 71, true);
+    assert.ok(undo, 'die Zeile wurde gemalt');
+    assert.match(trigger.className, /check-ring--done/, 'der sichtbare RING traegt die Spunta');
+    assert.match(trigger.className, /subtask-item__checkbox--static/);
+    assert.equal(menuItem.className, 'popover-menu__item', 'der Menueeintrag bleibt unberuehrt');
+    assert.match(item.className, /subtask-item--done/);
+    assert.equal(count.textContent, '2/2', 'der Zaehler, nicht die Prioritaet');
+    assert.equal(prio.textContent, 'hoch', 'die Prioritaet bleibt, wie sie war');
+    assert.equal(fakeTask.subtask_done, 2);
+
+    undo?.();
+    assert.doesNotMatch(trigger.className, /check-ring--done/);
+    assert.equal(count.textContent, '1/2');
+    assert.equal(fakeTask.subtask_done, 1);
+
+    // GUARD: ein Zustandszeichen (kein Knopf mit popovertarget) wird nie gemalt.
+    const staticTrigger = doc.createElement('span');
+    staticTrigger.className = 'subtask-item__checkbox popover-menu__trigger';
+    item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? staticTrigger : null);
+    assert.equal(tasks.paintSubtaskDone(clicked, 71, true), null,
+      'ohne offene Zeile gibt es nichts zu malen');
+  } finally {
+    state.tasks = vorherTasks;
+  }
+});
+
+test('das Aufklappen einer Zeile ueberlebt das Neuladen UND schlaegt die Vorgabe', () => {
+  // REVIEW (2026-12-09, zweiter Durchgang): nach dem Abhaken laedt die Liste neu
+  // und die eben aufgeklappte Karte fiel auf den Standard zurueck. Und mit
+  // „standardmaessig aufgeklappt" verschwand ein bewusstes ZUKLAPPEN in der
+  // naechsten Zeichnung. Der Zustand ist deshalb ein EXPLIZITER Wert je Zeile
+  // (`true`/`false`), der die Vorgabe schlaegt.
+  const state = /** @type {any} */ (tasks.state);
+  const vorher = {
+    tasks: state.tasks,
+    overrides: state.subtaskOpenOverrides,
+    byDefault: state.subtasksExpandedByDefault,
+  };
+  const task = {
+    id: 7, title: 'Zaehne', status: 'open', priority: 'none', category: 'household',
+    visibility: 'all', created_by: 1, subtask_total: 1, subtask_done: 0,
+    subtasks: [{ id: 71, title: 'Teller', status: 'open' }],
+  };
+  state.tasks = [task];
+  state.subtaskOpenOverrides = new Map();
+  state.subtasksExpandedByDefault = false;
+  try {
+    assert.doesNotMatch(tasks.renderTaskGroups([task], 'none'), /subtask-list--visible/,
+      'ohne Merker bleibt die Zeile zu');
+
+    // Vorgabe AUS, von Hand geoeffnet: bleibt offen (auch nach einem Neuladen).
+    state.subtaskOpenOverrides.set('7', true);
+    const offen = tasks.renderTaskGroups([task], 'none');
+    assert.match(offen, /subtask-list--visible/, 'mit Merker bleibt sie offen');
+    assert.match(offen, /aria-expanded="true"/);
+
+    // Vorgabe AN, von Hand GESCHLOSSEN: bleibt zu - das ist der neue Fall.
+    state.subtasksExpandedByDefault = true;
+    state.subtaskOpenOverrides.clear();
+    assert.match(tasks.renderTaskGroups([task], 'none'), /subtask-list--visible/,
+      'Vorbedingung: die Vorgabe oeffnet die Zeile');
+    state.subtaskOpenOverrides.set('7', false);
+    const zu = tasks.renderTaskGroups([task], 'none');
+    assert.doesNotMatch(zu, /subtask-list--visible/, 'der explizite Zustand schlaegt die Vorgabe');
+    assert.match(zu, /aria-expanded="false"/);
+  } finally {
+    state.tasks = vorher.tasks;
+    state.subtaskOpenOverrides = vorher.overrides;
+    state.subtasksExpandedByDefault = vorher.byDefault;
+  }
+});
+
+test('zwei schnelle Tipps auf dieselbe Zeile sind EINE Anfrage', async () => {
+  // REVIEW (2026-12-09, zweiter Durchgang): der Trigger blieb waehrend des
+  // PATCH bedienbar, die Sperre schuetzte nur die Malerei. Zwei Tipps mit einem
+  // Finger (am Kiosk der Normalfall) schrieben ZWEIMAL und der Zaehler sprang
+  // 0/3 -> 2/3. Die Sperre haengt jetzt an der ID der Zeile.
+  const doc = /** @type {any} */ (globalThis.document);
+  const card = doc.createElement('div');
+  card.className = 'task-card';
+  card.dataset.taskId = '7';
+  const count = doc.createElement('span');
+  count.className = 'subtask-toggle__count';
+  count.textContent = '0/3';
+  card.appendChild(count);
+  const item = doc.createElement('div');
+  item.className = 'subtask-item';
+  item.dataset.subtaskId = '71';
+  const trigger = doc.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'subtask-item__checkbox check-ring check-ring--sm popover-menu__trigger';
+  trigger.setAttribute('popovertarget', 'subtask-doer-71');
+  item.appendChild(trigger);
+  card.appendChild(item);
+  item.closest = (/** @type {string} */ sel) => (sel === '.task-card' ? card : null);
+  item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? trigger : null);
+  card.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-toggle__count' ? count : null);
+  const clicked = { closest: (/** @type {string} */ sel) => (sel === '.subtask-item' ? item : null) };
+
+  const state = /** @type {any} */ (tasks.state);
+  const vorher = state.tasks;
+  const fakeTask = {
+    id: 7, subtask_total: 3, subtask_done: 0,
+    subtasks: [{ id: 71, title: 'Teller', status: 'open' }],
+  };
+  state.tasks = [fakeTask];
+  /** @type {any[]} */
+  const calls = [];
+  /** @type {any} */
+  let resolvePatch = null;
+  globalAny.__apiStub = {
+    patch: (/** @type {any} */ path, /** @type {any} */ body) => new Promise((resolve) => {
+      calls.push({ path, body });
+      resolvePatch = resolve;
+    }),
+  };
+  /** @type {any[]} */
+  const toasts = [];
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  try {
+    const first = tasks.completeSubtaskFor(null, 71, 11, clicked);
+    const second = tasks.completeSubtaskFor(null, 71, 11, clicked);
+    assert.equal(calls.length, 1, 'der zweite Tipp oeffnet keine zweite Anfrage');
+    assert.equal(await second, undefined, 'der zweite Aufruf kehrt sofort zurueck');
+    assert.equal(count.textContent, '1/3', 'der Zaehler geht um EINS hoch');
+    assert.equal(fakeTask.subtask_done, 1);
+    assert.equal(trigger.disabled, true, 'der Ausloeser ist stumm, solange die Antwort aussteht');
+    assert.equal(trigger.getAttribute('popovertarget'), null, 'und oeffnet kein Menue mehr');
+    assert.equal(trigger.getAttribute('aria-disabled'), 'true');
+
+    resolvePatch({ data: { id: 71, status: 'done' } });
+    await first;
+    assert.equal(calls.length, 1, 'es bleibt bei einer Anfrage');
+    assert.equal(trigger.disabled, false, 'nach der Antwort ist der Ausloeser wieder bedienbar');
+    assert.equal(trigger.getAttribute('popovertarget'), 'subtask-doer-71');
+    assert.equal(toasts.length >= 1, true);
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+    state.tasks = vorher;
+  }
+});
+
+test('eine abgelehnte Zeile kehrt in IHREN Stand zurueck, nicht auf „offen"', async () => {
+  // REVIEW (2026-12-09, zweiter Durchgang): der Rueckweg setzte stur `open`.
+  // Eine Zeile, die schon `in_progress` war, stand danach als „zu tun" da.
+  const task = /** @type {any} */ (DETAIL_TASK());
+  task.subtasks = [{ id: 71, title: 'Teller', status: 'in_progress', assigned_user_ids: [] }];
+  task.subtask_total = 1;
+  task.subtask_done = 0;
+  /** @type {any[]} */
+  const calls = [];
+  globalAny.__apiStub = {
+    patch: (/** @type {any} */ path, /** @type {any} */ body) => new Promise((resolve, reject) => {
+      calls.push({ path, body, reject });
+    }),
+  };
+  /** @type {any[]} */
+  const toasts = [];
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = (/** @type {any} */ message, /** @type {any} */ tone) => toasts.push({ message, tone });
+  const ctx = {
+    displayMode: true, displayPeople: [{ id: 11, display_name: 'Lea' }], users: [],
+    currentUserId: 1, isAdmin: false, categories: [], container: null,
+    onChanged: async () => {},
+  };
+  try {
+    const wrap = detailAny.subtaskListNode(task, ctx);
+    const row = wrap.childNodes[0];
+    const panel = wrap.childNodes[1];
+    /** @param {any} node */
+    const istPerson = (node) => node.dataset?.id === '11';
+    const pending = panel.childNodes.find(istPerson).click();
+    calls[0].reject(Object.assign(new Error('no'), { status: 403 }));
+    await pending;
+
+    assert.equal(task.subtasks[0].status, 'in_progress', 'der Stand von vorher bleibt');
+    assert.equal(row.dataset.status, 'in_progress', 'die Zeile traegt wieder IHREN Stand');
+    assert.doesNotMatch(row.className, /detail-subtask--done/);
+    assert.equal(row.getAttribute('popovertarget'), 'detail-subtask-doer-71',
+      'und ist wieder der Personenwaehler');
+    assert.equal(toasts.at(-1)?.tone, 'danger');
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+  }
 });
