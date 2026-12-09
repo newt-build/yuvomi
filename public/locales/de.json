@@ -738,6 +738,7 @@
         "foreignSeriesDetail": "Dort abhaken, damit die Serie weiterläuft",
         "errorForeignSeries": "Diese Aufgabe wiederholt sich in einer anderen App. Hake sie dort ab, damit die Serie weiterläuft.",
         "errorUndoOther": "Nur wer den Haken gesetzt hat, kann ihn zurücknehmen - und nur, solange es derselbe Haken ist.",
+        "errorUndoMixed": "Dieser Haken lässt sich hier nicht zurücknehmen: auf der Zeile liegt Kredit, den dieser Haken nicht erzeugt hat.",
         "errorDisplayNotAssignee": "Diese Aufgabe ist jemand anderem zugewiesen. Am Wandtablett kann sie nur die zugewiesene Person abhaken."
     },
     "shopping": {

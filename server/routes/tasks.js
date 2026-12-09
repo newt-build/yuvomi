@@ -13,7 +13,7 @@ import { sendDocumentDeletionConflict } from '../services/document-deletion-lock
 import { assertDocumentLinkTargetsAvailable, documentViewer, sendDocumentLinkRefusal } from '../services/document-links.js';
 import { intentionsForTasks } from '../services/intentions.js';
 import { nextDueAfterCompletion } from '../services/recurrence.js';
-import { syncTaskRewards, seriesOfTask } from '../services/rewards.js';
+import { syncTaskRewards, seriesOfTask, undividedKioskCredit } from '../services/rewards.js';
 import {
   isRotationMode, pickRotationTarget, nextRotationEntry, setRotation, carryRotation,
   rotationPoolRows, mergeRotationPool,
@@ -2247,7 +2247,7 @@ function displayStatusGate(req, prev, status, db) {
       return { deny: { status: 400, body: { error: 'An undo must name the completion it is undoing.', code: 400, reason: 'display_undo_receipt' } } };
     }
     const last = /** @type {any} */ (db.prepare(`
-      SELECT id, done_by_user_id, COALESCE(done_by_user_id, user_id) AS actor_id
+      SELECT id, done_by_user_id, completed_at, COALESCE(done_by_user_id, user_id) AS actor_id
       FROM task_completions WHERE task_id = ?
       ORDER BY completed_at DESC, id DESC LIMIT 1
     `).get(prev.id));
@@ -2272,6 +2272,19 @@ function displayStatusGate(req, prev, status, db) {
       }
       if (last.actor_id !== actor.userId) {
         return { deny: { status: 403, body: { error: 'Only the person who ticked this subtask off can undo it here.', code: 403, reason: 'display_undo_owner' } } };
+      }
+      // DIE POSTEN GEOHEREN DER SPUNTA, NICHT DER ZEILE (Entscheidung C,
+      // 2026-12-09, ohne Migration). `reverseTaskEarnings` storniert je
+      // AUFGABE alle offenen Netto-Staende; auf dieser Zeile darf aber nur
+      // die eine Poste stehen, die DIESE Spunta erzeugt hat. Steht dort
+      // irgendetwas anderes - eine menschliche Spunta, die mehrere bezahlt
+      // hat, ein Rest aus einer CalDAV-Riapertura, eine alte Zeile ohne
+      // Attribution, ein Bonus -, wird verweigert: keine Schreibung, kein
+      // Storno. FAIL-CLOSED: laesst sich die Lage nicht sicher lesen, gilt
+      // dasselbe.
+      const credit = undividedKioskCredit(db, prev.id, actor.userId, last.completed_at ?? null);
+      if (!credit.ok) {
+        return { deny: { status: 409, body: { error: 'This row carries credit that this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
       }
     }
   }

@@ -893,3 +893,103 @@ test('„Alle abhaken" am Tablett traegt die gewaehlte Person in JEDER Schreibun
   assert.equal(nackt.status, 400);
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(ohne).status, 'open');
 });
+
+// --------------------------------------------------------
+// Die Posten gehoeren der Spunta (Entscheidung C, 2026-12-09, ohne Migration)
+//
+// `reverseTaskEarnings` storniert je AUFGABE alle offenen Netto-Staende. Der
+// Kiosk nimmt aber EINE Spunta zurueck: steht auf der Zeile irgendeine andere
+// offene Poste - eine menschliche Spunta, die mehrere bezahlt hat, ein Rest
+// aus einer CalDAV-Riapertura, eine alte Zeile ohne Attribution -, wird
+// verweigert (409 `display_undo_mixed`), ohne Schreibung und ohne Storno.
+// --------------------------------------------------------
+
+const pointsOf = (/** @type {number} */ u) => Number(db.prepare(
+  "SELECT COALESCE(SUM(delta), 0) AS n FROM reward_ledger WHERE user_id = ? AND unit = 'points'",
+).get(u).n);
+
+test('fremdes Kredit auf der Zeile: der Kiosk verweigert die Ruecknahme (409 display_undo_mixed)', async () => {
+  // DER FALL AUS DER REVIEW: Max bekommt +5 aus einer MENSCHLICHEN Spunta, eine
+  // riapertura CalDAV laesst die Poste stehen (der Sync bucht keine Punkte
+  // gegen), Lea hakt am Kiosk ab (+5). Die Ruecknahme von Lea darf Max' Kredit
+  // NICHT mitnehmen - also verweigert sie.
+  const parent = addTask('Gemischte Posten', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 5 });
+  assign(sub, LEA);
+  assign(sub, MAX);
+
+  // Menschliche Spunta fuer Max: er allein wird bezahlt. (Die Salden sind
+  // kumulativ ueber die ganze Suite - gemessen wird der Zuwachs.)
+  const start = { lea: pointsOf(LEA), max: pointsOf(MAX) };
+  const human = await admin('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: MAX });
+  assert.equal(human.status, 200);
+  assert.equal(pointsOf(MAX) - start.max, 5, 'Max hat seine Gutschrift');
+
+  // Riapertura CalDAV: der Status geht zurueck und die Spunta-Zeile verschwindet
+  // (das tut `syncTaskCompletion`), der LEDGER bleibt stehen - der Sync bucht
+  // keine Punkte gegen, und genau das laesst Max' Poste offen.
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(sub);
+  db.prepare("DELETE FROM task_completions WHERE task_id = ?").run(sub);
+
+  // Lea hakt am Kiosk ab: sie bekommt ihre eigene Poste (ihr Netto war 0).
+  const leaTick = await tickSub(sub, LEA);
+  assert.equal(pointsOf(LEA) - start.lea, 5, 'Lea hat ihre Gutschrift');
+  assert.equal(pointsOf(MAX) - start.max, 5, 'und Max seine immer noch');
+
+  const mixed = await undoSub(sub, LEA, leaTick);
+  assert.equal(mixed.status, 409, 'zwei offene Posten: keine Ruecknahme am Kiosk');
+  assert.equal(mixed.body.reason, 'display_undo_mixed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done', 'Zustand unveraendert');
+  assert.equal(pointsOf(LEA) - start.lea, 5, 'Leas Kredit unangetastet');
+  assert.equal(pointsOf(MAX) - start.max, 5, 'und Max\' Kredit auch');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(sub).n, 1,
+    'die Beweiszeile bleibt stehen');
+});
+
+test('eigene Spunta allein, mit zurueckgenommener Geschichte: die Ruecknahme geht und stoppt nur ihre Poste', async () => {
+  // Eine Zeile mit EINER offenen Poste (Lea aus dem Kiosk) und einer bereits
+  // zurueckgenommenen (Max) darf zurueckgenommen werden: die Gegenbuchung
+  // trifft nur den offenen Stand, Max bekommt keine zweite.
+  const parent = addTask('Nur eine offene Poste', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 5 });
+  assign(sub, LEA);
+  assign(sub, MAX);
+  const start = { lea: pointsOf(LEA), max: pointsOf(MAX) };
+  await admin('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: MAX });
+  // Menschliche riapertura: die Route bucht gegen (Max' Poste ist erledigt).
+  assert.equal((await admin('PATCH', `/tasks/${sub}/status`, { status: 'open' })).status, 200);
+  assert.equal(pointsOf(MAX) - start.max, 0, 'Max\' Gutschrift ist zurueckgenommen');
+
+  const receipt = await tickSub(sub, LEA);
+  const before = { lea: pointsOf(LEA), max: pointsOf(MAX) };
+  assert.equal(before.lea - start.lea, 5, 'Lea hat ihre Poste aus dem Kiosk');
+  const reversalsBefore = Number(db.prepare(
+    "SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal' AND user_id = ?",
+  ).get(sub, MAX).n);
+
+  const undo = await undoSub(sub, LEA, receipt);
+  assert.equal(undo.status, 200, 'die einzige offene Poste ist Lees, also geht es');
+  assert.equal(pointsOf(LEA), before.lea - 5, 'Leas Poste ist zurueckgenommen');
+  assert.equal(pointsOf(MAX), before.max, 'Max bleibt unveraendert');
+  assert.equal(Number(db.prepare(
+    "SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal' AND user_id = ?",
+  ).get(sub, MAX).n), reversalsBefore, 'und bekommt keine zweite Gegenbuchung');
+});
+
+test('zweite Spunta nach einer Ruecknahme wird EINMAL bezahlt', async () => {
+  const parent = addTask('Zweite Spunta', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 4 });
+  assign(sub, LEA);
+  const start = pointsOf(LEA);
+  const first = await tickSub(sub, LEA);
+  assert.equal(pointsOf(LEA) - start, 4);
+  assert.equal((await undoSub(sub, LEA, first)).status, 200);
+  assert.equal(pointsOf(LEA) - start, 0, 'zurueckgenommen');
+  const second = await tickSub(sub, LEA);
+  assert.equal(pointsOf(LEA) - start, 4, 'die neue Spunta zahlt genau einmal');
+  assert.equal(Number(db.prepare(
+    "SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'earn'",
+  ).get(sub).n), 2, 'zwei Spunten, zwei Gutschriften');
+  assert.equal((await undoSub(sub, LEA, second)).status, 200, 'und die neue ist wieder umkehrbar');
+  assert.equal(pointsOf(LEA) - start, 0);
+});

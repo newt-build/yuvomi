@@ -710,6 +710,7 @@
         "foreignSeriesDetail": "請在該 App 中勾選完成，系列才會繼續",
         "errorForeignSeries": "此任務在其他 App 中重複。請在該 App 中勾選完成，系列才會繼續。",
         "errorUndoOther": "只有打勾的人可以取消勾選，且僅限同一次勾選。",
+        "errorUndoMixed": "無法在此取消這個勾選：這一列有不是這個勾選產生的點數。",
         "errorDisplayNotAssignee": "此任務已指派給其他人。在壁掛顯示器上，只有被指派的人可以完成。"
     },
     "shopping": {

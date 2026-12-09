@@ -720,6 +720,7 @@
         "foreignSeriesDetail": "Tick it off there so the series continues",
         "errorForeignSeries": "This task repeats in another app. Tick it off there so the series continues.",
         "errorUndoOther": "Only the person who ticked this off can undo it, and only while that tick is still the current one.",
+        "errorUndoMixed": "This tick cannot be undone here: the row carries credit this tick did not create.",
         "errorDisplayNotAssignee": "This task is assigned to someone else. At the wall display only the assigned person can tick it off."
     },
     "shopping": {

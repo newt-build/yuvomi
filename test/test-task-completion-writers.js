@@ -555,3 +555,88 @@ test('zurueck zum Schritt: die erledigte Zeile bleibt als Beweis stehen (nicht g
   assert.equal(rows.length, 1, 'eine Zeile bleibt');
   assert.equal(historyOf(id), undefined, 'sie ist jetzt Beweis, kein Verlauf');
 });
+
+// --------------------------------------------------------
+// Promotion atomica (Review 2026-12-09, Entscheidung C ohne Migration)
+//
+// Die Hierarchie darf eine wartende lokale Bearbeitung nicht ueberholen
+// (`outbound_dirty`), und Beweis + Elternteil bewegen sich in EINER
+// Transaktion: schlaegt die Normalisierung fehl, steht KEINE der beiden
+// Haelften schief (frueher blieb der Elternteil verschoben, der Fehler wurde
+// verschluckt).
+// --------------------------------------------------------
+
+test('Promotion mit outbound_dirty: NICHTS bewegt sich (Elternteil und Beweis bleiben)', async () => {
+  // Ein Kind, das als offen gespiegelt und dann abgehakt wird - dabei entsteht
+  // die Beweiszeile.
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('v4');
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { parent: 'h-parent', done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  const proofBefore = completionRows(id);
+  assert.equal(proofBefore.length, 1, 'Vorbedingung: die Beweiszeile steht');
+  const parentBefore = taskOf(id).parent_task_id;
+  assert.equal(parentBefore, mirroredId('h-parent'));
+
+  // Eine lokale Bearbeitung wartet auf ihren Push.
+  db.prepare('UPDATE tasks SET outbound_dirty = 1 WHERE id = ?').run(id);
+  // Der Server zieht die Zeile inzwischen hoch.
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { done: true, completed: '20261018T090000Z' }));
+  await remindersSync.sync();
+
+  assert.equal(taskOf(id).parent_task_id, parentBefore, 'dirty: der Elternteil bleibt');
+  const after = completionRows(id);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].id, proofBefore[0].id, 'und die Beweiszeile ist dieselbe');
+  assert.equal(after[0].completed_at, proofBefore[0].completed_at, 'mit demselben COMPLETED');
+
+  // UND AUCH DIREKT AM SQL-RIEGEL: `applyTaskRelations` meldet keine Aenderung.
+  // (Der Lauf oben hat den Push gefahren und `outbound_dirty` dabei geleert -
+  // fuer den Riegel wird die wartende Bearbeitung erneut gesetzt.)
+  db.prepare('UPDATE tasks SET outbound_dirty = 1 WHERE id = ?').run(id);
+  const changed = remindersSync.applyTaskRelations(new Map([
+    ['v4', { taskId: id, parentUid: null, childUids: [] }],
+  ]));
+  assert.equal(changed.size, 0, 'eine dirty Zeile wird nicht verschoben');
+  assert.equal(taskOf(id).parent_task_id, parentBefore);
+  assert.equal(completionRows(id).length, 1);
+  db.prepare('UPDATE tasks SET outbound_dirty = 0 WHERE id = ?').run(id);
+});
+
+test('Promotion im Fehler: Elternteil und Beweis gehen GEMEINSAM zurueck, eine Zeile bleibt', async () => {
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('v5');
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { parent: 'h-parent', done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  const parentBefore = taskOf(id).parent_task_id;
+  const proofBefore = completionRows(id);
+  assert.equal(proofBefore.length, 1, 'Vorbedingung: eine Beweiszeile');
+  assert.equal(proofBefore[0].completed_at, '2026-10-17T08:15:00Z');
+
+  // Die Normalisierung scheitert (ein Trigger, der genau diese Zeile blockt).
+  db.exec(`CREATE TRIGGER v5_block BEFORE UPDATE ON task_completions
+    WHEN NEW.task_id = ${Number(id)}
+    BEGIN SELECT RAISE(ABORT, 'blocked for the test'); END`);
+
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { done: true, completed: '20261018T090000Z' }));
+  await remindersSync.sync();
+
+  // Der Fehler ist EINMAL protokolliert und hat ALLES zurueckgerollt: der
+  // Elternteil steht, wo er war, und die Beweiszeile ist die alte.
+  assert.equal(taskOf(id).parent_task_id, parentBefore, 'der Elternteil ist zurueckgerollt');
+  const after = completionRows(id);
+  assert.equal(after.length, 1, 'genau eine Beweiszeile');
+  assert.equal(after[0].id, proofBefore[0].id);
+  assert.equal(after[0].completed_at, '2026-10-17T08:15:00Z', 'mit dem alten COMPLETED');
+
+  // Ohne den Fehler geht dieselbe Promotion durch - mit dem COMPLETED der
+  // Erinnerung und weiterhin genau einer Zeile.
+  db.exec('DROP TRIGGER v5_block');
+  await remindersSync.sync();
+  assert.equal(taskOf(id).parent_task_id, null, 'jetzt hochgezogen');
+  const promoted = completionRows(id);
+  assert.equal(promoted.length, 1);
+  assert.equal(promoted[0].completed_at, '2026-10-18T09:00:00Z');
+});

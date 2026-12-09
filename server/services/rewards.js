@@ -371,6 +371,81 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null) {
 }
 
 /**
+ * DARF DER KIOSK DIESE SPUNTA ZURUECKNEHMEN, OHNE FREMDES KREDIT ZU TREFFEN?
+ * (Entscheidung des Eigentuemers C, 2026-12-09, ohne Migration.)
+ *
+ * DIE FRAGE IST EINE DER POSTEN, NICHT DER PERSON. `reverseTaskEarnings()`
+ * storniert je AUFGABE alle offenen Netto-Staende, weil der Empfaenger einer
+ * Gutschrift nicht mehr aus der Zuweisung ableitbar ist. Fuer den Haushalt ist
+ * das richtig (die Zeile ist wieder offen, also ist ihr Verdienst weg), fuer
+ * das Kiosk waere es falsch: dort wird EINE Spunta zurueckgenommen, und jede
+ * andere Poste auf derselben Zeile - eine menschliche Spunta ohne benannte
+ * Person, die mehrere Zugewiesene bezahlt hat, eine Riapertura CalDAV, die
+ * einen Stand hinterlassen hat, eine alte Zeile ohne Attribution - gehoert
+ * jemand anderem.
+ *
+ * DIE ANTWORT IST DESHALB JA ODER NEIN, NIE «teilweise»: erlaubt ist die
+ * Ruecknahme nur, wenn auf der Zeile GENAU EINE Poste steht, sie dem
+ * genannten Menschen gehoert, positiv ist und aus DIESER Spunta stammt
+ * (Sekundengleichheit mit dem Zeitpunkt der Spunta-Zeile). Alles andere -
+ * eine zweite Poste, eine Gegenbuchung, eine aeltere Gutschrift, ein
+ * Bonus/eine Korrektur, ein unlesbarer Zeitpunkt - verweigert.
+ *
+ * FAIL-CLOSED: ein Fehler beim Zaehlen ist eine Verweigerung, nicht ein Ja.
+ *
+ * @param {any} d
+ * @param {number|string} taskId
+ * @param {number} userId  die Person, die die Spunta gesetzt hat
+ * @param {string|null} completedAt  `completed_at` der Spunta-Zeile
+ * @returns {{ ok: true, earnId: number|null, amount: number } | { ok: false, reason: 'mixed'|'unknown' }}
+ */
+export function undividedKioskCredit(d, taskId, userId, completedAt) {
+  try {
+    /** @type {Array<{ id: number, user_id: number, delta: number, type: string, reverses_id: number|null, created_at: string|null }>} */
+    const rows = d.prepare(`
+      SELECT id, user_id, delta, type, reverses_id, created_at
+      FROM reward_ledger
+      WHERE task_id = ? AND unit = 'points'
+      ORDER BY id ASC
+    `).all(taskId);
+    // OHNE POSTEN GIBT ES NICHTS ZU STORNEN: die Ruecknahme darf durch (es
+    // bleibt keine fremde Poste zurueck, die sie treffen koennte).
+    if (rows.length === 0) return { ok: true, earnId: null, amount: 0 };
+
+    // OFFENE NETTO-STAENDE JE PERSON. Eine bereits zurueckgenommene Poste
+    // (earn + reversal = 0) ist GESCHICHTE, kein Kredit: sie darf die
+    // Ruecknahme nicht blockieren, sonst waere die Spunta nach der ersten
+    // Riapertura fuer immer unumkehrbar.
+    /** @type {Map<number, number>} */
+    const net = new Map();
+    for (const row of rows) {
+      const id = Number(row.user_id);
+      net.set(id, (net.get(id) ?? 0) + Number(row.delta));
+    }
+    const open = [...net.entries()].filter(([, value]) => value > 0);
+    // MEHR ALS EINE OFFENE POSTE = MEHR ALS EINE PERSON, DER SIE GEHOERT.
+    if (open.length !== 1) return { ok: false, reason: 'mixed' };
+    const [openUser, openNet] = open[0];
+    if (openUser !== Number(userId)) return { ok: false, reason: 'mixed' };
+
+    // UND DIE OFFENE POSTE MUSS DIESE SPUNTA SEIN: genau eine nicht
+    // zurueckgenommene Gutschrift dieser Person, mit demselben Betrag wie ihr
+    // Netto und im selben Sekundentakt wie die Spunta-Zeile.
+    if (!completedAt) return { ok: false, reason: 'unknown' };
+    const mine = rows.filter((row) => row.type === 'earn' && Number(row.user_id) === Number(userId));
+    const reversed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
+    const openEarns = mine.filter((row) => !reversed.has(Number(row.id)));
+    if (openEarns.length !== 1) return { ok: false, reason: 'mixed' };
+    const [earn] = openEarns;
+    if (Number(earn.delta) !== openNet) return { ok: false, reason: 'unknown' };
+    if (String(earn.created_at ?? '') !== String(completedAt)) return { ok: false, reason: 'unknown' };
+    return { ok: true, earnId: Number(earn.id), amount: openNet };
+  } catch {
+    return { ok: false, reason: 'unknown' };
+  }
+}
+
+/**
  * Zentrale Kopplung an den Aufgaben-Statuswechsel. Vergibt beim Übergang nach
  * 'done' und bucht beim Verlassen von 'done' gegen. Alles andere ist ein No-op.
  */

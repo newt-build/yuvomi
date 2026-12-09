@@ -710,6 +710,7 @@
         "foreignSeriesDetail": "Huk den av der, så fortsetter serien",
         "errorForeignSeries": "Denne oppgaven gjentas i en annen app. Huk den av der, så fortsetter serien.",
         "errorUndoOther": "Bare den som satte hakemerket kan fjerne det, og bare så lenge det er samme hakemerke.",
+        "errorUndoMixed": "Denne avkryssingen kan ikke angres her: raden bærer kreditt som denne avkryssingen ikke skapte.",
         "errorDisplayNotAssignee": "Denne oppgaven er tildelt noen andre. På veggskjermen kan bare den tildelte personen krysse den av."
     },
     "shopping": {

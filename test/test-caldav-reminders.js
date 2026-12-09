@@ -528,7 +528,9 @@ describe('applyTaskRelations (#671)', () => {
   seen_on_server INTEGER NOT NULL DEFAULT 1,
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       title TEXT NOT NULL,
-      parent_task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE
+      parent_task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+      -- Eine wartende lokale Bearbeitung haelt die Hierarchie an (2026-12-09).
+      outbound_dirty INTEGER NOT NULL DEFAULT 0
     );`);
     _setTestDatabase(db);
     const insert = db.prepare('INSERT INTO tasks (title, parent_task_id) VALUES (?, ?)');

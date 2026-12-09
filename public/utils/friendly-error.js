@@ -29,6 +29,8 @@ export const REFUSAL_MESSAGES = new Map([
   // eigenem Satz.
   ['display_not_assignee', 'tasks.errorDisplayNotAssignee'],
   ['display_undo_owner', 'tasks.errorUndoOther'],
+  // Auf der Zeile liegt Kredit, den diese Spunta nicht erzeugt hat (mixed).
+  ['display_undo_mixed', 'tasks.errorUndoMixed'],
   ['note_locked', 'notes.errorLocked'],
   ['recipe_mirrored', 'recipes.errorMirrored'],
   // api.js holt bei einer 403 auf einen Schreibzugriff einmal ein frisches

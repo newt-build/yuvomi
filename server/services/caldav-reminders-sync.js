@@ -17,7 +17,7 @@ import { createCalDAVClient, supportsComponent, writableColumn, writableFromColu
 import { createdHere } from './calendar-prune.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 import { setItemTags, setTags } from '../utils/task-tags.js';
-import { syncTaskCompletion, normalizeCompletionForHierarchy } from './task-completions.js';
+import { syncTaskCompletion, normalizeCompletionForHierarchy, withDeferredObservers } from './task-completions.js';
 import * as todoOutbound from './caldav-todo-outbound.js';
 import { isOwnUidOfRow } from '../utils/own-uid.js';
 import { createRefusalStop } from './calendar-outbound.js';
@@ -603,7 +603,16 @@ function applyTaskRelations(seen) {
     return current && current !== uid ? current : null;
   };
 
-  const update = db.get().prepare('UPDATE tasks SET parent_task_id = ? WHERE id = ? AND parent_task_id IS NOT ?');
+  // DIE GUARDIE `outbound_dirty` GEHOERT HIERHIN (Review 2026-12-09). Ohne sie
+  // verschiebt der Abruf die Aufgabe, obwohl eine lokale Bearbeitung auf ihren
+  // Push wartet - und die Normalisierung der Zeile (die auf dem NEUEN Elternteil
+  // beruht) beschreibt dann einen Stand, den der Push gleich wieder aendert.
+  // `changes = 0` heisst deshalb auch "dirty, nichts anfassen": die Zeile wird
+  // nicht in `reparented` aufgenommen, und es wird nichts normalisiert.
+  const update = db.get().prepare(`
+    UPDATE tasks SET parent_task_id = ?
+     WHERE id = ? AND parent_task_id IS NOT ? AND COALESCE(outbound_dirty, 0) = 0
+  `);
   const changed = new Set();
   for (const [uid, entry] of seen) {
     // Eine Aufgabe eines anderen Kontos (#1906) ist hier nur Elternteil.
@@ -1067,25 +1076,24 @@ async function runSync({ createClient: makeClient } = {}) {
 
       // Unteraufgaben verdrahten, sobald alle Listen des Kontos gelesen sind
       // (#671) - vorher ist die UID des Elternteils womöglich noch keine ID.
-      // Hierarchie und Erledigungen in EINER Transaktion (#2078): stürbe der
-      // Lauf dazwischen, sähe der nächste den neuen Elternteil als
-      // unverändert, und der Eintrag bliebe für immer falsch. Jede Hälfte
-      // ist ein eigener Savepoint, ein Fehler in einer lässt die andere stehen.
-      db.get().transaction(() => {
-        let reparented = new Set();
-        if (taskRelations.size > 0) {
-          try {
-            reparented = db.get().transaction(() => applyTaskRelations(taskRelations))();
-          } catch (err) {
-            log.error(`Failed to apply VTODO relations for account ${account.id}:`, err.message);
-          }
-        }
-        try {
+      //
+      // EINE TRANSAKTION, KEIN INNERES CATCH (Review 2026-12-09). Vorher waren
+      // Hierarchie und Erledigung zwei Savepoints mit je einem eigenen
+      // `try/catch`: schlug die Normalisierung fehl, wurde der Fehler
+      // protokolliert und verschluckt - der Elternteil blieb verschoben und die
+      // Beweiszeile stand noch auf dem alten Stand. Jetzt rollt JEDER Fehler
+      // beide Haelften zurueck (der Elternteil bleibt, wo er war, die Zeile
+      // bleibt, wie sie war), und der Lauf protokolliert ihn EINMAL je Konto.
+      // Die Streak-Meldungen (Beobachter) werden erst nach dem Commit gefeuert:
+      // eine Nebenwirkung auf einem zurueckgerollten Stand gibt es nicht.
+      try {
+        withDeferredObservers(() => db.get().transaction(() => {
+          const reparented = taskRelations.size > 0 ? applyTaskRelations(taskRelations) : new Set();
           applySyncedCompletions(db.get(), completionTransitions, reparented);
-        } catch (err) {
-          log.error(`Failed to record synced task completions for account ${account.id}:`, err.message);
-        }
-      })();
+        })());
+      } catch (err) {
+        log.error(`Failed to apply VTODO relations/completions for account ${account.id}:`, err.message);
+      }
 
       // Prune locally-stored caldav items that vanished remotely.
       // Module mit einer nicht abgerufenen Liste werden übersprungen (#508).

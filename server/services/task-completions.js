@@ -86,7 +86,44 @@ export function seriesRootOf(d, taskId) {
 /** Boot-time hook: the streak engine listens to completion changes without a service import cycle. */
 let completionObserver = null;
 export function setCompletionObserver(observer) { completionObserver = observer; }
+
+/** @type {Array<[any, any, number[]]>|null} */
+let observerQueue = null;
+
+/**
+ * Meldungen sammeln, bis die aeussere Transaktion committet hat (2026-12-09).
+ *
+ * DER BEOBACHTER IST EIN NEBENWIRKUNG, KEIN TEIL DER SCHREIBUNG (Streaks). Liefe
+ * er INNERHALB der Transaktion, die Hierarchie und Beweis zusammen haelt, und
+ * rollte diese danach zurueck, waere die Serie trotzdem fortgeschrieben - ein
+ * Effekt auf einem Stand, den es nicht gibt. `withDeferredObservers(fn)`
+ * sammelt deshalb waehrend `fn` und feuert erst danach (also nach dem Commit);
+ * wirft `fn`, verfaellt die Sammlung.
+ *
+ * @param {() => any} fn
+ * @returns {any}
+ */
+export function withDeferredObservers(fn) {
+  if (observerQueue) return fn(); // verschachtelt: die aeussere Sammlung gilt
+  /** @type {Array<[any, any, number[]]>} */
+  const queue = [];
+  observerQueue = queue;
+  try {
+    const result = fn();
+    observerQueue = null;
+    for (const [d, taskId, ids] of queue) notifyObserver(d, taskId, ids);
+    return result;
+  } catch (err) {
+    observerQueue = null;
+    throw err;
+  }
+}
+
 function notifyObserver(d, taskId, userIds) {
+  if (observerQueue) {
+    observerQueue.push([d, taskId, userIds]);
+    return;
+  }
   if (!completionObserver) return;
   try { completionObserver(d, taskId, [...new Set(userIds.filter(id => Number.isSafeInteger(id)))]); }
   catch { /* a streak bookkeeping failure must not undo the task itself */ }
@@ -160,7 +197,11 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
   if (parentTaskId != null) {
     // Unteraufgabe: die Zeile BLEIBT als Beweis stehen (sie ist aus jeder
     // Historie herausgefiltert) - sie wird NICHT geloescht, denn sonst koennte
-    // der Kiosk eine erledigte Zeile nicht mehr zuruecknehmen.
+    // der Kiosk eine erledigte Zeile nicht mehr zuruecknehmen. FEHLT sie, wird
+    // sie angelegt (2026-12-09): eine erledigte Zeile ohne Beweis waere am
+    // Kiosk nicht zuruecknehmbar, und "erledigt ohne Beweis" ist genau der
+    // Zustand, den die Ruecknahme nicht mehr aufloesen koennte.
+    if (!keep) recordCompletion(d, taskId, null, null, /** @type {any} */ ({ source, completedAt }));
     return;
   }
   if (!completedAt) {

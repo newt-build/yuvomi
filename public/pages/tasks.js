@@ -6255,6 +6255,7 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     window.yuvomi.showToast(
       reason === 'display_undo_owner' || reason === 'display_undo_stale'
         || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
+        || reason === 'display_undo_mixed'
         ? t('tasks.errorUndoOther')
         : errorSentence(err),
       'danger',

@@ -710,6 +710,7 @@
         "foreignSeriesDetail": "Đánh dấu hoàn thành ở đó để chuỗi tiếp tục",
         "errorForeignSeries": "Việc này lặp lại trong một ứng dụng khác. Hãy đánh dấu hoàn thành ở đó để chuỗi tiếp tục.",
         "errorUndoOther": "Chỉ người đã đánh dấu mới bỏ được dấu, và chỉ khi vẫn là dấu đó.",
+        "errorUndoMixed": "Không thể hoàn tác dấu này tại đây: dòng này có tín dụng mà dấu này không tạo ra.",
         "errorDisplayNotAssignee": "Nhiệm vụ này được giao cho người khác. Trên màn hình treo tường, chỉ người được giao mới có thể đánh dấu hoàn thành."
     },
     "shopping": {

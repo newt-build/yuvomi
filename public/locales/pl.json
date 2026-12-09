@@ -846,6 +846,7 @@
         "foreignSeriesDetail": "Odhacz je tam, aby seria trwała dalej",
         "errorForeignSeries": "To zadanie powtarza się w innej aplikacji. Odhacz je tam, aby seria trwała dalej.",
         "errorUndoOther": "Odznaczyć może tylko osoba, która zaznaczyła, i tylko dopóki to to samo zaznaczenie.",
+        "errorUndoMixed": "Nie można tutaj cofnąć tego znacznika: w wierszu jest kredyt, którego ten znacznik nie utworzył.",
         "errorDisplayNotAssignee": "To zadanie jest przypisane do innej osoby. Na ekranie ściennym może je odhaczyć tylko przypisana osoba."
     },
     "shopping": {

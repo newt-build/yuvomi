@@ -728,6 +728,7 @@
         "foreignSeriesDetail": "I-tsek ito roon para magpatuloy ang serye",
         "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye.",
         "errorUndoOther": "Ang naglagay ng tsek lang ang makakapag-alis nito, at habang iyon pa rin ang tsek.",
+        "errorUndoMixed": "Hindi maibabalik ang tsek na ito rito: may kredito sa hilera na hindi ginawa ng tsek na ito.",
         "errorDisplayNotAssignee": "Nakatalaga ang gawaing ito sa ibang tao. Sa wall display, tanging ang nakatalagang tao ang makakamarka nito."
     },
     "shopping": {
