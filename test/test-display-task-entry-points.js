@@ -61,7 +61,8 @@ const DETAIL_TASK = () => ({
   visibility: 'all', created_by: 1, locked: 0, archived_at: null,
   assigned_users: [], subtasks: [
     { id: 71, title: 'Teller', status: 'open', assigned_user_ids: [] },
-    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [] },
+    // Erledigt UND mit Absender: nur diese Person darf zuruecknehmen (2026-12-09).
+    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [], done_by_user_id: 11 },
   ],
 });
 
@@ -1237,10 +1238,10 @@ test('eine erledigte Zeile bietet am Tablet «Rimuovi la spunta» an, eine offen
   // weil das Zuruecknehmen eine benannte Person braucht: der Gate prueft sie).
   const menschen = [{ id: 11, display_name: 'Lea' }, { id: 12, display_name: 'Max' }];
   /** @param {string} status @returns {any} */
-  const karte = (status) => ({
+  const karte = (status, ticker = 11) => ({
     ...AUFGABE,
     assigned_users: [{ id: 11, display_name: 'Lea' }],
-    subtasks: [{ id: 71, title: 'Teller', status, assigned_user_ids: [11] }],
+    subtasks: [{ id: 71, title: 'Teller', status, assigned_user_ids: [11], done_by_user_id: ticker }],
   });
   /** @param {any} task */
   const html = (task) => alsRolleMitLeuten('display', menschen, () => tasks.renderTaskCard(task));
@@ -1255,6 +1256,19 @@ test('eine erledigte Zeile bietet am Tablet «Rimuovi la spunta» an, eine offen
   assert.ok(!offen.includes('unpick-subtask-doer'), 'eine offene Zeile bietet kein Zuruecknehmen an');
   assert.ok(!offen.includes('subtask-undo-71'));
   assert.match(offen, /data-action="pick-subtask-doer"/, 'sie bietet das Abhaken an');
+
+  // NUR DER ABSENDER STEHT IM PANEL (Review 2026-12-09): hat Max (12)
+  // abgehakt, bietet die Zeile Max an und Lea nicht; ein Absender, der am
+  // Geraet gar nicht waehlbar ist, laesst die Zeile ein Zustandszeichen sein.
+  const vonMax = html(karte('done', 12));
+  assert.match(vonMax, /id="subtask-undo-71"/, 'das Zuruecknehmen wird angeboten');
+  assert.match(vonMax, /data-action="unpick-subtask-doer" data-id="12"/, 'mit dem Absender');
+  assert.ok(!vonMax.includes('data-action="unpick-subtask-doer" data-id="11"'),
+    'und nicht mit einer anderen Person');
+  const unbekannt = html(karte('done', 99));
+  assert.ok(!unbekannt.includes('unpick-subtask-doer'),
+    'Absender nicht waehlbar: kein Zuruecknehmen');
+  assert.match(unbekannt, /check-ring--done/, 'die Zeile bleibt ein Zustandszeichen');
 });
 
 test('das Zuruecknehmen malt die Zeile sofort und schreibt genau einmal', async () => {

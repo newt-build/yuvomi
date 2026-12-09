@@ -55,7 +55,7 @@ import {
   docMime, docHref, docIcon, formatDueDate, seriesDoneText, repeatsElsewhere,
 } from '/utils/task-fields.js';
 import { reloadAfterSave } from '/utils/reload-after-save.js';
-import { eligibleDisplayDoers } from '/utils/task-doers.js';
+import { eligibleDisplayDoers, eligibleDisplayUndoers } from '/utils/task-doers.js';
 
 // --------------------------------------------------------
 // Schreibwege, die die Ansicht selbst geht
@@ -402,11 +402,21 @@ async function undoSingleSubtask(subtask, person, ctx, ui = {}) {
   ui.setDone?.(false, 'open');
   try {
     await api.patch(`/tasks/${subtask.id}/status`, {
-      status: 'open', previous_status: 'open', done_by_user_id: person.id,
+      status: 'open',
+      previous_status: 'open',
+      done_by_user_id: person.id,
+      // Die Probe, dass die Spunta noch die ist, die hier stand (409 sonst).
+      ...(subtask.done_completion_id == null ? {} : { previous_completion_id: subtask.done_completion_id }),
     });
   } catch (err) {
     ui.setDone?.(true);
-    window.yuvomi.showToast(errorSentence(err), 'danger');
+    const reason = /** @type {any} */ (err)?.data?.reason;
+    window.yuvomi.showToast(
+      reason === 'display_undo_owner' || reason === 'display_undo_stale'
+        ? t('tasks.errorUndoOther')
+        : errorSentence(err),
+      'danger',
+    );
     return;
   }
   window.yuvomi.showToast(t('tasks.undoSubtaskToast', { name: person.display_name ?? '' }));
@@ -544,7 +554,13 @@ function subtaskListNode(task, ctx) {
     // brauchen eine benannte Person (der Gate prueft sie) und gehen ueber
     // dieselbe Route. Ohne waehlbare Person bleibt die Zeile ein Zeichen.
     const displayDoers = ctx.displayMode ? displayDoersFor(s, ctx, task) : [];
-    const staticRow = nurLesen || (ctx.displayMode && displayDoers.length === 0);
+    // Zuruecknehmen darf nur, wer abgehakt hat (dieselbe Zeile, dieselbe Pruefung
+    // wie am Server: `display_undo_owner`).
+    const undoDoers = ctx.displayMode && s.status === 'done'
+      ? eligibleDisplayUndoers(ctx.displayPeople ?? [], s)
+      : [];
+    const staticRow = nurLesen || (ctx.displayMode
+      && (s.status === 'done' ? undoDoers.length === 0 : displayDoers.length === 0));
     const row = document.createElement(staticRow ? 'span' : 'button');
     if (!staticRow) row.type = 'button';
     row.dataset.subtaskId = String(s.id);
@@ -603,7 +619,7 @@ function subtaskListNode(task, ctx) {
     // gab, und der Tipp am Kiosk taete nichts.
     wrap.appendChild(row);
     if (ctx.displayMode && s.status === 'done') {
-      wireSubtaskUndoMenu(row, s, displayDoers, ctx, { setDone });
+      wireSubtaskUndoMenu(row, s, undoDoers, ctx, { setDone });
       return row;
     }
     if (ctx.displayMode) {

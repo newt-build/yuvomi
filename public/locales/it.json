@@ -719,6 +719,7 @@
         "foreignSeries": "Si ripete in un'altra app",
         "foreignSeriesDetail": "Spuntala lì perché la serie continui",
         "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui.",
+        "errorUndoOther": "Solo chi ha messo la spunta può toglierla, e solo finché è ancora quella.",
         "errorDisplayNotAssignee": "Questo compito è assegnato a un'altra persona. Dal display a parete può spuntarlo solo chi è assegnato."
     },
     "shopping": {

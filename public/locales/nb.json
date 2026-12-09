@@ -709,6 +709,7 @@
         "foreignSeries": "Gjentas i en annen app",
         "foreignSeriesDetail": "Huk den av der, så fortsetter serien",
         "errorForeignSeries": "Denne oppgaven gjentas i en annen app. Huk den av der, så fortsetter serien.",
+        "errorUndoOther": "Bare den som satte hakemerket kan fjerne det, og bare så lenge det er samme hakemerke.",
         "errorDisplayNotAssignee": "Denne oppgaven er tildelt noen andre. På veggskjermen kan bare den tildelte personen krysse den av."
     },
     "shopping": {

@@ -709,6 +709,7 @@
         "foreignSeries": "Upprepas i en annan app",
         "foreignSeriesDetail": "Bocka av den där så fortsätter serien",
         "errorForeignSeries": "Den här uppgiften upprepas i en annan app. Bocka av den där så fortsätter serien.",
+        "errorUndoOther": "Bara den som satte bocken kan ta bort den, och bara så länge det är samma bock.",
         "errorDisplayNotAssignee": "Den här uppgiften är tilldelad någon annan. På väggskärmen kan bara den tilldelade personen bocka av den."
     },
     "shopping": {

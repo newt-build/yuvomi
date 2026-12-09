@@ -52,6 +52,19 @@ function displayAssigneeIds(entry, parent = null) {
 }
 
 /**
+ * Wer diese Zeile abgehakt hat - und deshalb als Einziger zuruecknehmen darf
+ * (2026-12-09). Die Antwort ist die `done_by_user_id` der letzten Zeile aus der
+ * Spunta; der Server prueft dieselbe Zeile im Gate (`display_undo_owner`).
+ * @param {any} entry
+ * @returns {number|null}
+ */
+function tickedBy(entry) {
+  const raw = entry?.done_by_user_id;
+  const id = raw == null ? null : Number(raw);
+  return Number.isInteger(id) ? id : null;
+}
+
+/**
  * Die Menschen, die das Geraet fuer diese Zeile anbieten darf.
  * @param {any[]} people `displayPeople` des Servers (`can_tick_off` gefiltert)
  * @param {any} entry
@@ -62,4 +75,21 @@ export function eligibleDisplayDoers(people, entry, parent = null) {
   const ids = displayAssigneeIds(entry, parent);
   const waehlbar = (people ?? []).filter((/** @type {any} */ person) => person && person.id != null);
   return ids.length ? waehlbar.filter((/** @type {any} */ person) => ids.includes(person.id)) : waehlbar;
+}
+
+/**
+ * Wen das Geraet fuer das ZURUECKNEHMEN anbieten darf (2026-12-09): nur die
+ * Person, die die Zeile abgehakt hat. Sie steht als `done_by_user_id` an der
+ * Zeile (gelesen aus der Spunta-Zeile), und der Server prueft dieselbe Zeile
+ * im Gate (`display_undo_owner`) - die Anzeige ist die Abschrift davon, keine
+ * zweite Regel. Leer heisst: kein Zuruecknehmen anbieten (unbekannter oder am
+ * Geraet nicht waehlbarer Absender).
+ * @param {any[]} people
+ * @param {any} entry
+ * @returns {any[]}
+ */
+export function eligibleDisplayUndoers(people, entry) {
+  const actor = tickedBy(entry);
+  if (actor == null) return [];
+  return (people ?? []).filter((/** @type {any} */ person) => person && Number(person.id) === actor);
 }

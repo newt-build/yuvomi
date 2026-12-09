@@ -709,6 +709,7 @@
         "foreignSeries": "Se répète dans une autre app",
         "foreignSeriesDetail": "Cochez-la là-bas pour que la série continue",
         "errorForeignSeries": "Cette tâche se répète dans une autre app. Cochez-la là-bas pour que la série continue.",
+        "errorUndoOther": "Seule la personne qui a coché peut décocher, et seulement tant que c'est la même coche.",
         "errorDisplayNotAssignee": "Cette tâche est attribuée à quelqu'un d'autre. Sur l'écran mural, seule la personne attribuée peut la cocher."
     },
     "shopping": {

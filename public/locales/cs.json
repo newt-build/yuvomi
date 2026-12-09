@@ -771,6 +771,7 @@
         "foreignSeries": "Opakuje se v jiné aplikaci",
         "foreignSeriesDetail": "Odškrtněte ji tam, aby série pokračovala",
         "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala.",
+        "errorUndoOther": "Odznačit může jen ten, kdo zaškrtl, a jen dokud jde o stejné zaškrtnutí.",
         "errorDisplayNotAssignee": "Tento úkol je přiřazen někomu jinému. Na nástěnném displeji ho může odškrtnout jen přiřazená osoba."
     },
     "shopping": {

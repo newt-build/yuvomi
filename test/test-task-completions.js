@@ -127,11 +127,18 @@ test('Der Eintrag nennt die handelnde Person, nicht die zustaendige', () => {
   assert.equal(db.prepare('SELECT user_id FROM task_completions WHERE task_id = ?').get(id).user_id, kid);
 });
 
-test('Teilaufgaben schreiben keinen Eintrag', () => {
+test('Teilaufgaben schreiben eine Zeile - aber KEINEN Verlaufseintrag', () => {
+  // UMGEKEHRT, NICHT GELOESCHT (2026-12-09): bis heute schrieb eine
+  // Unteraufgabe gar nichts. Seit der Kiosk eine Spunta nur dem zuruecknehmen
+  // laesst, der sie gesetzt hat, ist die Zeile der BEWEIS dafuer - und
+  // `completionHistoryCond()` haelt sie aus jedem Verlauf, jeder Serie und
+  // jedem Streak. Der sichtbare Haushaltsverlauf ist unveraendert (der Test
+  // darunter misst das an den Lesern selbst).
   const parent = makeTask({ title: 'Urlaub packen' });
   const sub = makeTask({ title: 'Zelt einpacken', parent });
   syncTaskCompletion(db, sub, 'open', 'done', kid);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM task_completions WHERE task_id = ?').get(sub).n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM task_completions WHERE task_id = ?').get(sub).n, 1,
+    'die Beweiszeile existiert');
 });
 
 test('Ein geloeschtes Mitglied laesst seinen Eintrag stehen, ohne Namen', () => {
@@ -642,4 +649,46 @@ test('Eine ausgeschiedene erledigende Person loescht den Vorgang nicht', () => {
   assert.equal(row.done_by_user_id, null);
   const entry = completionFeed(db, { me: mom, limit: 200 }).entries.find((e) => e.task_id === id);
   assert.equal(entry.person_user_id, mom);
+});
+
+// --------------------------------------------------------
+// Unteraufgaben: die Spunta-Zeile ist ein BEWEIS, kein Verlauf (2026-12-09)
+//
+// Der Kiosk nimmt eine Spunta nur zurueck, wenn die Person die ist, die sie
+// gesetzt hat - die Proof ist die Zeile in `task_completions`. Damit diese
+// Zeile keine Geschichte erfindet, fragen alle Leser ueber
+// `completionHistoryCond()`; hier wird das an den Lesern selbst gemessen.
+// --------------------------------------------------------
+
+const { completionDays, subjectsOf } = await import('../server/services/family-streaks.js');
+
+test('eine Unteraufgabe schreibt ihre Spunta-Zeile mit der Person - und der Verlauf bleibt leer', () => {
+  const parent = makeTask({ title: 'Zaehne', createdBy: mom });
+  const step = makeTask({ title: 'Teller', parent, createdBy: mom });
+
+  const feedBefore = completionFeed(db, { me: mom, limit: 100 }).entries.map((/** @type {any} */ e) => e.task_id);
+  const daysBefore = completionDays(db, { targetType: 'task', targetId: parent, userId: kid });
+  const subjectsBefore = subjectsOf(db, { targetType: 'task', targetId: parent });
+
+  syncTaskCompletion(db, step, 'open', 'done', mom, kid);
+
+  const row = db.prepare('SELECT user_id, done_by_user_id FROM task_completions WHERE task_id = ?').get(step);
+  assert.ok(row, 'die Zeile existiert');
+  assert.equal(Number(row.done_by_user_id), Number(kid), 'mit der Person, die abgehakt hat');
+
+  // LA STORIA NON CAMBIA: weder der Haushaltsverlauf noch die Serie/Streak.
+  const feedAfter = completionFeed(db, { me: mom, limit: 100 }).entries.map((/** @type {any} */ e) => e.task_id);
+  assert.deepEqual(feedAfter, feedBefore, 'der Verlauf nennt die Zeile nicht');
+  assert.deepEqual(completionDays(db, { targetType: 'task', targetId: parent, userId: kid }), daysBefore,
+    'die Serie der Missionen zaehlt sie nicht');
+  assert.deepEqual(subjectsOf(db, { targetType: 'task', targetId: parent }), subjectsBefore,
+    'und die Subjekte der Regel auch nicht');
+
+  // Und die Serienansicht der Aufgabe ebenso wenig.
+  assert.equal(seriesHistory(db, { me: mom, taskId: parent }).length, 0,
+    'die Serienansicht der Aufgabe bleibt leer');
+
+  // Das Zuruecknehmen raeumt die Zeile ab - kein Rest, kein zweiter Beweis.
+  syncTaskCompletion(db, step, 'done', 'open', mom, null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(step).n, 0);
 });

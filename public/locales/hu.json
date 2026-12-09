@@ -709,6 +709,7 @@
         "foreignSeries": "Egy másik alkalmazásban ismétlődik",
         "foreignSeriesDetail": "Ott pipáld ki, hogy a sorozat folytatódjon",
         "errorForeignSeries": "Ez a feladat egy másik alkalmazásban ismétlődik. Ott pipáld ki, hogy a sorozat folytatódjon.",
+        "errorUndoOther": "Csak az veheti le a pipát, aki feltette, és csak amíg ugyanaz a pipa.",
         "errorDisplayNotAssignee": "Ez a feladat valaki máshoz van rendelve. A fali kijelzőn csak a hozzárendelt személy pipálhatja ki."
     },
     "shopping": {

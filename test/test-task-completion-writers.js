@@ -62,6 +62,12 @@ function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = 
 
 const todoOf = (uid, opts) => parseVTODO(vtodo(uid, opts))[0];
 const completionOf = (taskId) => db.prepare('SELECT * FROM task_completions WHERE task_id = ?').get(taskId);
+// SEIT 2026-12-09 traegt auch eine Teilaufgabe eine Zeile (sie ist der Beweis,
+// wer sie abgehakt hat); DER VERLAUF bleibt beim Vater. Was "im Verlauf" heisst,
+// entscheidet `completionHistoryCond()` - hier dieselbe Bedingung.
+/** @param {number} taskId */
+const historyOf = (taskId) => db.prepare(`SELECT c.* FROM task_completions c JOIN tasks t ON t.id = c.task_id
+  WHERE c.task_id = ? AND t.parent_task_id IS NULL`).get(taskId);
 const taskOf = (taskId) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
 
 // --------------------------------------------------------
@@ -209,13 +215,15 @@ test('voller Lauf: Vorbereitung gegen den Fake-Server', async () => {
   assert.equal(taskOf(mirroredId('h-child')).parent_task_id, null);
 });
 
-test('voller Lauf: im selben Lauf untergeordnet und abgehakt -> kein Eintrag fuer die Teilaufgabe', async () => {
+test('voller Lauf: im selben Lauf untergeordnet und abgehakt -> Zeile ja, Verlauf nein', async () => {
   dav.putObject(listUrl, 'child.ics', davTodo('h-child', { done: true, parent: 'h-parent' }));
   await remindersSync.sync();
   const id = mirroredId('h-child');
   assert.equal(taskOf(id).parent_task_id, mirroredId('h-parent'), 'jetzt eine Teilaufgabe');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
+  // Die Zeile IST da (Beweis fuer den Kiosk-Gate), aber nicht im Verlauf.
+  assert.ok(completionOf(id), 'die Spunta-Zeile existiert');
+  assert.equal(historyOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
 });
 
 test('voller Lauf: im selben Lauf herausgeloest und abgehakt -> der Eintrag entsteht', async () => {
@@ -246,7 +254,7 @@ test('voller Lauf: eine erledigte Aufgabe wird nur untergeordnet -> ihr Eintrag 
   await remindersSync.sync();
   assert.equal(taskOf(id).parent_task_id, mirroredId('h-parent'), 'jetzt eine Teilaufgabe');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
+  assert.equal(historyOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
 });
 
 test('voller Lauf: eine erledigte Teilaufgabe wird nur herausgeloest -> Eintrag mit ihrem COMPLETED (#2078)', async () => {
@@ -256,7 +264,7 @@ test('voller Lauf: eine erledigte Teilaufgabe wird nur herausgeloest -> Eintrag 
   await remindersSync.sync();
   const id = mirroredId('r-low');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'als Teilaufgabe abgehakt: kein Eintrag');
+  assert.equal(historyOf(id), undefined, 'als Teilaufgabe abgehakt: kein Verlaufseintrag');
 
   dav.putObject(listUrl, 'low.ics', davTodo('r-low', { done: true, completed: '20261017T081500Z' }));
   await remindersSync.sync();

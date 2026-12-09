@@ -522,7 +522,12 @@ function loadSubtasks(taskId, me) {
   // Mit den Tags käme deren Freitext dazu.
   const rows = db.get().prepare(`
     SELECT t.*, u.display_name AS assigned_name, u.avatar_color AS assigned_color,
-      ${personAvatarUrlSql('u')} AS assigned_avatar, ${ASSIGNED_USERS_SQL}
+      ${personAvatarUrlSql('u')} AS assigned_avatar, ${ASSIGNED_USERS_SQL},
+      -- WER DIE ZEILE ABGEHAKT HAT (sola lettura): siehe GET /tasks.
+      (SELECT COALESCE(tc.done_by_user_id, tc.user_id) FROM task_completions tc
+        WHERE tc.task_id = t.id ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1) AS done_by_user_id,
+      (SELECT tc.id FROM task_completions tc
+        WHERE tc.task_id = t.id ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1) AS done_completion_id
     FROM tasks t
     LEFT JOIN users u ON t.assigned_to = u.id
     WHERE t.parent_task_id = ?
@@ -1118,6 +1123,15 @@ router.get('/', (req, res) => {
         -- Regel selbst steht im Server (displayAssigneeGate).
         (SELECT json_group_array(json_object(
            'id', s.id, 'title', s.title, 'status', s.status,
+           -- WER DIE ZEILE ABGEHAKT HAT (sola lettura, 2026-12-09): der
+           -- Kiosk bietet «Rimuovi la spunta» nur dieser Person an. Die Zeile
+           -- in task_completions ist der Beweis, den auch der Gate liest.
+           'done_by_user_id', (SELECT COALESCE(tc.done_by_user_id, tc.user_id)
+                                 FROM task_completions tc WHERE tc.task_id = s.id
+                                ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1),
+           'done_completion_id', (SELECT tc.id FROM task_completions tc
+                                   WHERE tc.task_id = s.id
+                                  ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1),
            'assigned_user_ids', (SELECT json_group_array(ta.user_id)
                                    FROM task_assignments ta WHERE ta.task_id = s.id)))
            FROM (SELECT s.id, s.title, s.status FROM tasks s WHERE s.parent_task_id = t.id
@@ -2219,6 +2233,35 @@ function displayStatusGate(req, prev, status, db) {
   const gate = displayAssigneeGate(db, prev.id, actor.userId);
   if (!gate.ok) {
     return { deny: { status: gate.status, body: { error: gate.error, code: gate.status, reason: gate.reason } } };
+  }
+  // NUR WER GESPUNTET HAT, NIMMT ZURUECK (Review 2026-12-09). Die PROOF ist die
+  // Zeile in `task_completions`, die die Spunta seit heute auch fuer eine
+  // Unteraufgabe schreibt (sie steht in keinem Verlauf, sie ist der Beweis).
+  // `previous_status` ist nur die Absicht; die Zeile sagt, wer es war.
+  if (reversal) {
+    const last = /** @type {any} */ (db.prepare(`
+      SELECT id, COALESCE(done_by_user_id, user_id) AS actor_id
+      FROM task_completions WHERE task_id = ?
+      ORDER BY completed_at DESC, id DESC LIMIT 1
+    `).get(prev.id));
+    if (prev.status === 'done') {
+      if (!last) {
+        // Kein Beweis (nie eine Zeile geschrieben, z. B. eine alte Spunta vor
+        // dieser Aenderung): keine Ruecknahme auf Verdacht.
+        return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
+      }
+      // WER ZURUECKNEHMEN WILL, MUSS DIE AKTUELLE SPUNTA BENENNEN. Der Client
+      // schickt die Kennung der Zeile, die er gesehen hat; passt sie nicht mehr
+      // zur letzten Spunta, ist die Ruecknahme VERALTET (jemand hat neu
+      // abgehakt) - 409, ohne Wirkung.
+      const named = req.body.previous_completion_id;
+      if (named != null && Number(named) !== Number(last.id)) {
+        return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
+      }
+      if (last.actor_id !== actor.userId) {
+        return { deny: { status: 403, body: { error: 'Only the person who ticked this subtask off can undo it here.', code: 403, reason: 'display_undo_owner' } } };
+      }
+    }
   }
   return { doneBy: actor.userId, reversal };
 }

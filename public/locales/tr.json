@@ -709,6 +709,7 @@
         "foreignSeries": "Başka bir uygulamada tekrarlanıyor",
         "foreignSeriesDetail": "Serinin devam etmesi için orada tamamlandı olarak işaretle",
         "errorForeignSeries": "Bu görev başka bir uygulamada tekrarlanıyor. Serinin devam etmesi için orada tamamlandı olarak işaretle.",
+        "errorUndoOther": "İşareti yalnızca işaretleyen kaldırabilir ve yalnızca aynı işaret olduğu sürece.",
         "errorDisplayNotAssignee": "Bu görev başka birine atanmış. Duvar ekranında yalnızca atanan kişi tamamlandı olarak işaretleyebilir."
     },
     "shopping": {

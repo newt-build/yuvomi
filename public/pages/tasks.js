@@ -53,7 +53,7 @@ import {
   setTaskArchived, toggleSubtaskStatus,
 } from '/components/task-detail.js';
 import { reloadAfterSave } from '/utils/reload-after-save.js';
-import { eligibleDisplayDoers } from '/utils/task-doers.js';
+import { eligibleDisplayDoers, eligibleDisplayUndoers } from '/utils/task-doers.js';
 import { errorSentence, isAlreadyDeleted, loadErrorSentence } from '/utils/friendly-error.js';
 
 /**
@@ -635,7 +635,11 @@ function subtaskCheckHtml(subtask, { selecting, darfAbhaken, parent = null }) {
   // eine Trennlinie abgesetzt, der ausdruecklichen Stimme «Rimuovi la spunta».
   // Eine Zeile ohne waehlbare Person bleibt ein Zustandszeichen.
   if (done) {
-    if (actingAsDisplay() && displayEligibleDoers(subtask, parent).length > 0) {
+    // NUR WER GESPUNTET HAT, SIEHT DAS ZURUECKNEHMEN (Review 2026-12-09): die
+    // Zeile nennt in `done_by_user_id`, wer abgehakt hat; dieselbe Person prueft
+    // der Server (`display_undo_owner`). Ohne Namen oder mit einem am Geraet
+    // nicht waehlbaren Absender bleibt die Zeile ein Zustandszeichen.
+    if (actingAsDisplay() && eligibleDisplayUndoers(state.displayPeople ?? [], subtask).length > 0) {
       return renderSubtaskUndoPicker(subtask, parent, ringClass());
     }
     return `<span class="${ringClass(true)}"
@@ -4177,7 +4181,7 @@ function renderDoerPicker(task, isDone, archived, { action = 'pick-doer', panelP
  * @returns {string}
  */
 function renderSubtaskUndoPicker(subtask, parent, triggerClass) {
-  const members = displayEligibleDoers(subtask, parent);
+  const members = eligibleDisplayUndoers(state.displayPeople ?? [], subtask);
   // Der Aufruf ist als Ganzes typisiert (`any`): die Optionsform von
   // popoverMenuHtml kennt die Gruppe nur als Laufzeitform, und eine
   // nachgebaute Typkopie waere eine zweite Wahrheit.
@@ -6225,9 +6229,15 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     // DER VORHER-STAND GEHT MIT (2026-12-09): der Server hat keine Spalte
     // dafuer und prueft, dass der Wert einer der beiden erlaubten ist. Der
     // Client kennt ihn nicht mehr und nennt darum `open` - die Wahrheit, die
-    // die Liste danach ohnehin zeigt.
+    // die Liste danach ohnehin zeigt. DIE KENNUNG DER SPUNTA ebenfalls: sie
+    // ist die Probe, dass die Ruecknahme nicht veraltet ist (jemand hat neu
+    // abgehakt) - der Server antwortet sonst 409 statt still zu schreiben.
+    const getickt = subtaskEntry(subtaskId);
     await api.patch(`/tasks/${subtaskId}/status`, {
-      status: 'open', previous_status: 'open', done_by_user_id: userId,
+      status: 'open',
+      previous_status: 'open',
+      done_by_user_id: userId,
+      ...(getickt?.done_completion_id == null ? {} : { previous_completion_id: getickt.done_completion_id }),
     });
     await reloadAfterSave(() => loadTasks(container));
     window.yuvomi.showToast(
@@ -6239,7 +6249,15 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     );
   } catch (err) {
     undoPaint?.();
-    window.yuvomi.showToast(errorSentence(err), 'danger');
+    // 403 (fremde Spunta) und 409 (Spunta nel frattempo cambiata) hanno un
+    // messaggio proprio: il testo inglese del server non va su un muro tedesco.
+    const reason = /** @type {any} */ (err)?.data?.reason;
+    window.yuvomi.showToast(
+      reason === 'display_undo_owner' || reason === 'display_undo_stale'
+        ? t('tasks.errorUndoOther')
+        : errorSentence(err),
+      'danger',
+    );
     await loadTasks(container);
   } finally {
     pendingSubtaskWrites.delete(key);

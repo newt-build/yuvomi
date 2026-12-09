@@ -719,6 +719,7 @@
         "foreignSeries": "Repeats in another app",
         "foreignSeriesDetail": "Tick it off there so the series continues",
         "errorForeignSeries": "This task repeats in another app. Tick it off there so the series continues.",
+        "errorUndoOther": "Only the person who ticked this off can undo it, and only while that tick is still the current one.",
         "errorDisplayNotAssignee": "This task is assigned to someone else. At the wall display only the assigned person can tick it off."
     },
     "shopping": {

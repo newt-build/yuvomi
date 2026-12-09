@@ -709,6 +709,7 @@
         "foreignSeries": "Repete em outro app",
         "foreignSeriesDetail": "Marque como feita lá para a série continuar",
         "errorForeignSeries": "Esta tarefa se repete em outro app. Marque como feita lá para a série continuar.",
+        "errorUndoOther": "Só a pessoa que marcou pode desmarcar, e só enquanto for essa mesma marca.",
         "errorDisplayNotAssignee": "Esta tarefa está atribuída a outra pessoa. No display de parede, só a pessoa atribuída pode concluí-la."
     },
     "shopping": {

@@ -515,8 +515,13 @@ function applySyncedCompletions(d, pending, reparented = null) {
         const row = untouched.get(taskId, oldStatus);
         if (!row) continue;
         if (row.parent_task_id != null) revokeCompletion(d, taskId);
-        else if (newStatus === 'done' && completedAt) {
-          recordCompletion(d, taskId, null, null, { source: 'caldav', completedAt });
+        else if (newStatus === 'done') {
+          // AUS DER TEILAUFGABE HERAUSGELOEST (2026-12-09): die Zeile aus der
+          // Zeit als Schritt ist ein BEWEIS fuer den Kiosk, kein Verlauf - sie
+          // wird hier ersetzt, damit der COMPLETED der Erinnerung gilt und eine
+          // Zeile ohne COMPLETED gar nicht erst in den Verlauf rutscht (#2078).
+          revokeCompletion(d, taskId);
+          if (completedAt) recordCompletion(d, taskId, null, null, { source: 'caldav', completedAt });
         }
         continue;
       }

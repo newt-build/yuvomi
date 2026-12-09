@@ -727,6 +727,7 @@
         "foreignSeries": "Berulang di aplikasi lain",
         "foreignSeriesDetail": "Centang di sana agar seri berlanjut",
         "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut.",
+        "errorUndoOther": "Hanya orang yang mencentang yang bisa membatalkannya, dan hanya selama centang itu masih yang terbaru.",
         "errorDisplayNotAssignee": "Tugas ini ditugaskan kepada orang lain. Di layar dinding hanya orang yang ditugaskan dapat mencentangnya."
     },
     "shopping": {

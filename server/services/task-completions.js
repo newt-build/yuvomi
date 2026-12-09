@@ -94,7 +94,13 @@ function notifyObserver(d, taskId, userIds) {
 
 export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, { source = null, completedAt = null } = {}) {
   const task = d.prepare('SELECT id, parent_task_id, recurrence_origin_id FROM tasks WHERE id = ?').get(taskId);
-  if (!task || task.parent_task_id) return;
+  if (!task) return;
+  // EINE UNTERAUFGABE BEKOMMT EINE ZEILE, ABER KEINEN VERLAUF (2026-12-09): die
+  // Zeile ist der Beweis, WER sie abgehakt hat (der Kiosk-Gate der Ruecknahme
+  // liest sie), und `completionHistoryCond()` haelt sie aus jedem Verlauf und
+  // jeder Serie heraus. Der Beobachter (Streaks) wird fuer sie nicht gerufen -
+  // eine Regel haengt am Ziel, nicht an einem Schritt.
+  const isSubtask = task.parent_task_id != null;
 
   // Die Serie wird vom direkten Vorgänger GEERBT, wenn der schon einen Eintrag
   // hat - ein Index-Zugriff statt eines Kettenlaufs. Das ist der Normalfall
@@ -120,7 +126,7 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
     source || null,
     completedAt || null,
   );
-  notifyObserver(d, taskId, [actingUserId, doneByUserId]);
+  if (!isSubtask) notifyObserver(d, taskId, [actingUserId, doneByUserId]);
 }
 
 /**
@@ -137,7 +143,9 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
 export function revokeCompletion(d, taskId) {
   const row = d.prepare('SELECT user_id, done_by_user_id FROM task_completions WHERE task_id = ?').get(taskId);
   d.prepare('DELETE FROM task_completions WHERE task_id = ?').run(taskId);
-  if (row) notifyObserver(d, taskId, [row.user_id, row.done_by_user_id]);
+  // Dieselbe Grenze wie beim Schreiben: ein Schritt meldet keine Serie.
+  const parent = d.prepare('SELECT parent_task_id FROM tasks WHERE id = ?').get(taskId);
+  if (row && parent?.parent_task_id == null) notifyObserver(d, taskId, [row.user_id, row.done_by_user_id]);
 }
 
 /**
@@ -242,7 +250,7 @@ const SELECT_SQL = `
  */
 export function completionFeed(d, { me, limit = 50, userId = null, beforeAt = null, beforeId = null }) {
   const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
-  const where = [VISIBLE_SQL];
+  const where = [VISIBLE_SQL, completionHistoryCond('t')];
   const params = { me, size };
 
   // DER FILTER FOLGT DER ANZEIGE, NICHT DER SPALTE. Gefiltert wird über
@@ -275,6 +283,29 @@ export function completionFeed(d, { me, limit = 50, userId = null, beforeAt = nu
 }
 
 /**
+ * DIE EINE BEDINGUNG FUER DEN HAUSHALTSVERLAUF (2026-12-09).
+ *
+ * Eine Unteraufgabe traegt seit dem Kiosk-Zuruecknehmen eine eigene Zeile in
+ * `task_completions` - sie ist die PROOF, wer sie abgehakt hat, und der Gate
+ * der Ruecknahme liest sie. Sie ist aber KEIN Verlauf: der Verlauf haengt am
+ * Vater (und die Serie auch), und das bleibt sichtbar genau so. Deshalb fragen
+ * alle Leser, die den Haushalt zeigen, ueber DIESE eine Bedingung - nicht
+ * jede Abfrage fuer sich ("die, an die ich mich erinnere" ist die zweite
+ * Wahrheit, die morgen auseinanderlaeuft).
+ *
+ * Leser (Stand 2026-12-09): der Verlauf und die Serienansicht hier, die
+ * Kacheln der Uebersicht (routes/dashboard.js) und die Serien der Missionen
+ * (services/family-streaks.js). `services/rewards.js` liest diese Tabelle
+ * nicht - es bucht nur in den Ledger - und ist deshalb nicht betroffen.
+ *
+ * @param {string} alias Tabellenname/-alias der `tasks`-Zeile im selben Join
+ * @returns {string}
+ */
+export function completionHistoryCond(alias = 't') {
+  return `${alias}.parent_task_id IS NULL`;
+}
+
+/**
  * Die Erledigungen einer Serie, neueste zuerst - "wann war das zuletzt dran"
  * für eine wiederkehrende Aufgabe.
  *
@@ -303,7 +334,7 @@ export function seriesHistory(d, { me, taskId, limit = 20 }) {
       c.task_id   IN (SELECT id FROM chain)
       OR c.series_id IN (SELECT id FROM chain)
       OR c.series_id IN (SELECT series_id FROM task_completions WHERE task_id IN (SELECT id FROM chain))
-    ) AND ${VISIBLE_SQL}
+    ) AND ${VISIBLE_SQL} AND ${completionHistoryCond('t')}
     ORDER BY c.completed_at DESC, c.id DESC
     LIMIT @size
   `).all({ me, task: taskId, size });

@@ -12,6 +12,7 @@ import { hydrateBirthdayOccurrences } from '../services/birthdays.js';
 import { getEventsOverlappingDays, getUpcomingEvents } from '../services/calendar-event-reader.js';
 import { resolveCalendarSelection } from '../services/calendar-selection.js';
 import { taskScopeWhere, taskCategoryWhere, categoryBindings, normalizeCategoryFilter } from '../services/task-scope.js';
+import { completionHistoryCond } from '../services/task-completions.js';
 import { COUNTDOWN_MODULES, getCountdowns } from '../services/countdowns.js';
 import { listQuickLinksFor } from './quick-links.js';
 import {
@@ -268,6 +269,7 @@ function wallTasksByMember(d, { today, zone, now, categoryAnd = '', categoryBind
     JOIN task_assignments ta ON ta.task_id = t.id
     LEFT JOIN task_completions tc ON tc.task_id = t.id
     WHERE t.archived_at IS NULL
+      AND ${completionHistoryCond('t')}
       AND t.visibility = 'all'
       AND t.due_date IS NOT NULL AND t.due_date <= @today
       AND ${taskScopeWhere('t', { bind: '@today' })}${categoryAnd}
