@@ -1,0 +1,174 @@
+# Qualifikation der RUNTIME-STAGE des Family-Images (AG-52, item 42)
+#
+# WAS DIESER LAUF IST: ein nicht promovierender, isolierter Beweis, dass das
+# gebaute Image ausliefert, was #2 behauptet - ohne Push, ohne Registry, ohne
+# Tag, ohne Secret und ohne Zugriff auf srv. Gebaut wird lokal auf dem Runner
+# (`qual-yuvomi:<sha>`), danach wird der Container mit synthetischen DBs und
+# einem synthetischen AgentOS gestartet und mit Chromium geprueft.
+#
+# WAS ER NICHT IST: keine Freigabe, kein Deploy, kein Publish, kein Merge und
+# keine Aussage ueber die echte Family-Topologie. Die ist weiterhin offen
+# (privater Transport zwischen den Containern, PostgreSQL-schema-only-Plan).
+#
+# Rechte: nur `contents: read`. Kein `packages: write`, kein `id-token`, kein
+# Secret, kein `docker login`. Der Workflow laeuft ausschliesslich per Hand auf
+# einem ausdruecklich gewaehlten Ref.
+name: Qual - Family image runtime (no publish)
+
+on:
+  workflow_dispatch:
+  # Auch per Push auf GENAU diesen Probelauf-Zweig: `workflow_dispatch` kann
+  # GitHub nur fuer Workflows anbieten, die auf dem Default-Branch liegen, und
+  # dieser Harness soll main nicht anfassen. Der Push-Trigger laeuft nur hier,
+  # nicht auf main und nicht auf #2 oder dem Transport-Zweig.
+  push:
+    branches: [qual/ag52-image-runtime-5db0c43c]
+
+permissions:
+  contents: read
+
+jobs:
+  image-runtime:
+    name: Runtime stage, assets, upgrade 296->297, synthetic Oggi in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      QUAL_UPSTREAM_TOKEN: qual-fixture-service-token-0123456789
+      SESSION_SECRET: qual-image-session-secret-0123456789
+      TZ: Europe/Rome
+    steps:
+      - name: Check out (the exact tip under qualification)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Pin the qualified source tip and the expected artifact hashes
+        run: |
+          mkdir -p qual-out
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "$SOURCE_SHA" > qual-out/source-sha.txt
+          sha256sum public/apps/logopedia/index.html \
+                    public/apps/logopedia/logopedia.html \
+                    public/apps/logopedia/assets/logopedia-today-BkQyG0vZ.js \
+                    public/apps/logopedia/assets/logopedia-today-edmcSfUn.css \
+            > qual-out/host-hashes.txt
+          cat qual-out/host-hashes.txt
+
+      # Die Runtime-Stage ist das Default-Ziel des Dockerfiles. Kein Push, kein
+      # Tag: das Abbild bleibt auf dem Runner.
+      - name: Build the image (runtime stage, no push)
+        run: |
+          docker build \
+            --build-arg APP_BUILD_REVISION="$SOURCE_SHA" \
+            -t "qual-yuvomi:${SOURCE_SHA}" .
+          docker image inspect --format '{{.Id}}' "qual-yuvomi:${SOURCE_SHA}" | tee qual-out/image-id.txt
+
+      # Was in /app/dist UND /app/public liegt, muss Byte fuer Byte das
+      # committete Artefakt sein - nicht nur im Checkout.
+      - name: Hashes of the served artifact inside the image
+        run: |
+          docker run --rm --entrypoint sh "qual-yuvomi:${SOURCE_SHA}" -c '
+            sha256sum /app/dist/apps/logopedia/index.html \
+                      /app/dist/apps/logopedia/logopedia.html \
+                      /app/dist/apps/logopedia/assets/logopedia-today-BkQyG0vZ.js \
+                      /app/dist/apps/logopedia/assets/logopedia-today-edmcSfUn.css \
+                      /app/public/apps/logopedia/index.html \
+                      /app/public/apps/logopedia/logopedia.html \
+                      /app/public/apps/logopedia/assets/logopedia-today-BkQyG0vZ.js \
+                      /app/public/apps/logopedia/assets/logopedia-today-edmcSfUn.css
+          ' | sed 's#/app/dist/apps/logopedia/#public/apps/logopedia/#; s#/app/public/apps/logopedia/#public/apps/logopedia/#' \
+            | sort -k2 > qual-out/image-hashes.txt
+          cat qual-out/image-hashes.txt
+          # Jede der acht Zeilen muss einem der vier erwarteten Hashes
+          # entsprechen; zusaetzlich muss die Revision im ausgelieferten
+          # sw.js die gebaute sein.
+          cut -d' ' -f1 qual-out/image-hashes.txt | sort -u > qual-out/image-hash-set.txt
+          cut -d' ' -f1 qual-out/host-hashes.txt  | sort -u > qual-out/host-hash-set.txt
+          diff -u qual-out/host-hash-set.txt qual-out/image-hash-set.txt
+          docker run --rm --entrypoint sh "qual-yuvomi:${SOURCE_SHA}" -c \
+            "grep -o \"APP_BUILD_REVISION = '[^']*'\" /app/dist/sw.js" | tee qual-out/image-revision.txt
+          grep -q "APP_BUILD_REVISION = '${SOURCE_SHA}'" qual-out/image-revision.txt
+
+      # Synthetische 296/297-Datenbanken: Agente-Profil, Videospiel, Bewertung,
+      # Aufgabe und Verlauf. Keine echten Daten.
+      - name: Build synthetic databases (296 and 297)
+        run: |
+          node test/qual/logopedia-image-db.mjs qual-out/fixtures/db296 296 | tee qual-out/fixture-296.json
+          node test/qual/logopedia-image-db.mjs qual-out/fixtures/db297 297 | tee qual-out/fixture-297.json
+
+      - name: Upgrade 296 -> 297 and idempotent start on 297 (inside the image)
+        run: |
+          set -euo pipefail
+          check() {
+            local mode="$1"; local expect="$2"; local name="qual-db-$1"
+            local dir="qual-out/data-$mode"; mkdir -p "$dir"
+            cp "qual-out/fixtures/db$mode/yuvomi.db" "$dir/yuvomi.db"
+            docker run -d --name "$name" \
+              -v "$PWD/$dir:/data" \
+              -e SESSION_SECRET="$SESSION_SECRET" \
+              -e DB_ENCRYPTION_AUTO_KEY=false \
+              -e TZ=Europe/Rome \
+              -e BACKUP_ENABLED=false \
+              -e FAMILY_LOGOPEDIA_API=http://127.0.0.1:1 \
+              -e FAMILY_LOGOPEDIA_TOKEN=qual-fixture-service-token-0123456789 \
+              "qual-yuvomi:${SOURCE_SHA}" >/dev/null
+            for _ in $(seq 1 60); do
+              if docker exec "$name" node -e "fetch('http://127.0.0.1:3000/health',{headers:{Accept:'application/json'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then break; fi
+              sleep 2
+            done
+            docker logs "$name" 2>&1 | tee "qual-out/log-$mode.txt" | grep -q "Schema v297"
+            docker exec -e QUAL_EXPECT_REFERENCE="$expect" "$name" node --input-type=module -e \
+              "$(cat test/qual/logopedia-image-db-check.mjs)" | tee "qual-out/db-check-$mode.json"
+            docker rm -f "$name" >/dev/null
+          }
+          check 296 ""
+          check 297 "logopedia:sess-qual-db"
+
+      # Der eigentliche UI-Beweis: echte Runtime-Stage, echter Pairing-Fluss,
+      # synthetisches AgentOS, Chromium auf 390x844.
+      - name: Synthetic Oggi against the running image (Chromium)
+        run: |
+          set -euo pipefail
+          mkdir -p qual-out/data-ui
+          # `--network host`: der Fixture-Upstream lauscht nur auf Loopback
+          # (kein Interface im Netz), der Container erreicht ihn darueber.
+          docker run -d --name qual-ui \
+            --network host \
+            -v "$PWD/qual-out/data-ui:/data" \
+            -e SESSION_SECRET="$SESSION_SECRET" \
+            -e DB_ENCRYPTION_AUTO_KEY=false \
+            -e TZ=Europe/Rome \
+            -e BACKUP_ENABLED=false \
+            -e FAMILY_LOGOPEDIA_API=http://127.0.0.1:9099 \
+            -e FAMILY_LOGOPEDIA_TOKEN="$QUAL_UPSTREAM_TOKEN" \
+            "qual-yuvomi:${SOURCE_SHA}" >/dev/null
+          QUAL_BASE=http://127.0.0.1:3000 \
+          QUAL_REVISION="$SOURCE_SHA" \
+          QUAL_RESULT="$PWD/qual-out/browser-result.json" \
+          node test/qual/logopedia-image-driver.mjs | tee qual-out/browser-result.stdout.json
+          docker logs qual-ui > qual-out/log-ui.txt 2>&1 || true
+
+      - name: Upload the qualification receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qual-image-runtime
+          path: qual-out
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove the local image and containers (nothing is published)
+        if: always()
+        run: |
+          docker rm -f qual-ui qual-db-296 qual-db-297 2>/dev/null || true
+          docker image rm "qual-yuvomi:${SOURCE_SHA}" 2>/dev/null || true
