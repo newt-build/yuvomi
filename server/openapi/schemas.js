@@ -1044,6 +1044,11 @@ export const schemas = {
                 status: taskProperties.status,
                 archived_at: taskProperties.archived_at,
                 next_due_date: isoDay('`YYYY-MM-DD`. Left out after sending `archived`.'),
+                // DIE RECHNUNG DER SPUNTA (2026-12-09): die Kennung der Zeile,
+                // die dieser Wechsel geschrieben hat. Das Tablet schickt sie
+                // beim Zuruecknehmen zurueck; ohne sie gaebe es keine
+                // Ruecknahme «a memoria» (400 display_undo_receipt).
+                completion_id: { type: ['integer', 'null'] },
               },
             },
           },

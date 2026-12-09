@@ -413,6 +413,7 @@ async function undoSingleSubtask(subtask, person, ctx, ui = {}) {
     const reason = /** @type {any} */ (err)?.data?.reason;
     window.yuvomi.showToast(
       reason === 'display_undo_owner' || reason === 'display_undo_stale'
+        || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
         ? t('tasks.errorUndoOther')
         : errorSentence(err),
       'danger',
@@ -455,7 +456,8 @@ async function completeSubtaskFor(subtask, person, ctx, ui = {}) {
   // Nachladen ist eine Aktualisierungswarnung (`reloadAfterSave`) und lässt
   // die Spunta stehen.
   try {
-    await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
+    const answer = await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
+    if (answer?.data?.completion_id != null) subtask.done_completion_id = answer.data.completion_id;
   } catch (err) {
     // Der vorgezogene Haken geht zurueck - auf den STAND VON VORHER.
     ui.setDone?.(false, previousStatus);

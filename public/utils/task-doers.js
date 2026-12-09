@@ -90,6 +90,9 @@ export function eligibleDisplayDoers(people, entry, parent = null) {
  */
 export function eligibleDisplayUndoers(people, entry) {
   const actor = tickedBy(entry);
-  if (actor == null) return [];
+  // OHNE RECHNUNG KEINE RUECKNAHME (Review 2026-12-09): die Kennung der Spunta
+  // ist Pflicht, sonst antwortet der Server 400. Was der Knopf nicht belegen
+  // kann, bietet er nicht an.
+  if (actor == null || entry?.done_completion_id == null) return [];
   return (people ?? []).filter((/** @type {any} */ person) => person && Number(person.id) === actor);
 }

@@ -130,6 +130,55 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
 }
 
 /**
+ * DIE ZEILE NACH EINEM HIERARCHIE-WECHSEL (2026-12-09).
+ *
+ * Wird eine Aufgabe CalDAV-bedingt verschoben, aendert sich, WAS ihre Zeile
+ * bedeutet: als Unteraufgabe ist sie ein BEWEIS (wer/wann, aus jeder Historie
+ * herausgefiltert), als Aufgabe ein VERLAUFSEINTRAG. Beides in EINER
+ * Transaktion mit dem Elternwechsel - sonst entstehen die drei Zustaende, die
+ * die Review nannte: die Zeile bleibt unersetzt, sie traegt als Verlauf noch
+ * Uhrzeit und Absender der Kinder-Zeit, oder sie ist weg, waehrend die Aufgabe
+ * `done` bleibt.
+ *
+ * Der Aufrufer haelt die Transaktion (applySyncedCompletions).
+ *
+ * @param {object} d
+ * @param {number|string} taskId
+ * @param {{ parentTaskId: number|null, done: boolean, completedAt?: string|null, source?: string }} ctx
+ */
+export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done, completedAt = null, source = 'caldav' }) {
+  const db = /** @type {any} */ (d);
+  if (!done) {
+    // Wer nicht mehr erledigt ist, hat weder Beweis noch Verlauf.
+    db.prepare('DELETE FROM task_completions WHERE task_id = ?').run(taskId);
+    return;
+  }
+  const rows = db.prepare('SELECT id FROM task_completions WHERE task_id = ? ORDER BY completed_at DESC, id DESC').all(taskId);
+  // IMMER HOECHSTENS EINE (Anforderung der Review): ein Beweis, ein Eintrag.
+  for (const row of rows.slice(1)) db.prepare('DELETE FROM task_completions WHERE id = ?').run(row.id);
+  const keep = rows[0];
+  if (parentTaskId != null) {
+    // Unteraufgabe: die Zeile BLEIBT als Beweis stehen (sie ist aus jeder
+    // Historie herausgefiltert) - sie wird NICHT geloescht, denn sonst koennte
+    // der Kiosk eine erledigte Zeile nicht mehr zuruecknehmen.
+    return;
+  }
+  if (!completedAt) {
+    // Ohne COMPLETED waere der Zeitpunkt geraten: keine Verlaufszeile.
+    if (keep) db.prepare('DELETE FROM task_completions WHERE id = ?').run(keep.id);
+    return;
+  }
+  if (keep) {
+    // Ersetzt: Zeitpunkt und Herkunft der ERINNERUNG, kein Absender aus der
+    // Kinder-Zeit (dort stand womoeglich das Kiosk-Konto).
+    db.prepare('UPDATE task_completions SET completed_at = ?, user_id = NULL, done_by_user_id = NULL, source = ? WHERE id = ?')
+      .run(completedAt, source, keep.id);
+    return;
+  }
+  recordCompletion(d, taskId, null, null, /** @type {any} */ ({ source, completedAt }));
+}
+
+/**
  * Erledigung zurücknehmen. Löscht statt gegenzubuchen - ein Haken, der dreimal
  * hin und her geht, ist kein Verlauf, sondern Rauschen.
  *

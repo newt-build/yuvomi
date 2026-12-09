@@ -17,7 +17,7 @@ import { createCalDAVClient, supportsComponent, writableColumn, writableFromColu
 import { createdHere } from './calendar-prune.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 import { setItemTags, setTags } from '../utils/task-tags.js';
-import { syncTaskCompletion, recordCompletion, revokeCompletion } from './task-completions.js';
+import { syncTaskCompletion, normalizeCompletionForHierarchy } from './task-completions.js';
 import * as todoOutbound from './caldav-todo-outbound.js';
 import { isOwnUidOfRow } from '../utils/own-uid.js';
 import { createRefusalStop } from './calendar-outbound.js';
@@ -514,19 +514,32 @@ function applySyncedCompletions(d, pending, reparented = null) {
         if (!reparented?.has(taskId)) continue;
         const row = untouched.get(taskId, oldStatus);
         if (!row) continue;
-        if (row.parent_task_id != null) revokeCompletion(d, taskId);
-        else if (newStatus === 'done') {
-          // AUS DER TEILAUFGABE HERAUSGELOEST (2026-12-09): die Zeile aus der
-          // Zeit als Schritt ist ein BEWEIS fuer den Kiosk, kein Verlauf - sie
-          // wird hier ersetzt, damit der COMPLETED der Erinnerung gilt und eine
-          // Zeile ohne COMPLETED gar nicht erst in den Verlauf rutscht (#2078).
-          revokeCompletion(d, taskId);
-          if (completedAt) recordCompletion(d, taskId, null, null, { source: 'caldav', completedAt });
-        }
+        // NUR DIE HIERARCHIE HAT SICH GEAENDERT (#2078): die Zeile wird gegen
+        // den NEUEN Elternteil normalisiert, in derselben Transaktion wie der
+        // Wechsel - Beweis bei einer Unteraufgabe, Verlauf (mit dem COMPLETED
+        // der Erinnerung) bei einer Aufgabe, hoechstens eine Zeile.
+        normalizeCompletionForHierarchy(d, taskId, {
+          parentTaskId: row.parent_task_id,
+          done: newStatus === 'done',
+          completedAt,
+        });
         continue;
       }
       if (write.run(newStatus, taskId, oldStatus).changes === 0) continue;
       syncTaskCompletion(d, taskId, oldStatus, newStatus, null, null, { source: 'caldav', completedAt });
+      // UND DER WECHSEL KANN IM SELBEN LAUF GESCHEHEN SEIN (Kind -> Aufgabe
+      // oder Kind -> anderes Kind): danach gilt dieselbe Normalisierung,
+      // ebenfalls in dieser Transaktion.
+      if (reparented?.has(taskId)) {
+        const row = untouched.get(taskId, newStatus);
+        if (row) {
+          normalizeCompletionForHierarchy(d, taskId, {
+            parentTaskId: row.parent_task_id,
+            done: newStatus === 'done',
+            completedAt,
+          });
+        }
+      }
     }
   })();
 }

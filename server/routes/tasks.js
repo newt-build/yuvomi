@@ -2239,8 +2239,15 @@ function displayStatusGate(req, prev, status, db) {
   // Unteraufgabe schreibt (sie steht in keinem Verlauf, sie ist der Beweis).
   // `previous_status` ist nur die Absicht; die Zeile sagt, wer es war.
   if (reversal) {
+    // DIE RECHNUNG IST PFLICHT (Review 2026-12-09): ohne die Kennung der Spunta,
+    // die der Client gesehen hat, gibt es keine Ruecknahme «a memoria» - 400.
+    const namedRaw = req.body.previous_completion_id;
+    const named = Number(namedRaw);
+    if (namedRaw == null || namedRaw === '' || !Number.isInteger(named)) {
+      return { deny: { status: 400, body: { error: 'An undo must name the completion it is undoing.', code: 400, reason: 'display_undo_receipt' } } };
+    }
     const last = /** @type {any} */ (db.prepare(`
-      SELECT id, COALESCE(done_by_user_id, user_id) AS actor_id
+      SELECT id, done_by_user_id, COALESCE(done_by_user_id, user_id) AS actor_id
       FROM task_completions WHERE task_id = ?
       ORDER BY completed_at DESC, id DESC LIMIT 1
     `).get(prev.id));
@@ -2250,13 +2257,18 @@ function displayStatusGate(req, prev, status, db) {
         // dieser Aenderung): keine Ruecknahme auf Verdacht.
         return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
       }
-      // WER ZURUECKNEHMEN WILL, MUSS DIE AKTUELLE SPUNTA BENENNEN. Der Client
-      // schickt die Kennung der Zeile, die er gesehen hat; passt sie nicht mehr
-      // zur letzten Spunta, ist die Ruecknahme VERALTET (jemand hat neu
-      // abgehakt) - 409, ohne Wirkung.
-      const named = req.body.previous_completion_id;
-      if (named != null && Number(named) !== Number(last.id)) {
+      // Passt die genannte Kennung nicht zur letzten Spunta, ist die Ruecknahme
+      // VERALTET (jemand hat neu abgehakt) - 409, ohne Wirkung.
+      if (named !== Number(last.id)) {
         return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
+      }
+      // NUR EINE KIOSK-SPUNTA MIT BENANNTER PERSON (Review 2026-12-09): eine
+      // Spunta ohne `done_by` (Mensch, CalDAV-Sync) kann MEHRERE Zustaendige
+      // gutgeschrieben haben, und `reverseTaskEarnings` storniert je Aufgabe
+      // alle. Hier ist der Empfaenger genau die genannte Person - ein anderer
+      // Kredit kann nicht getroffen werden.
+      if (last.done_by_user_id == null) {
+        return { deny: { status: 409, body: { error: 'Only a tick made here for a named person can be undone here.', code: 409, reason: 'display_undo_not_kiosk' } } };
       }
       if (last.actor_id !== actor.userId) {
         return { deny: { status: 403, body: { error: 'Only the person who ticked this subtask off can undo it here.', code: 403, reason: 'display_undo_owner' } } };
@@ -2467,10 +2479,21 @@ router.patch('/:id/status', (req, res) => {
       nextDueDate = nextDueDateAfter(req, prev.id, prev.status, status);
     })();
 
+    // DIE RECHNUNG DER SPUNTA (Review 2026-12-09): der Client haelt die Kennung
+    // der Zeile, die dieser Wechsel geschrieben hat, und schickt sie beim
+    // Zuruecknehmen zurueck - damit kann keine alte Ruecknahme eine neue Spunta
+    // treffen. Nur beim Uebergang nach `done` gibt es eine.
+    const receipt = status === 'done' && prev.status !== 'done'
+      ? /** @type {any} */ (db.get().prepare(`
+          SELECT id FROM task_completions WHERE task_id = ?
+          ORDER BY completed_at DESC, id DESC LIMIT 1
+        `).get(Number(req.params.id)))?.id ?? null
+      : null;
     res.json({
       data: {
         id: Number(req.params.id), status, archived_at: prev.archived_at,
         next_due_date: nextDueDate,
+        completion_id: receipt,
       },
     });
 

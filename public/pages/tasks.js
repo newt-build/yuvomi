@@ -6254,6 +6254,7 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     const reason = /** @type {any} */ (err)?.data?.reason;
     window.yuvomi.showToast(
       reason === 'display_undo_owner' || reason === 'display_undo_stale'
+        || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
         ? t('tasks.errorUndoOther')
         : errorSentence(err),
       'danger',
@@ -6362,7 +6363,13 @@ async function completeSubtaskFor(container, subtaskId, userId, clicked = null) 
     trigger.removeAttribute('popovertarget');
   }
   try {
-    await api.patch(`/tasks/${subtaskId}/status`, { status: 'done', done_by_user_id: userId });
+    // DIE RECHNUNG DER SPUNTA (Review 2026-12-09): der Server gibt die Kennung
+    // der Zeile zurueck; sie ist die Probe, die das Zuruecknehmen spaeter
+    // mitschickt. Der naechste Ladevorgang bringt sie ohnehin mit - hier wird
+    // sie schon am lokalen Stand vermerkt, damit die Zeile sie sofort hat.
+    const answer = await api.patch(`/tasks/${subtaskId}/status`, { status: 'done', done_by_user_id: userId });
+    const getickt = subtaskEntry(subtaskId);
+    if (getickt && answer?.data?.completion_id != null) getickt.done_completion_id = answer.data.completion_id;
     // GESPEICHERT IST GESPEICHERT (#2069): ein gescheitertes Nachladen ist eine
     // Aktualisierungswarnung, kein zweiter Schreibversuch.
     await reloadAfterSave(() => loadTasks(container));

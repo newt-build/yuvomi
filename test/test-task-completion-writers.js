@@ -40,7 +40,7 @@ const dbmod = await import('../server/db.js');
 const db = dbmod.get();
 const { upsertTask } = await import('../server/services/caldav-reminders-sync.js');
 const { parseVTODO } = await import('../server/services/ics-parser.js');
-const { completionFeed } = await import('../server/services/task-completions.js');
+const { completionFeed, syncTaskCompletion } = await import('../server/services/task-completions.js');
 
 const ADMIN = Number(db.prepare(
   "INSERT INTO users (username, display_name, password_hash, role) VALUES ('admin','Admin','x','admin')",
@@ -472,4 +472,86 @@ test('Waechter: jeder Buendler ruft selbst syncTaskCompletion', () => {
     const body = source.slice(start, source.indexOf('\n}\n', start));
     assert.match(body, /\bsyncTaskCompletion\s*\(/, `${name} muss syncTaskCompletion rufen`);
   }
+});
+
+// --------------------------------------------------------
+// Hierarchie-Wechsel: Beweis und Verlauf in EINER Transaktion (Review 2026-12-09)
+//
+// Eine CalDAV-Verschiebung aendert, was die Zeile bedeutet: als Unteraufgabe
+// ein BEWEIS (wer/wann, aus jeder Historie gefiltert), als Aufgabe ein
+// Verlaufseintrag. Nach dem Wechsel gibt es genau EINE Zeile, und beim
+// Hochziehen gilt der COMPLETED der Erinnerung - nie Uhrzeit oder Absender aus
+// der Kinder-Zeit.
+// --------------------------------------------------------
+
+/** Alle Spunta-Zeilen einer Aufgabe (die Review will GENAU eine). */
+/** @param {any} taskId @returns {any[]} */
+const completionRows = (taskId) => /** @type {any} */ (db).prepare(
+  'SELECT * FROM task_completions WHERE task_id = ? ORDER BY id',
+).all(taskId);
+
+/** Die untypisierte Test-Fassade (der Fake-DAV-Server ist ein Objekt). */
+const davAny = /** @type {any} */ (dav);
+/** Der Listenpfad des Fake-Servers, einmal typisiert (sonst zaehlt jeder Aufruf). */
+const LIST = /** @type {any} */ (listUrl);
+/** Die VTODO-Fabrik, einmal typisiert (sonst zaehlt jeder Aufruf). */
+const TODO = /** @type {any} */ (davTodo);
+
+test('herausgeloest: genau EINE Zeile, mit dem COMPLETED der Erinnerung - auch nach einer Kiosk-Spunta als Schritt', async () => {
+  // Der Schritt wird ZUERST als Unteraufgabe erledigt (Kiosk: Person benannt,
+  // Zeile als Beweis) und im naechsten Lauf hochgezogen.
+  davAny.putObject(LIST, 'k.ics', TODO('h-k', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('h-k');
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'));
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', null, ADMIN);
+  assert.equal(completionRows(id).length, 1, 'die Spunta-Zeile als Schritt');
+
+  davAny.putObject(LIST, 'k.ics', TODO('h-k', { done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, null, 'jetzt eine eigene Aufgabe');
+  const rows = completionRows(id);
+  assert.equal(rows.length, 1, 'genau eine Zeile nach der Promozione');
+  assert.equal(rows[0].completed_at, '2026-10-17T08:15:00Z', 'der COMPLETED der Erinnerung');
+  assert.equal(rows[0].user_id, null, 'kein Absender aus der Kinder-Zeit');
+  assert.equal(rows[0].done_by_user_id, null, 'und keine erfundene Person');
+  assert.equal(rows[0].source, 'caldav');
+});
+
+test('Kind zu Kind: die Zeile bleibt EIN Beweis und taucht in keinem Verlauf auf', async () => {
+  // Zwei Eltern, das Kind wandert in einem Lauf von A nach B. Es bleibt eine
+  // Unteraufgabe - also genau eine Zeile, und die gehoert keinem Verlauf.
+  davAny.putObject(LIST, 'a.ics', TODO('h-a'));
+  davAny.putObject(LIST, 'b.ics', TODO('h-b'));
+  davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-a' }));
+  await remindersSync.sync();
+  const id = mirroredId('h-m');
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-a'));
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', null, ADMIN);
+  assert.equal(completionRows(id).length, 1);
+
+  davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-b', done: true, completed: '20261016T070000Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-b'), 'jetzt unter dem anderen Vater');
+  assert.equal(completionRows(id).length, 1, 'weiterhin genau eine Zeile');
+  assert.equal(historyOf(id), undefined, 'und kein Verlaufseintrag');
+});
+
+test('zurueck zum Schritt: die erledigte Zeile bleibt als Beweis stehen (nicht geloescht)', async () => {
+  // Erst eine Aufgabe mit Verlaufseintrag, dann wieder Kind: der Eintrag wird
+  // zum Beweis - er darf NICHT verschwinden, waehrend die Aufgabe `done` bleibt
+  // (sonst koennte der Kiosk die Zeile nicht mehr zuruecknehmen).
+  davAny.putObject(LIST, 'z.ics', TODO('h-z'));
+  await remindersSync.sync();
+  const id = mirroredId('h-z');
+  davAny.putObject(LIST, 'z.ics', TODO('h-z', { done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(historyOf(id)?.completed_at, '2026-10-17T08:15:00Z', 'als Aufgabe im Verlauf');
+
+  davAny.putObject(LIST, 'z.ics', TODO('h-z', { done: true, parent: 'h-parent', completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'));
+  const rows = completionRows(id);
+  assert.equal(rows.length, 1, 'eine Zeile bleibt');
+  assert.equal(historyOf(id), undefined, 'sie ist jetzt Beweis, kein Verlauf');
 });

@@ -62,7 +62,7 @@ const DETAIL_TASK = () => ({
   assigned_users: [], subtasks: [
     { id: 71, title: 'Teller', status: 'open', assigned_user_ids: [] },
     // Erledigt UND mit Absender: nur diese Person darf zuruecknehmen (2026-12-09).
-    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [], done_by_user_id: 11 },
+    { id: 72, title: 'Becher', status: 'done', assigned_user_ids: [], done_by_user_id: 11, done_completion_id: 900 },
   ],
 });
 
@@ -1241,7 +1241,12 @@ test('eine erledigte Zeile bietet am Tablet «Rimuovi la spunta» an, eine offen
   const karte = (status, ticker = 11) => ({
     ...AUFGABE,
     assigned_users: [{ id: 11, display_name: 'Lea' }],
-    subtasks: [{ id: 71, title: 'Teller', status, assigned_user_ids: [11], done_by_user_id: ticker }],
+    subtasks: [{
+      id: 71, title: 'Teller', status, assigned_user_ids: [11],
+      // Absender UND Rechnung (Review 2026-12-09): ohne beide bietet der Kiosk
+      // kein Zuruecknehmen an.
+      done_by_user_id: ticker, done_completion_id: status === 'done' ? 900 + ticker : null,
+    }],
   });
   /** @param {any} task */
   const html = (task) => alsRolleMitLeuten('display', menschen, () => tasks.renderTaskCard(task));
