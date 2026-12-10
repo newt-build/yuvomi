@@ -12562,7 +12562,7 @@ p.field-hint--warn svg {
 }
 
 /* --------------------------------------------------------
- * Aktualisieren-Knopf am Kiosk (Family-Fork, 2026-12-09)
+ * Aktualisieren-Knopf am Kiosk (Family-Fork, 2026-12-09, neu gefasst 12-10)
  *
  * Ein Wandtablett hat keine Tastatur. Ohne einen Knopf auf dem Schirm gibt es
  * keinen Weg, eine haengende alte Oberflaeche zu ersetzen - und genau das ist
@@ -12570,11 +12570,20 @@ p.field-hint--warn svg {
  * ausgeliefert wurde. Der Knopf steht deshalb IMMER da, nicht nur bei
  * gemeldeter neuer Fassung (die Meldung bleibt daneben bestehen).
  *
- * WO ER STEHT: in der Ecke, in der sonst der page-fab sitzt. Am Kiosk ist der
- * FAB nie da (alle Module sind dort nur lesbar), und die Kapsel der unteren
- * Leiste haelt genau diesen Platz ueber `padding-inline-end` frei. Klein und
- * leise (Opazitaet 0.55, volle erst bei Hover/Fokus/Druck), Trefferflaeche
- * 44x44 aus `--target-base` - kein Ziel, das man beim Wischen trifft.
+ * UND ER IST IMMER ZU SEHEN (Befund vom Eigentuemer, 2026-12-10). Die erste
+ * Fassung blendete ihn in der Wand aus und deckte ihn durch einen Tipp auf;
+ * am Geraet stand jemand davor und fand ihn nicht. Ein Befehl, den man nicht
+ * sieht, existiert ohne Tastatur nicht - die Aufdeckerei ist gestrichen, nicht
+ * umgeschaltet.
+ *
+ * WO ER STEHT: ausserhalb der Wand in der Ecke, in der sonst der page-fab
+ * sitzt (am Kiosk ist der FAB nie da, alle Module sind dort nur lesbar), und
+ * in der Wand im reservierten Platz ihres Fusses. Ohne diesen Platz - eine
+ * Display-Seite ohne Wand-Fuss - in der Ecke OBEN RECHTS (siehe
+ * `.kiosk-refresh--corner`). Klein und leise ist hier die GROESSE und das
+ * Material, nicht die Unsichtbarkeit: der Knopf muss als Ziel erkennbar sein.
+ * Trefferflaeche 44x44 aus `--target-base` - kein Ziel, das man beim Wischen
+ * trifft.
  *
  * Den Text traegt nur `aria-label`/`title` aus i18n; sichtbar ist das Zeichen.
  * -------------------------------------------------------- */
@@ -12639,11 +12648,7 @@ p.field-hint--warn svg {
  * Knopf in `.wall__foot-slot`, einem RESERVIERTEN PLATZ der Knopfreihe des
  * Fusses (dashboard.js), und ist dort `position: static`. Der Ausstieg und der
  * Schoner ruecken um genau diese Breite nach innen - der Knopf kann keinen
- * Inhalt treffen, den er nicht besitzt, und nichts liegt uebereinander.
- *
- * Occult ist er unsichtbar, aber der Platz bleibt (kein Springen der Reihe).
- * Ein Tipp deckt ihn auf, ein zweiter laedt. Nichts bewegt sich, nichts
- * blinkt - die Aufdeckung ist nur ein Wechsel der Sichtbarkeit. */
+ * Inhalt treffen, den er nicht besitzt, und nichts liegt uebereinander. */
 .wall__foot-slot {
   display: inline-flex;
   align-items: center;
@@ -12655,41 +12660,72 @@ p.field-hint--warn svg {
   z-index: auto;
 }
 
-/* KEIN PLATZ, KEIN KNOPF: fehlt der reservierte Slot in der Wand, tritt der
- * Knopf ab, statt als fixiertes 44x44-Ziel ueber dem Inhalt zu stehen und
- * fremde Tipps zu fangen. "Kein Knopf" ist die ehrlichere Antwort. */
-.kiosk-refresh--unplaced {
-  display: none;
-}
-
-[data-wall-mode] .kiosk-refresh--concealed {
-  opacity: 0;
-  background: transparent;
-  border-color: transparent;
-  color: transparent;
-  box-shadow: none;
-}
-
-[data-wall-mode] .kiosk-refresh--concealed:hover {
-  background: transparent;
-  border-color: transparent;
-  opacity: 0;
-}
-
-/* Aufgedeckt sieht er aus wie ausserhalb der Wand - dieselbe Grafik, mit
- * sichtbarem Fokusring (Tastatur am Kiosk ist selten, aber nicht verboten). */
-[data-wall-mode] .kiosk-refresh--revealed {
-  opacity: 1;
-}
-
-[data-wall-mode] .kiosk-refresh--revealed:focus-visible {
+/* OHNE PLATZ: DIE ECKE OBEN RECHTS (2026-12-10).
+ *
+ * Gemessen an der Wand: links oben steht die Uhr, unten der Fuss mit Timer,
+ * "Esci" und dem reservierten Platz - die Ecke oben rechts traegt KEIN
+ * Bedienelement. Genau dort steht der Knopf, wenn die Seite keinen Wand-Fuss
+ * hat (eine Display-Seite ausserhalb der Wand), und er ist dort sichtbar: kein
+ * `opacity: 0`, kein `display: none`, kein erster Tipp, der nichts tut.
+ *
+ * UEBER DEM BILDSCHIRMSCHONER, WEIL ES DORT KEINEN ZWEITEN WEG GIBT. Der
+ * Schoner liegt auf `z-index: 100000` und nimmt jeden Tipp als Wecken; der
+ * Knopf liegt darueber (100001). Damit er dessen Beschriftung nicht deckt,
+ * rueckt die Beschriftung der Ecke oben rechts um die Knopfhoehe nach unten -
+ * markiert am `<html>` (`data-kiosk-refresh-corner`, kiosk-refresh.js), damit
+ * die Regel nur greift, wenn der Knopf wirklich dort steht. */
+.kiosk-refresh--corner {
+  position: fixed;
+  inset-block-start: var(--space-4);
+  inset-block-end: auto;
+  inset-inline-end: var(--space-4);
+  z-index: 100001;
   background: var(--color-surface-2);
   border-color: var(--color-border-strong);
   color: var(--color-text-primary);
+  box-shadow: var(--shadow-md);
+}
+
+html[data-kiosk-refresh-corner] .photo-screensaver p[data-position="2"] {
+  inset-block-start: calc(1.25rem + var(--target-base) + var(--space-4));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .kiosk-refresh {
     transition: none;
   }
+}
+
+/* --------------------------------------------------------
+ * Der Fassungs-Dialog des Kontos (Family-Fork, 2026-12-10)
+ *
+ * Drei Zeilen, die man aus zwei Metern lesen kann: Bezeichnung leise, Wert in
+ * der Ziffernschrift. Der Dialog hat EINE Handlung ("Schliessen") und, fuer die
+ * es duerfen, einen stillen Weg ins Systemblatt - mehr steht nicht drin, weil
+ * er eine Auskunft gibt und nichts einstellt.
+ * -------------------------------------------------------- */
+.version-dialog {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.version-dialog__row {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+}
+
+.version-dialog__label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.version-dialog__value {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
 }
