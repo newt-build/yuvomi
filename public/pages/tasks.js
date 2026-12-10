@@ -6252,12 +6252,16 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     // 403 (fremde Spunta) und 409 (Spunta nel frattempo cambiata) hanno un
     // messaggio proprio: il testo inglese del server non va su un muro tedesco.
     const reason = /** @type {any} */ (err)?.data?.reason;
+    // DIE GEMISCHTE ZEILE HAT IHREN EIGENEN SATZ (Entscheidung C, 2026-12-09):
+    // dort liegt Kredit, den diese Spunta nicht erzeugt hat - "nur der Absender"
+    // waere hier die falsche Auskunft.
     window.yuvomi.showToast(
-      reason === 'display_undo_owner' || reason === 'display_undo_stale'
-        || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
-        || reason === 'display_undo_mixed'
-        ? t('tasks.errorUndoOther')
-        : errorSentence(err),
+      reason === 'display_undo_mixed'
+        ? t('tasks.errorUndoMixed')
+        : reason === 'display_undo_owner' || reason === 'display_undo_stale'
+          || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
+          ? t('tasks.errorUndoOther')
+          : errorSentence(err),
       'danger',
     );
     await loadTasks(container);
