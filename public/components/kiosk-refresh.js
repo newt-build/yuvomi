@@ -1,73 +1,79 @@
 /**
- * Modul: Aktualisieren-Knopf des Kiosks (Family-Fork, 2026-12-09)
+ * Modul: Aktualisieren-Knopf des Kiosks (Family-Fork, 2026-12-09/10)
  * Zweck: Ein Wandtablett hat keine Tastatur. Wenn die Oberflaeche alt aussieht
  *        - und niemand weiss, ob eine neue Fassung ausgeliefert wurde -, ist
  *        dieser Knopf der einzige Weg zurueck zu einer frischen Shell. Er steht
- *        deshalb IMMER da, nicht nur wenn die Versionswache eine neue Fassung
- *        meldet.
+ *        deshalb IMMER da, und er ist IMMER ZU SEHEN.
+ *
+ * WARUM DAS DIE ZWEITE FASSUNG IST (2026-12-10): die erste war "unsichtbar in
+ *        der Wand, ein Tipp deckt auf". Der Eigentuemer hat vor dem Geraet
+ *        gestanden und den Knopf NICHT GEFUNDEN - ein Befehl, den man nicht
+ *        sieht, existiert auf einem Geraet ohne Tastatur nicht. Die
+ *        Aufdeckerei ist ersatzlos gestrichen: keine Ausblende-Klasse, keine
+ *        Aufdeck-Klasse, keine Frist, kein erster Tipp, der nichts tut. EIN
+ *        Tipp laedt.
  *
  * WARUM HIER UND NICHT IN router.js: die Verdrahtung ist die halbe Zusage, und
  *        eine Zusage ohne Test ist eine Behauptung. Als eigenes Modul laesst
- *        sich der Knopf mit mini-dom wirklich druecken (test:display-task-entry-points).
+ *        sich der Knopf mit mini-dom wirklich druecken (test:account-menu).
  *        Die ARBEIT macht er nicht selbst: `reloadToLatest()` in
  *        utils/app-version.js stoesst `registration.update()` an, laesst einen
  *        wartenden/installierenden Worker `SKIP_WAITING` nehmen und laedt erst
  *        nach `controllerchange`; ohne Service Worker laedt es direkt. Genau
- *        derselbe Weg wie der Knopf im "neue Fassung"-Toast - keine zweite
- *        Logik, die auseinanderlaufen koennte.
+ *        derselbe Weg wie der Knopf im "neue Fassung"-Toast und wie "Ricarica"
+ *        im Konto-Menue - keine zweite Logik, die auseinanderlaufen koennte.
+ *
+ * WO ER STEHT:
+ *        - In der WAND im reservierten Platz des Fusses
+ *          (`.wall__foot-slot[data-kiosk-refresh-slot]`), `position: static`,
+ *          nichts liegt uebereinander.
+ *        - Ohne diesen Platz (eine Display-Seite ohne Wand-Fuss) in der ECKE
+ *          OBEN RECHTS. Diese Ecke ist auf der Wand frei - Uhr links oben,
+ *          Timer und "Esci" im Fuss unten -, und sie ist der einzige Ort, an
+ *          dem ein 44x44-Ziel nichts Beruehrbares trifft. Ueber einem
+ *          Bildschirmschoner bleibt er sichtbar: auch dort gibt es keinen
+ *          zweiten Weg zurueck zu einer frischen Shell.
  *
  * WARUM KEIN TEXT UND NUR EIN ZEICHEN: das Geraet haengt an der Wand, der
  *        Knopf soll nicht mit den Inhalten um Aufmerksamkeit ringen. Den Namen
  *        tragen `aria-label` und `title` (i18n), die Trefferflaeche steht in
  *        layout.css (44x44). Das Zeichen dreht sich nicht und blinkt nicht.
  *
- * IN DER WAND STEHT ER IM FUSS, NICHT DARUEBER (Befund vom Mauer-Test): die
- *        Wand reserviert in ihrer Knopfreihe einen Platz
- *        (`.wall__foot-slot[data-kiosk-refresh-slot]`), und der Knopf zieht
- *        dorthin - `position: static`, nichts liegt uebereinander. Fehlt dieser
- *        Platz, gibt es KEINEN Knopf: ein fixiertes 44x44-Ziel ueber dem Inhalt
- *        fing frueher die Tipps von Timer und "Esci" ab, und "kein Knopf" ist
- *        die ehrlichere Antwort als ein Knopf, der fremde Beruehrungen stiehlt.
- *
  * LEBENSZEIT: die Shell wird bei jedem Aufbau neu gehaengt. `createKioskRefresh()`
  *        gibt deshalb `{ element, sync, dispose }` zurueck; `dispose()` stoppt
  *        den Beobachter, haengt den Knopf an seinen Ursprungsort zurueck (nicht
- *        in einen abgehaengten Baum) und macht ihn wieder sichtbar, damit ein
- *        alter Knopf nichtt mehr in den neuen Slot kriecht.
+ *        in einen abgehaengten Baum) und nimmt die Eck-Markierung von `<html>`.
  *
- * Abhaengigkeiten: i18n.js, utils/app-version.js
+ * Abhaengigkeiten: i18n.js, utils/app-version.js, utils/busy-action.js
  */
 
 import { t } from '/i18n.js';
 import { reloadToLatest } from '/utils/app-version.js';
+import { wireBusyAction } from '/utils/busy-action.js';
 
 /** Der Reload laeuft (der Knopf zeigt Fortschritt und nimmt keinen zweiten Tipp). */
 const BUSY_CLASS = 'kiosk-refresh--busy';
-/** In der Wand: unsichtbar, aber treffbar (44x44, layout.css). */
-const CONCEALED_CLASS = 'kiosk-refresh--concealed';
-/** In der Wand: durch einen Tipp aufgedeckt. */
-const REVEALED_CLASS = 'kiosk-refresh--revealed';
 /** Im reservierten Platz des Wand-Fusses (layout.css: position static). */
 const SLOTTED_CLASS = 'kiosk-refresh--slotted';
-/** Kein Platz in der Wand: der Knopf tritt ab (statt als Overlay zu stoeren). */
-const UNPLACED_CLASS = 'kiosk-refresh--unplaced';
-/** So lange bleibt der aufgedeckte Knopf stehen, wenn niemand ihn drueckt. */
-const REVEAL_GRACE_MS = 10 * 1000;
+/** Ohne Platz: feste Ecke oben rechts, sichtbar und treffbar. */
+const CORNER_CLASS = 'kiosk-refresh--corner';
+/** Markiert am `<html>`, dass die Ecke belegt ist (der Schoner macht Platz). */
+const CORNER_ATTR = 'data-kiosk-refresh-corner';
 
 /**
  * Baut den Knopf und verdrahtet ihn.
  *
  * @param {{ reload?: typeof reloadToLatest, isWallMode?: () => boolean,
- *           graceMs?: number, setTimeout?: any, clearTimeout?: any,
+ *           busyMs?: number, setTimeout?: any, clearTimeout?: any,
  *           querySlot?: () => any, observe?: boolean }} [options]
- *        Alle Haken sind nur fuer Tests da; im Betrieb gilt `reloadToLatest`,
- *        `document.documentElement[data-wall-mode]` und die Zehn-Sekunden-Frist.
+ *        Alle Haken sind nur fuer Tests da; im Betrieb gilt `reloadToLatest`
+ *        und `document.documentElement[data-wall-mode]`.
  * @returns {{ element: HTMLButtonElement, sync: () => void, dispose: () => void }}
  */
 export function createKioskRefresh({
   reload = reloadToLatest,
   isWallMode = () => document.documentElement?.hasAttribute?.('data-wall-mode') === true,
-  graceMs = REVEAL_GRACE_MS,
+  busyMs,
   setTimeout: later = globalThis.setTimeout,
   clearTimeout: cancel = globalThis.clearTimeout,
   querySlot = () => document.querySelector?.('[data-kiosk-refresh-slot]') ?? null,
@@ -87,38 +93,25 @@ export function createKioskRefresh({
   icon.setAttribute('aria-hidden', 'true');
   button.appendChild(icon);
 
-  let busy = false;
-  let revealed = false;
   let disposed = false;
-  /** @type {any} */
-  let hideTimer = null;
   /** Wo die Shell den Knopf eingehaengt hat - EINMAL gemerkt, nie ueberschrieben. */
   /** @type {any} */
   let home = null;
   /** @type {MutationObserver | null} */
   let observer = null;
 
-  /** @param {boolean} on */
-  const setRevealed = (on) => {
-    revealed = on;
-    button.classList.toggle(REVEALED_CLASS, on);
-    button.classList.toggle(CONCEALED_CLASS, !on);
-    if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
+  const busy = wireBusyAction(button, reload, { busyClass: BUSY_CLASS, busyMs, setTimeout: later, clearTimeout: cancel });
+
+  const setCornerMarker = (/** @type {boolean} */ on) => {
+    const root = document.documentElement;
+    if (!root) return;
     if (on) {
-      button.removeAttribute('tabindex');
-      button.removeAttribute('aria-hidden');
-      hideTimer = later(() => setRevealed(false), graceMs);
-      return;
-    }
-    // OCCULT IST NICHT FOKUSSIERBAR - und der Fokus darf nicht auf einem
-    // `tabindex=-1`-Knoten zurueckbleiben (er waere fuer die Tastatur weg, ohne
-    // dass es jemand merkt). Er geht an die Wand selbst, sonst an das Dokument.
-    button.setAttribute('tabindex', '-1');
-    button.setAttribute('aria-hidden', 'true');
-    if (typeof document !== 'undefined' && document.activeElement === button) {
-      const wall = /** @type {any} */ (document.querySelector?.('#wall-surface'));
-      if (wall && typeof wall.focus === 'function') wall.focus();
-      else button.blur?.();
+      root.setAttribute?.(CORNER_ATTR, '');
+      // mini-dom und aeltere Staende kennen `dataset` nicht immer.
+      if (root.dataset) root.dataset.kioskRefreshCorner = '';
+    } else {
+      root.removeAttribute?.(CORNER_ATTR);
+      if (root.dataset) delete root.dataset.kioskRefreshCorner;
     }
   };
 
@@ -126,16 +119,6 @@ export function createKioskRefresh({
     if (disposed) return;
     const wall = isWallMode();
     const slot = wall ? querySlot() : null;
-    if (wall && !slot) {
-      // KEIN PLATZ, KEIN KNOPF (siehe Kopf): kein fixiertes Rechteck ueber dem
-      // Inhalt. Er bleibt im Ursprungsort, aber unsichtbar und unantastbar.
-      button.classList.remove(SLOTTED_CLASS);
-      button.classList.add(UNPLACED_CLASS);
-      button.setAttribute('tabindex', '-1');
-      button.setAttribute('aria-hidden', 'true');
-      return;
-    }
-    button.classList.remove(UNPLACED_CLASS);
     if (slot) {
       // `home` wird NUR beim ersten Mal gesetzt: ein spaeteres Umhaengen darf
       // den Ursprungsort nicht durch den Slot ersetzen (sonst kehrte der Knopf
@@ -143,52 +126,20 @@ export function createKioskRefresh({
       if (!home && button.parentNode && button.parentNode !== slot) home = button.parentNode;
       if (button.parentNode !== slot) slot.appendChild(button);
       button.classList.add(SLOTTED_CLASS);
-    } else if (button.classList.contains(SLOTTED_CLASS)) {
+      button.classList.remove(CORNER_CLASS);
+      setCornerMarker(false);
+      return;
+    }
+    if (button.classList.contains(SLOTTED_CLASS)) {
       button.classList.remove(SLOTTED_CLASS);
       if (home && typeof home.appendChild === 'function') home.appendChild(button);
     }
-    if (wall) {
-      if (!revealed) setRevealed(false);
-      return;
-    }
-    // Ausserhalb der Wand ist er immer da und immer im Tab-Gang.
-    if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
-    revealed = false;
-    button.classList.remove(CONCEALED_CLASS);
-    button.classList.remove(REVEALED_CLASS);
-    button.removeAttribute('tabindex');
-    button.removeAttribute('aria-hidden');
+    // OHNE PLATZ IN DIE ECKE - und zwar sichtbar. Kein Verstecken mehr.
+    button.classList.toggle(CORNER_CLASS, wall);
+    setCornerMarker(wall);
   };
 
   const sync = () => place();
-
-  button.addEventListener('click', () => {
-    if (disposed) return;
-    // DER ERSTE TIPP AN DER WAND DECKT NUR AUF. Er laedt nichts: ein Kind, das
-    // in die Ecke tippt, soll nicht die Anzeige der ganzen Kueche wegziehen.
-    if (isWallMode() && !revealed) {
-      setRevealed(true);
-      return;
-    }
-    // Ein Tipp auf einen AUFGEDECKTEN Knopf waehrend des Ladens ist kein
-    // zweiter Reload: der erste laedt die Seite ohnehin neu.
-    if (busy) return;
-    // DER ZWEITE TIPP VERBRAUCHT DIE AUFDECKUNG.
-    if (isWallMode()) {
-      revealed = false;
-      button.classList.remove(REVEALED_CLASS);
-      if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
-    }
-    busy = true;
-    button.classList.add(BUSY_CLASS);
-    button.setAttribute('aria-busy', 'true');
-    return Promise.resolve(reload()).catch(() => {}).finally(() => {
-      busy = false;
-      button.classList.remove(BUSY_CLASS);
-      button.removeAttribute('aria-busy');
-      if (isWallMode() && !revealed) setRevealed(false);
-    });
-  });
 
   place();
 
@@ -208,21 +159,22 @@ export function createKioskRefresh({
     element: button,
     sync,
     /**
-     * Die Shell wird ersetzt: Beobachter stoppen und den Knopf nach Hause
-     * haengen. Danach raeumt der Aufrufer den Container - ein alter Knopf darf
-     * im neuen Slot nichts mehr bewegen.
+     * Die Shell wird ersetzt: Beobachter stoppen, den Knopf nach Hause haengen
+     * und die Eck-Markierung abnehmen. Danach raeumt der Aufrufer den
+     * Container - ein alter Knopf darf im neuen Slot nichts mehr bewegen.
      */
     dispose() {
       if (disposed) return;
       disposed = true;
+      busy.dispose();
       observer?.disconnect();
       observer = null;
-      if (hideTimer !== null) { cancel(hideTimer); hideTimer = null; }
       if (button.classList.contains(SLOTTED_CLASS)) {
         button.classList.remove(SLOTTED_CLASS);
         if (home && typeof home.appendChild === 'function') home.appendChild(button);
       }
-      button.classList.remove(UNPLACED_CLASS);
+      button.classList.remove(CORNER_CLASS);
+      setCornerMarker(false);
     },
   };
 }

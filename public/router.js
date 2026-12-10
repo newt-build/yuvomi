@@ -6,6 +6,8 @@
 
 import { api, auth, isAbortError } from '/api.js';
 import { mountFamilyApps } from '/components/family-apps.js';
+import { createAccountMenuEntries, relabelAccountMenuEntries } from '/components/account-menu.js';
+import { openVersionDialog, SETTINGS_SYSTEM_PATH } from '/components/version-dialog.js';
 import { canAccessNavModule, navModuleAccess, setExtensionNavMap } from '/permissions.js';
 import { setExtensionModules, selectThirdPartyModuleList } from '/utils/extension-widgets.js';
 import { initExtensionI18n, moduleDisplayLabel, reloadExtensionLocales } from '/utils/extension-i18n.js';
@@ -53,7 +55,7 @@ import { wirePaletteCombobox } from '/utils/palette-combobox.js';
 import { triggerPageFab, syncFabName, fabActionLabel } from '/utils/fab.js';
 import { hasLeaveGuard, mayLeave } from '/utils/leave-guard.js';
 import { createUpdateFlow, isUserBusy } from '/utils/app-update.js';
-import { startVersionWatch, onVersionState, reloadToLatest } from '/utils/app-version.js';
+import { startVersionWatch, onVersionState, reloadToLatest, knownVersionInfo } from '/utils/app-version.js';
 import { createKioskRefresh } from '/components/kiosk-refresh.js';
 import { createStartHandoff } from '/utils/start-handoff.js';
 import { showSessionUnreachable, showPageUnreachable, isUnreachableFailure } from '/utils/session-unreachable.js';
@@ -1337,10 +1339,26 @@ function sidebarAccountEl({ isDisplayShell = false } = {}) {
     btn.append(i, span);
     return btn;
   };
+  // RICARICA UND VERSIONE (2026-12-10). Der Eigentuemer arbeitet am Muren-
+  // Tablet in der NORMALEN App, nicht in der Wand: dort braucht er den einen
+  // Weg zu einer frischen Shell und die Auskunft, welche Fassung laeuft. Beide
+  // Eintraege stehen fuer JEDEN da, auch fuer ein Mitglied (der Muren-Account
+  // ist eines) und fuer ein Display - "Versione" oeffnet einen Dialog, kein
+  // adminOnly-Blatt; den Weg in die Systemeinstellungen bietet erst der Dialog,
+  // und nur denen, die ihn gehen duerfen.
+  const versionText = accountVersionText();
+  const entries = createAccountMenuEntries({
+    version: versionText,
+    onOpenVersion: () => openVersionDialog({
+      info: knownVersionInfo(),
+      onOpenSettings: mayOpenSystemSheet() ? () => navigate(SETTINGS_SYSTEM_PATH) : null,
+    }),
+  });
   menu.append(
     item('help', 'circle-help', 'nav.help', 'nav-account__help'),
     // `nav-item--changelog` traegt den Update-Hinweis im Namen (applyUpdateBadge).
     item('changelog', 'history', 'nav.changelog', 'nav-item--changelog'),
+    ...entries,
   );
   // FUER EIN DISPLAY GIBT ES KEIN ABMELDEN (#1208). Ein Tablett meldet sich
   // nicht ab, es wird widerrufen - und `POST /auth/logout` beantwortet der
@@ -1405,6 +1423,27 @@ function syncSidebarAccount(root = document.querySelector('.nav-sidebar__account
     const span = btn.querySelector('span');
     if (key && span) span.textContent = t(key);
   }
+  // Die Fassung steht im Etikett ("Versione 2.88.0.52") und muss beim
+  // Sprachwechsel mitgehen - dieselbe Stelle wie Hilfe und Aenderungen.
+  relabelAccountMenuEntries(root, accountVersionText());
+}
+
+/**
+ * Die laufende Fassung fuer das Etikett des Konto-Menues: was der Bau in die
+ * Seite geschrieben hat (in Produktion immer vorhanden), sonst die Zahl, die
+ * der Server beim Start genannt hat (`/version`). Fehlt beides, bleibt nur das
+ * Wort "Versione" stehen.
+ */
+function accountVersionText() {
+  return knownVersionInfo().version || getAppVersion() || '';
+}
+
+/**
+ * Darf dieser Mensch das Systemblatt oeffnen? Es haengt an der Domaene `admin`
+ * (settings/registry.js, `adminOnly`) - hier dieselbe Frage, EINE Stelle.
+ */
+function mayOpenSystemSheet() {
+  return /** @type {any} */ (routerState.currentUser)?.role === 'admin';
 }
 
 // System-/Utility-Zeilen unter dem App-Launcher-Grid: Einstellungen (Route),

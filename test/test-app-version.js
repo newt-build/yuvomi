@@ -429,22 +429,27 @@ test('der Kiosk traegt einen immer sichtbaren Aktualisieren-Knopf', () => {
     'die Schale setzt die Marke, an der die CSS-Regeln des Geraets haengen');
 
   const component = read('../public/components/kiosk-refresh.js');
-  // KEINE ZWEITE LOGIK: derselbe Weg wie der Toast-Knopf.
+  // KEINE ZWEITE LOGIK: derselbe Weg wie der Toast-Knopf und wie "Ricarica"
+  // im Konto-Menue - ein Reload-Weg, der den Service Worker mitnimmt.
   assert.match(component, /import \{ reloadToLatest \} from '\/utils\/app-version\.js'/);
-  assert.match(component, /reloadToLatest\(\)/);
+  assert.match(component, /reload = reloadToLatest/);
   assert.match(component, /t\('common\.refreshInterface'\)/,
     'Beschriftung und Tooltip kommen aus i18n');
 
-  // 44x44 Trefferflaeche, in der Ecke des FAB und auf der Wand ausgeblendet.
+  // 44x44 Trefferflaeche.
   const css = read('../public/styles/layout.css');
   const block = css.slice(css.indexOf('.kiosk-refresh {'), css.indexOf('.kiosk-refresh:hover'));
   assert.match(block, /inline-size: var\(--target-base\)/);
   assert.match(block, /block-size: var\(--target-base\)/);
-  // In der Wand steht er im reservierten Platz des Fusses (position static) -
-  // und OHNE diesen Platz gibt es ihn gar nicht (kein Overlay ueber dem Inhalt).
+  // In der Wand steht er im reservierten Platz des Fusses (position static)
+  // oder - ohne Platz - SICHTBAR in der Ecke oben rechts. Das Ausblenden der
+  // ersten Fassung ist gestrichen: der Eigentuemer hat den Knopf nicht gefunden
+  // (2026-12-10).
   assert.match(css, /\.kiosk-refresh--slotted \{[^}]*position: static/);
-  assert.match(css, /\.kiosk-refresh--unplaced \{[^}]*display: none/,
-    'ohne reservierten Platz kein Knopf');
+  assert.match(css, /\.kiosk-refresh--corner \{[^}]*inset-block-start/,
+    'ohne Platz steht er in der Ecke oben rechts');
+  assert.doesNotMatch(css, /\.kiosk-refresh--(?:concealed|revealed|unplaced)/,
+    'und keine Regel blendet ihn aus');
   // Die Aktualisieren-Aktion der Meldung ist am Display ein volles Ziel.
   assert.match(css, /html\[data-display-shell\] \.toast__undo \{[^}]*min-block-size: var\(--target-base\)/);
 });
