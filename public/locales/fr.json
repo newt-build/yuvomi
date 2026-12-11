@@ -716,7 +716,7 @@
         "foreignSeriesDetail": "Cochez-la là-bas pour que la série continue",
         "errorForeignSeries": "Cette tâche se répète dans une autre app. Cochez-la là-bas pour que la série continue.",
         "errorUndoOther": "Seule la personne qui a coché peut décocher, et seulement tant que c'est la même coche.",
-        "errorUndoMixed": "Cette coche ne peut pas être annulée ici : la ligne porte un crédit que cette coche n'a pas créé.",
+        "errorUndoMixed": "Cette coche ne peut pas être annulée ici : la ligne porte une écriture ouverte.",
         "errorDisplayNotAssignee": "Cette tâche est attribuée à quelqu'un d'autre. Sur l'écran mural, seule la personne attribuée peut la cocher."
     },
     "shopping": {

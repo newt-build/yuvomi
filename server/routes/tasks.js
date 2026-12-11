@@ -2341,7 +2341,7 @@ function displayStatusGate(req, prev, status, db) {
       // Display und "ist die einzige" entscheiden nichts.
       const postings = openTaskPostings(db, prev.id);
       if (!postings.ok || postings.open > 0) {
-        return { deny: { status: 409, body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
+        return { deny: { status: 409, body: { error: 'This task carries an open credit posting, so the tick cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
       }
     }
   }
@@ -2398,7 +2398,7 @@ function writeStatusTransition(req, prev, status, { displayReversal, displayReco
         if (!postings.ok || postings.open > 0) {
           refusal = {
             status: 409,
-            body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' },
+            body: { error: 'This task carries an open credit posting, so the tick cannot be undone here.', code: 409, reason: 'display_undo_mixed' },
           };
           throw TRANSACTION_DENIED;
         }
@@ -2560,7 +2560,7 @@ router.patch('/:id/status', (req, res) => {
       // Poste ist etwas anderes als eine veraltete Rechnung.
       if (rest && (!rest.ok || rest.open > 0)) {
         return res.status(409).json({
-          error: 'This row carries credit this tick did not create; it cannot be undone here.',
+          error: 'This task carries an open credit posting, so the tick cannot be undone here.',
           code: 409,
           reason: 'display_undo_mixed',
         });

@@ -778,7 +778,7 @@
         "foreignSeriesDetail": "Odškrtněte ji tam, aby série pokračovala",
         "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala.",
         "errorUndoOther": "Odznačit může jen ten, kdo zaškrtl, a jen dokud jde o stejné zaškrtnutí.",
-        "errorUndoMixed": "Tento hák nelze vzít zpět: na řádku je kredit, který tento hák nevytvořil.",
+        "errorUndoMixed": "Tento hák nelze zde vzít zpět: na řádku je otevřený zápis.",
         "errorDisplayNotAssignee": "Tento úkol je přiřazen někomu jinému. Na nástěnném displeji ho může odškrtnout jen přiřazená osoba."
     },
     "shopping": {

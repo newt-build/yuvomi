@@ -716,7 +716,7 @@
         "foreignSeriesDetail": "Vink hem daar af zodat de reeks doorloopt",
         "errorForeignSeries": "Deze taak herhaalt zich in een andere app. Vink hem daar af zodat de reeks doorloopt.",
         "errorUndoOther": "Alleen wie het vinkje zette, kan het weghalen - en alleen zolang het hetzelfde vinkje is.",
-        "errorUndoMixed": "Deze vink kan hier niet worden teruggedraaid: de regel bevat krediet dat deze vink niet heeft gemaakt.",
+        "errorUndoMixed": "Deze vink kan hier niet worden teruggedraaid: de regel bevat een open boeking.",
         "errorDisplayNotAssignee": "Deze taak is aan iemand anders toegewezen. Op het wanddisplay kan alleen de toegewezen persoon hem afvinken."
     },
     "shopping": {
