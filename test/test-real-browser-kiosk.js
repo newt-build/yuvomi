@@ -26,6 +26,13 @@
  * benutzt und muss die Zeile wieder oeffnen - ohne dass dieser Branch oder
  * seine PR angefasst wird.
  *
+ * ISOLATION (Review Item 83): Server- und Browserkind erben NICHTS; sie laufen
+ * aus der Positivliste in test/real-browser-kiosk-sandbox.js, mit Temp-HOME,
+ * Temp-XDG, Temp-Profil und einem Loopback-Guard. Der Bericht nennt nur
+ * Schluesselnamen und Zaehler. Die Gegenprobe (Canaries, /proc, Start-Takt,
+ * Fehlerwege) steht in test/test-real-browser-kiosk-isolation.js und laeuft im
+ * selben npm-Script.
+ *
  * Ausfuehren: npm run test:real-browser-kiosk (baut vorher `npm run build`).
  *        Screenshots behalten: YUVOMI_E2E_OUTPUT_DIR=./.artifacts/kiosk-e2e npm run ...
  *        Anderer Checkout:    YUVOMI_E2E_REPO=/tmp/kandidat npm run test:real-browser-kiosk
@@ -33,6 +40,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
+import { KIOSK_ENV_KEYS } from './real-browser-kiosk-sandbox.js';
 import { runRealBrowserKioskE2E, FIXTURES } from './real-browser-kiosk-harness.js';
 
 test('das Display koppelt im echten Browser, oeffnet die Wand und hakt eine Unteraufgabe ab', async () => {
@@ -65,6 +73,35 @@ test('das Display koppelt im echten Browser, oeffnet die Wand und hakt eine Unte
   assert.ok(result.screenshots.every((path) => path.endsWith('.png')));
   assert.ok(FIXTURES.taskTitle.length > 0);
 
+  // ISOLATION (Review Item 83): das Serverkind laeuft aus der Positivliste,
+  // nicht aus `...process.env`; der Guard sieht keinen Ausgang, der Fixture
+  // auch nicht. Genannt werden Schluessel und Zaehler, nie Werte.
+  const allowed = new Set(KIOSK_ENV_KEYS);
+  assert.deepEqual(result.isolation.serverEnvKeys.filter((key) => !allowed.has(key)), [],
+    'das Serverkind bekommt nur erlaubte Variablen');
+  assert.ok(!result.isolation.serverEnvKeys.some((key) => key.endsWith('_FILE')),
+    'kein *_FILE im Serverkind');
+  assert.ok(!result.isolation.serverEnvKeys.includes('NODE_OPTIONS'));
+  assert.equal(result.isolation.serverEnvKeys.includes('YUVOMI_E2E_EGRESS_GUARD'), true,
+    'der Loopback-Guard ist im Kind aktiv');
+  assert.deepEqual(
+    result.isolation.egressLabels.filter((label) => label.endsWith(':external')),
+    [],
+    'kein Ausgang ausserhalb von Loopback UND ausserhalb der oeffentlichen Projekt-Hosts',
+  );
+  // Der Kandidat fragt beim Laden selbst seinen Changelog-/Update-Stand bei
+  // api.github.com ab (server/routes/changelog.js). Der Guard blockiert das VOR
+  // dem Socket; erlaubt ist nur dieses eine Etikett, und es beweist, dass der
+  // Weg wirklich abgefangen wurde. Kein Host, kein Wert im Bericht.
+  assert.ok(result.isolation.egressLabels.every((label) => label === 'tls:project'),
+    `unerwartetes Egress-Etikett: ${result.isolation.egressLabels.join(', ')}`);
+  assert.equal(result.isolation.fixtureEgressAttempts, 0, 'kein Ausgang ausserhalb von Loopback in der Fixture');
+
+  // Aufgeraeumt wird im finally, auch auf Fehlerwegen; der Bericht belegt es.
+  assert.deepEqual(result.cleanup, {
+    browserClosed: true, serverExited: true, guardRestored: true, tempRemoved: true,
+  }, 'Browser, Server, Guard und Temp-Verzeichnis sind abgebaut');
+
   // Ein kurzer Beleg im TAP-Log: Browser, Viewports, Display-Shell, Ausgang
   // des Annullier-Wegs und wo die Bilder lagen. Keine Cookie- oder Codewerte.
   console.log(`[real-browser-kiosk] ${result.browserVersion}; `
@@ -74,6 +111,8 @@ test('das Display koppelt im echten Browser, oeffnet die Wand und hakt eine Unte
     + `wall=${result.wall.active}/${result.wall.taskVisible}; `
     + `done=${result.interaction.subtaskDoneClass}/${result.interaction.counter}/${result.interaction.apiStatus}; `
     + `undo=${result.undo.supported ? result.undo.passed : 'not-offered'}; `
+    + `env=${result.isolation.serverEnvKeys.length} keys/${result.isolation.egressAttempts} blocked; `
+    + `cleanup=${result.cleanup.tempRemoved ? 'ok' : 'offen'}; `
     + `shots=${result.screenshots.join(', ')}`);
 
   // Kein Annullier-Weg auf main: uebersprungen, nicht behauptet. Ein

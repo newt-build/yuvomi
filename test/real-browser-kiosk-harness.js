@@ -11,24 +11,45 @@
  * Chromium mit frischer DB, Cookie und Browserkontext. Die echten App-Cookies
  * werden nie kopiert, ausgelesen, ausgegeben oder abgelegt.
  *
+ * ISOLATION (Review Item 83): Bis dorthin erbte das Serverkind `process.env`,
+ * und die Hintergrundjobs nach zehn Sekunden (`server/index.js`, erster
+ * Sync-Takt) haetten mit `APPLE_CALDAV_URL`/`APPLE_APP_SPECIFIC_PASSWORD` eine
+ * ECHTE CalDAV-Verbindung gezogen. Der Lauf war in leerer Umgebung gruen, aber
+ * nicht hermetisch. Seither bauen `test/real-browser-kiosk-sandbox.js` und
+ * dieser Harness die Kindumgebungen aus einer POSITIVEN Liste (`KIOSK_ENV_KEYS`)
+ * mit synthetischen Werten, halten HOME/Temp/XDG/Chromium-Profil im
+ * Temp-Verzeichnis und stellen einen Loopback-Guard vor Server- und
+ * Fixture-Netzwerk. Erlaubte Variablen und Grenzen stehen in
+ * docs/family/real-browser-kiosk.md; das Kind bekommt kein `*_FILE`, kein
+ * `NODE_OPTIONS`, keine Proxys und keinen echten Integrationsschluessel.
+ *
  * Ausfuehren: `npm run test:real-browser-kiosk`. Optional:
  * `YUVOMI_E2E_OUTPUT_DIR` behaelt Screenshots/den bereinigten Bericht und
- * `YUVOMI_E2E_REPO` faehrt einen anderen Checkout als Kandidaten.
+ * `YUVOMI_E2E_REPO` faehrt einen anderen Checkout als Kandidaten. Diese zwei
+ * Variablen liest nur der TESTPROZESS; in das Kind gehen sie nie.
  *
- * Abhaengigkeiten: puppeteer, scripts/lib/chrome-executable.js, test/tmp-dir.js
+ * Abhaengigkeiten: puppeteer, scripts/lib/chrome-executable.js, test/tmp-dir.js,
+ * test/real-browser-kiosk-sandbox.js, test/real-browser-kiosk-egress-preload.js
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 import { launchBrowser } from '../scripts/lib/chrome-executable.js';
 import { layoutOf } from '../server/utils/frontend-dir.js';
+import {
+  assertLoopbackBaseUrl,
+  buildBrowserEnv,
+  buildServerEnv,
+  installLoopbackOnlyGuard,
+} from './real-browser-kiosk-sandbox.js';
 import { tempDir } from './tmp-dir.js';
 
 const DEFAULT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const EGRESS_PRELOAD = fileURLToPath(new URL('./real-browser-kiosk-egress-preload.js', import.meta.url));
 const ADMIN = Object.freeze({ username: 'e2e-kiosk-admin', display_name: 'E2E Kiosk Admin' });
 const CHILD = Object.freeze({ username: 'e2e-kiosk-child', display_name: 'E2E Bambino' });
 const DISPLAY_NAME = 'E2E Kiosk Prova';
@@ -37,12 +58,35 @@ const SUBTASK_TITLE = 'E2E sottoattivita';
 const VIEWPORT_DESKTOP = Object.freeze({ width: 1280, height: 800 });
 const VIEWPORT_MOBILE = Object.freeze({ width: 390, height: 844 });
 /** @typedef {{cookie: string, csrfToken: string}} Session */
-/** @typedef {{childId: number, taskId: number, subtaskId: number, pairingCode: string}} Fixture */
+/** @typedef {{childId: number, taskId: number, subtaskId: number, pairingCode: string, admin: Session}} Fixture */
 /** @typedef {{supported: boolean, exercised: boolean, passed: boolean|null, detail: string}} UndoResult */
 /** @typedef {import('puppeteer').Page} BrowserPage */
+/** @typedef {import('puppeteer').Browser} Browser */
 
 /** @param {number} ms */
 const wait = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
+
+/**
+ * Chromium-Flags: kein Hintergrundverkehr, kein Proxy, und jede Aufloesung
+ * ausser Loopback endet in `~NOTFOUND`. Das Profil liegt im Temp-Verzeichnis -
+ * Chromium liest und schreibt damit keinen REA-/Orca-/System-Browserzustand.
+ * @param {string} tmpDir
+ * @returns {string[]}
+ */
+function browserArgs(tmpDir) {
+  return [
+    '--no-sandbox', '--disable-dev-shm-usage',
+    '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-component-update',
+    '--disable-domain-reliability', '--disable-sync', '--disable-breakpad',
+    '--disable-client-side-phishing-detection', '--metrics-recording-only', '--no-pings',
+    '--disable-features=Translate,OptimizationHints,MediaRouter',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    '--proxy-server=direct://', '--proxy-bypass-list=*',
+    `--disk-cache-dir=${join(tmpDir, 'chrome-cache')}`,
+    `--crash-dumps-dir=${join(tmpDir, 'chrome-crashes')}`,
+  ];
+}
 
 function freePort() {
   return new Promise((resolvePort, reject) => {
@@ -70,9 +114,9 @@ async function waitForHttp(baseUrl, child, timeoutMs = 30_000) {
   throw new Error(`Der Kandidat-Server auf ${baseUrl} kam nicht hoch.`);
 }
 
-/** @param {import('node:child_process').ChildProcess|null} child */
-async function stopServer(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+/** @param {import('node:child_process').ChildProcess} child */
+async function terminateServer(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolveExit) => child.once('exit', resolveExit));
   child.kill('SIGTERM');
   const hard = setTimeout(() => child.kill('SIGKILL'), 5000);
@@ -94,7 +138,7 @@ async function readJson(response) {
  * @param {any} [body]
  * @returns {Promise<any>}
  */
-async function api(baseUrl, session, method, path, body = undefined) {
+export async function api(baseUrl, session, method, path, body = undefined) {
   /** @type {Record<string, string>} */
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -114,7 +158,7 @@ async function api(baseUrl, session, method, path, body = undefined) {
 }
 
 /** @param {string} baseUrl @param {string} username @param {string} password @returns {Promise<Session>} */
-async function login(baseUrl, username, password) {
+export async function login(baseUrl, username, password) {
   const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -137,8 +181,84 @@ function assertCandidateBuild(repoRoot) {
   }
 }
 
-/** Erzeugt ausschliesslich Fantasie-Konten, -Aufgabe, -Unteraufgabe und -Display. @param {string} baseUrl @returns {Promise<Fixture>} */
-async function seedFixture(baseUrl) {
+/**
+ * Startet den Kandidaten als EIGENEN Prozess mit synthetischer Umgebung.
+ *
+ * Kein `...process.env`: die Positivliste liegt in
+ * `test/real-browser-kiosk-sandbox.js`. Der Loopback-Guard laeuft als
+ * `--import`-Einstieg VOR `server/index.js`.
+ *
+ * @param {object} options
+ * @param {string} options.repoRoot
+ * @param {string} options.tmpDir
+ * @param {string} [options.logLevel]  `info` nur fuer Suiten, die den Takt belegen
+ * @param {'ignore'|'pipe'} [options.stdio]
+ * @returns {Promise<{
+ *   child: import('node:child_process').ChildProcess,
+ *   port: number, baseUrl: string, dbPath: string, egressLog: string|null,
+ *   env: Record<string, string>, stop: () => Promise<void>, logText: () => string,
+ * }>}
+ */
+export async function startKioskServer({ repoRoot, tmpDir, logLevel = 'error', stdio = 'ignore' }) {
+  const port = await freePort();
+  const baseUrl = assertLoopbackBaseUrl(`http://127.0.0.1:${port}`);
+  const dbPath = join(tmpDir, 'kiosk.db');
+  const egressLog = join(tmpDir, 'egress.log');
+  const env = buildServerEnv({
+    tmpDir, port, dbPath, baseUrl, logLevel, egressLog,
+    sessionSecret: randomBytes(32).toString('base64url'),
+  });
+  const child = spawn(process.execPath, ['--import', EGRESS_PRELOAD, 'server/index.js'], {
+    cwd: repoRoot,
+    env,
+    // Im Regelfall kein Serverlog: es enthaelt nichts, was der Lauf
+    // exportieren muesste. Suiten, die den Sync-Takt belegen, lesen es
+    // lokal und geben es NICHT aus (es kann Pfade nennen).
+    stdio: ['ignore', stdio === 'pipe' ? 'pipe' : 'ignore', stdio === 'pipe' ? 'pipe' : 'ignore'],
+  });
+  let captured = '';
+  child.stdout?.on('data', (chunk) => { captured += String(chunk); });
+  child.stderr?.on('data', (chunk) => { captured += String(chunk); });
+
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    await terminateServer(child);
+  };
+
+  try {
+    await waitForHttp(baseUrl, child);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  return { child, port, baseUrl, dbPath, egressLog, env, stop, logText: () => captured };
+}
+
+/**
+ * Startet den echten Chromium mit synthetischer Umgebung und Temp-Profil.
+ * @param {object} options
+ * @param {string} options.tmpDir
+ * @returns {Promise<Browser>}
+ */
+export async function launchKioskBrowser({ tmpDir }) {
+  mkdirSync(join(tmpDir, 'chrome-profile'), { recursive: true });
+  return launchBrowser(puppeteer, {
+    headless: true,
+    args: browserArgs(tmpDir),
+    env: buildBrowserEnv({ tmpDir }),
+    userDataDir: join(tmpDir, 'chrome-profile'),
+  });
+}
+
+/**
+ * Erzeugt ausschliesslich Fantasie-Konten, -Aufgabe, -Unteraufgabe und -Display.
+ * @param {string} baseUrl
+ * @returns {Promise<Fixture>}
+ */
+export async function seedKioskFixture(baseUrl) {
   const adminPassword = randomBytes(24).toString('base64url');
   const childPassword = randomBytes(24).toString('base64url');
   await api(baseUrl, null, 'POST', '/auth/setup', {
@@ -163,7 +283,7 @@ async function seedFixture(baseUrl) {
   const issued = await api(baseUrl, admin, 'POST', `/displays/${Number(display.data.id)}/pairing-code`, {});
   const pairingCode = String(issued.data.code ?? '');
   if (pairingCode.length !== 10) throw new Error(`Der Kopplungscode hat nicht die erwartete Laenge (${pairingCode.length}).`);
-  return { childId, taskId, subtaskId: Number(subtask.data.id), pairingCode };
+  return { childId, taskId, subtaskId: Number(subtask.data.id), pairingCode, admin };
 }
 
 /**
@@ -327,8 +447,30 @@ function assertScreenshots(screenshots) {
 }
 
 /**
+ * Die Etiketten, die der Guard im Serverkind protokolliert hat.
+ * Das Protokoll traegt nur feste Etiketten (`tcp|tls|dns` und `project|external`),
+ * nie Hostnamen - die Liste ist deshalb berichtbar, ohne eine einzige
+ * Umgebungsvariable oder ein Ziel zu nennen.
+ * @param {string} path
+ * @returns {string[]}
+ */
+function readEgressLabels(path) {
+  /** @type {Set<string>} */
+  const labels = new Set();
+  try {
+    for (const line of readFileSync(path, 'utf8').split('\n')) {
+      const label = line.trim();
+      if (/^(tcp|tls|dns):(project|external)$/.test(label)) labels.add(label);
+      else if (label) labels.add('other');
+    }
+  } catch { /* keine Datei = nichts versucht */ }
+  return [...labels].sort();
+}
+
+/**
  * Startet den vollstaendigen Lauf. `finally` zerstoert Browserkontext,
- * Browserprozess, Testserver und die gesamte temporaere DB.
+ * Browserprozess, Testserver und die gesamte temporaere DB - auch wenn eine
+ * Zusicherung unterwegs scheitert; `summary.cleanup` belegt es dem Aufrufer.
  * @param {{repoRoot?: string, outputDir?: string|null}} [options]
  */
 export async function runRealBrowserKioskE2E(options = {}) {
@@ -338,52 +480,44 @@ export async function runRealBrowserKioskE2E(options = {}) {
     : options.outputDir;
   assertCandidateBuild(repoRoot);
   const tmpDir = tempDir('yuvomi-real-browser-kiosk-');
-  const dbPath = join(tmpDir, 'kiosk.db');
   const shotsDir = outputDir || join(tmpDir, 'screenshots');
-  /** @type {import('node:child_process').ChildProcess|null} */ let server = null;
-  /** @type {import('puppeteer').Browser|null} */ let browser = null;
+  /** @type {Awaited<ReturnType<typeof startKioskServer>>|null} */ let server = null;
+  /** @type {Browser|null} */ let browser = null;
+  /** @type {import('node:child_process').ChildProcess|null} */ let browserProcess = null;
   /** @type {import('puppeteer').BrowserContext|null} */ let context = null;
+  /** @type {{browserClosed: boolean, serverExited: boolean, guardRestored: boolean, tempRemoved: boolean}} */
+  const cleanup = { browserClosed: false, serverExited: false, guardRestored: false, tempRemoved: false };
+  // Der Fixture-Prozess haelt sich an dieselbe Regel wie das Serverkind:
+  // kein Netzwerkziel ausserhalb von Loopback. Der Guard steht VOR dem ersten
+  // Spawn/fetch und wird im finally wieder abgebaut.
+  const fixtureGuard = installLoopbackOnlyGuard();
 
   try {
     mkdirSync(shotsDir, { recursive: true });
-    const port = await freePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, ['server/index.js'], {
-      cwd: repoRoot,
-      env: {
-        ...process.env, NODE_ENV: 'development', DB_PATH: dbPath, PORT: String(port),
-        BIND_ADDRESS: '127.0.0.1', BASE_URL: baseUrl,
-        SESSION_SECRET: randomBytes(32).toString('base64url'), SESSION_SECURE: 'false',
-        DB_ENCRYPTION_AUTO_KEY: 'false', BACKUP_ENABLED: 'false', DISABLE_BACKUP_SCHEDULER: '1',
-        RATE_LIMIT_MAX_ATTEMPTS: '1000', LOG_LEVEL: 'error', YUVOMI_BUILD_LAYOUT: '',
-      },
-      // Kein Serverlog: es enthaelt nichts, was der Lauf exportieren muesste.
-      stdio: 'ignore',
-    });
-    await waitForHttp(baseUrl, server);
-    const fixture = await seedFixture(baseUrl);
+    server = await startKioskServer({ repoRoot, tmpDir });
+    const fixture = await seedKioskFixture(server.baseUrl);
     let pairingCode = fixture.pairingCode;
 
-    const launchedBrowser = await launchBrowser(puppeteer, { headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-    browser = launchedBrowser;
-    const browserVersion = await launchedBrowser.version();
-    const browserContext = await launchedBrowser.createBrowserContext();
-    context = browserContext;
-    const page = await browserContext.newPage();
+    browser = await launchKioskBrowser({ tmpDir });
+    browserProcess = browser.process();
+    const browserVersion = await browser.version();
+    context = await browser.createBrowserContext();
+    const page = await context.newPage();
     await page.setViewport({ ...VIEWPORT_DESKTOP, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
-    await pairBrowser(page, baseUrl, pairingCode);
+    await pairBrowser(page, server.baseUrl, pairingCode);
     // Kopplungscode ab jetzt aus den wiederverwendeten lokalen Variablen nehmen.
     pairingCode = '';
     fixture.pairingCode = '';
-    const browserCookies = await browserContext.cookies();
+    const browserCookies = await context.cookies();
     const displayCookie = browserCookies.some((/** @type {{name: string}} */ cookie) => cookie.name === 'yuvomi.display');
     if (!displayCookie) throw new Error('Nach der Kopplung fehlt das Display-Cookie.');
-    const wallResult = await showWall(page, baseUrl, shotsDir);
+    const wallResult = await showWall(page, server.baseUrl, shotsDir);
     if (wallResult.accessScope !== 'display') throw new Error(`Nicht als Display authentifiziert (access_scope=${wallResult.accessScope}).`);
     const interactionResult = await completeSubtask(page, fixture);
     const screenshots = [wallResult.screenshot, ...await screenshotTaskSurface(page, shotsDir)];
-    const undo = await exerciseUndo(page, baseUrl, fixture);
+    const undo = await exerciseUndo(page, server.baseUrl, fixture);
     assertScreenshots(screenshots);
+    const egressLabels = server.egressLog ? readEgressLabels(server.egressLog) : [];
 
     const summary = {
       browserVersion,
@@ -393,16 +527,35 @@ export async function runRealBrowserKioskE2E(options = {}) {
       task: { id: fixture.taskId, subtaskId: fixture.subtaskId, childId: fixture.childId },
       interaction: interactionResult.interaction,
       undo, screenshots, outputDir,
+      // Nur Schluesselnamen und Zaehler, nie Werte. `serverEnvKeys` macht den
+      // Unterschied zwischen "leere Umgebung" und "Positivliste" nachpruefbar.
+      isolation: {
+        serverEnvKeys: Object.keys(server.env).sort(),
+        egressLabels,
+        egressAttempts: egressLabels.length,
+        fixtureEgressAttempts: fixtureGuard.blocked.length,
+      },
+      cleanup,
     };
     writeFileSync(join(shotsDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
     return summary;
   } finally {
     await context?.close().catch(() => {});
-    await browser?.close().catch(() => {});
+    context = null;
+    if (browser) {
+      await browser.close().catch(() => {});
+      cleanup.browserClosed = browserProcess
+        ? browserProcess.exitCode !== null || browserProcess.signalCode !== null
+        : true;
+    }
     try {
-      await stopServer(server);
+      await server?.stop();
+      cleanup.serverExited = server ? server.child.exitCode !== null || server.child.signalCode !== null : true;
     } finally {
+      fixtureGuard.restore();
+      cleanup.guardRestored = true;
       rmSync(tmpDir, { recursive: true, force: true });
+      cleanup.tempRemoved = !existsSync(tmpDir);
     }
   }
 }

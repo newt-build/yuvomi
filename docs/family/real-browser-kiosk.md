@@ -2,7 +2,7 @@
 
 `npm run test:real-browser-kiosk` baut den aktuellen Checkout (`npm run build`) und faehrt ihn als eigene, kurzlebige Instanz:
 
-1. `server/index.js` bindet an einen freien **Loopback-only**-Port. Die SQLite-DB, Session, Fixture-Daten und Browserkontext liegen in einem frischen Temp-Verzeichnis.
+1. `server/index.js` bindet an einen freien **Loopback-only**-Port. Die SQLite-DB, Session, Fixture-Daten und Browserkontext liegen in einem frischen Temp-Verzeichnis. Das Kind erbt **keine** Umgebungsvariablen: es bekommt ausschliesslich die Positivliste aus `test/real-browser-kiosk-sandbox.js` (siehe [Isolation](#isolation-erlaubte-variablen-und-grenzen)).
 2. Der Test legt darin einen Fantasie-Admin, ein Fantasie-Kind, ein Display namens `E2E Kiosk Prova`, eine Aufgabe und eine Unteraufgabe an.
 3. Ein Chromium aus Puppeteers vorhandenem Cache/System-Fallback oeffnet `/pair`, tippt den vom Admin ausgestellten **normalen Einmal-Kopplungscode** ins App-Formular und wartet auf die normale Weiterleitung. Der Server stellt `yuvomi.display` als httpOnly-Cookie aus; kein Cookie wird fabriziert und kein Auth-Guard umgangen. Der Code steht nicht in der URL. `access_scope=display` wird anschliessend ueber `/api/v1/auth/me` nachgelesen.
 4. Der Browser prueft die Wandflaeche, oeffnet `/tasks`, klappt die Aufgabe auf, waehlt die Fantasie-Person und hakt die Unteraufgabe ab. Read-back prueft die Zeilenklasse, den Zaehler `1/1` und `GET /tasks/:id` mit `status=done`.
@@ -15,6 +15,38 @@ YUVOMI_E2E_OUTPUT_DIR="$PWD/.artifacts/kiosk-e2e" npm run test:real-browser-kios
 ```
 
 `.artifacts/` ist gitignored. Der Test loescht **immer** den Server, Chromium-Kontext, die temporaere DB samt WAL und seine internen Temp-Dateien, auch wenn eine Assertion scheitert. Das ausdrueckliche Ausgabeverzeichnis bleibt nur fuer Screenshots und den datenarmen Bericht stehen. Der Bericht enthaelt nur Fantasie-IDs, Browser-/Viewport-Angaben und Ergebnisse; er nennt weder Cookie-Namen noch Cookie-Werte, Kopplungscode oder Serverlogs. Keine echten Familien-Daten oder Bildschirme verwenden.
+
+## Isolation: erlaubte Variablen und Grenzen
+
+Der Lauf ist bewusst **hermetisch gegen die Umgebung des Rechners**, auf dem er startet. Eine leere Umgebung allein war kein Beleg: mit `APPLE_CALDAV_URL`, `APPLE_USERNAME`, `APPLE_APP_SPECIFIC_PASSWORD`, `OPENWEATHER_API_KEY` oder `<SECRET>_FILE` im Elternprozess haetten die Hintergrundjobs (`server/index.js`, erster Sync nach zehn Sekunden) echte Verbindungen gezogen. Deshalb baut der Harness beide Kindumgebungen von Hand.
+
+**Erlaubt und synthetisch gesetzt** (`KIOSK_ENV_KEYS`):
+
+| Schluessel | Wert im Lauf |
+| --- | --- |
+| `PATH` | fest `/usr/local/bin:/usr/bin:/bin`, nicht geerbt |
+| `HOME`, `TMPDIR`, `TMP`, `TEMP`, `XDG_*` | Ordner im Temp-Verzeichnis; der Browser hat ein eigenes Profil-HOME |
+| `LANG`, `LC_ALL`, `TZ` | `C.UTF-8`, `UTC` |
+| `NODE_ENV` | `development` (derselbe Zweig wie bisher) |
+| `DB_PATH`, `PORT`, `BIND_ADDRESS`, `BASE_URL` | frische DB im Temp, `127.0.0.1`, freier Loopback-Port |
+| `SESSION_SECRET`, `SESSION_SECURE`, `DB_ENCRYPTION_AUTO_KEY` | Zufalls-Secret des Harness, `false`, `false` |
+| `BACKUP_ENABLED` | `false` (Scheduler aus) |
+| `RATE_LIMIT_MAX_ATTEMPTS`, `RATE_LIMIT_WINDOW_MS` | Testwerte |
+| `LOG_LEVEL`, `YUVOMI_BUILD_LAYOUT` | `error` (bzw. `info` nur fuer den Isolationsbeleg), leer |
+| `YUVOMI_E2E_EGRESS_GUARD`, `YUVOMI_E2E_EGRESS_LOG` | `1` und Protokollpfad im Temp (nur Etiketten `tcp`/`tls`/`dns`) |
+
+Nicht erlaubt und damit im Kind nicht vorhanden: jeder echte Integrationsschluessel, jede `*_FILE`-Variable, `DOTENV_CONFIG_PATH`, `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, Proxy-Variablen, `TZ`/`LANG` des Rechners, `PUPPETEER_*` und die Suchknöpfe des Tests selbst (`YUVOMI_E2E_REPO`, `YUVOMI_E2E_OUTPUT_DIR`, `YUVOMI_E2E_REQUIRE_UNDO` lesen **nur** der Testprozess).
+
+**Zwei Grenzen, bewusst gezogen:**
+
+1. **Loopback-Guard.** `test/real-browser-kiosk-egress-preload.js` laeuft als `--import` vor `server/index.js` und im Fixture-Prozess; er blockiert `net.Socket#connect`, `tls.connect` und die `dns`-Familie fuer jedes Ziel ausser `127.0.0.0/8`, `::1` und `localhost`. Chromium bekommt `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`, `--proxy-server=direct://` und die ueblichen Hintergrund-Netzwerk-Schalter.
+2. **Temp statt Nutzerzustand.** DB, `.secrets` (nur falls erzeugt), HOME, XDG, Chromium-Profil, Cache und Crash-Dumps liegen unter dem Temp-Verzeichnis und werden im `finally` geloescht; der Bericht nennt nur Schluesselnamen und Zaehler, nie Werte.
+
+**Was das nicht ist:** kein Netzwerk-Namensraum und keine Container-Grenze. Der Guard ist eine Zusage gegen **Versehen** (geerbte Konfiguration, ein versehentlicher `fetch` auf einen echten Host), keine Sicherheitsgrenze gegen absichtlich boesartigen Code: ein Prozess, der `curl` startet oder rohe Sockets baut, kaeme daran vorbei. Er aendert **kein Produktionsverhalten** - die App liest weiterhin `process.env`; sie bekommt hier nur nichts Echtes mehr. Und er belegt nichts ueber das echte M920Q-Display oder die Familiendaten (siehe unten).
+
+**Ein erwarteter, blockierter Versuch:** der Kandidat fragt beim Laden selbst seinen Changelog-/Update-Stand bei `api.github.com` ab (`server/routes/changelog.js`, Aufruf aus `public/router.js`). Dieser Weg ist Produktionsverhalten und wird hier NICHT abgeschaltet; der Guard faengt ihn vor dem Socket ab, die Seite faellt auf die mitgelieferte `CHANGELOG.md` zurueck. Der Bericht nennt dafuer nur das Etikett `tls:project` (oeffentliche Projekt-Hosts aus dem Quelltext); jedes andere Ziel erscheint als `tls:external`/`dns:external`/`tcp:external` und macht den Test rot. Der Isolationsbeleg ohne Seitenaufruf erwartet `[]`.
+
+**Regression** (`test/test-real-browser-kiosk-isolation.js`, laeuft im selben `npm run test:real-browser-kiosk`): erfundene Canary-Variablen (u. a. `APPLE_CALDAV_URL`, `APPLE_APP_SPECIFIC_PASSWORD`, `NODE_OPTIONS`, `SESSION_SECRET_FILE`) zeigen auf einen **falschen Dienst nur auf 127.0.0.1**. Geprueft wird (a) die Positivliste und die synthetischen Werte, (b) am laufenden Kind aus `/proc/<pid>/environ`, dass die Canaries nicht ankommen, (c) dass `/calendar/apple/status` `configured: false` meldet und `POST /calendar/apple/sync` mit `apple_not_configured` endet, obwohl die Elternumgebung Zugangsdaten vortaeuscht, (d) dass der Start-Takt wirklich lief (Logmarker nach dem ersten `syncTick`, kein fester Sleep) und der Canary-Dienst null Anfragen und null Verbindungen gesehen hat, (e) dass ein Fehler nach der Temp-Anlage und ein Kandidat, der vor dem ersten Request stirbt, aufgeraeumt und rot werden.
 
 ## Kandidaten aus einem anderen Branch
 
