@@ -779,6 +779,20 @@ router.put('/', (req, res) => {
       }
     }
 
+    // Die Namen der vier Mahlzeiten gelten fuer den ganzen Haushalt und sind
+    // deshalb admin-only - wie die uebrigen haushaltweiten Felder dieses
+    // Handlers (Entscheidung Gabry, 11/12/2026). Ein gemischtes Payload eines
+    // Nicht-Admins wird als GANZES mit 403 abgelehnt, nicht stillschweigend
+    // teilweise angewendet; die Transaktion um den Handler rollt die Felder
+    // davor zurueck. Der Client sendet je Aenderung nur das betroffene Feld
+    // (public/settings/pages/modules-kitchen.js), darum trifft das Gate das
+    // Speichern der eigenen Praeferenzen eines Mitglieds nicht.
+    if (meal_type_names !== undefined) {
+      if (!isAdminRequest(req)) {
+        return res.status(403).json({ error: 'Admin access required.', code: 403 });
+      }
+    }
+
     if (visible_meal_types !== undefined) {
       if (!Array.isArray(visible_meal_types)) {
         return res.status(400).json({ error: 'visible_meal_types must be an array.', code: 400 });

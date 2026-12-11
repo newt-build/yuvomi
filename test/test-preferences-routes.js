@@ -162,6 +162,65 @@ test('GET meal_type_names: eine kaputte Zeile liefert {}, keinen 500er', async (
   await put({ meal_type_names: null });
 });
 
+// Die Haushaltsnamen sind admin-only (Entscheidung Gabry, 11/12/2026): ein
+// Mitglied mit Leseprofil darf die gemeinsamen Worte nicht umbenennen. Der
+// Client sendet je Aenderung nur das betroffene Feld, deshalb bleibt das
+// Speichern der eigenen Praeferenzen davon unberuehrt.
+test('PUT meal_type_names: Mitglied -> 403, Admin darf rufen, die Namen bleiben stehen', async () => {
+  await put({ meal_type_names: { lunch: 'Zmittag' } });
+  const before = (await get()).body.data.meal_type_names;
+  const refusal = await put({ meal_type_names: { lunch: 'Mittagessen' } }, { role: 'member' });
+  assert.equal(refusal.status, 403);
+  assert.equal(refusal.body.error, 'Admin access required.');
+  assert.equal(refusal.body.code, 403);
+  assert.deepEqual((await get()).body.data.meal_type_names, before,
+    'ein 403 darf die Haushaltsnamen nicht umbenannt haben');
+  // Dieselbe Nutzlast mit Adminrechten geht durch.
+  const saved = await put({ meal_type_names: { lunch: 'Mittagessen' } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.data.meal_type_names, { lunch: 'Mittagessen' });
+  await put({ meal_type_names: null });
+});
+
+test('PUT mit meal_type_names: gemischtes Payload eines Mitglieds -> 403, ganz zurueckgerollt', async () => {
+  // Ein Mitglied schickt neben den Namen noch eigene/haushaltliche Felder.
+  // Der Admin-Check steht vor jedem Schreiben, und die Transaktion um den
+  // Handler nimmt dennoch alles zurueck: nichts davon darf halb gelten.
+  await put({
+    meal_type_names: { lunch: 'Zmittag' },
+    currency: 'EUR',
+    visible_meal_types: ['breakfast', 'lunch', 'dinner', 'snack'],
+  });
+  const refusal = await put({
+    meal_type_names: { lunch: 'Mittagessen' },
+    currency: 'USD',
+    visible_meal_types: ['breakfast'],
+  }, { role: 'member' });
+  assert.equal(refusal.status, 403);
+  assert.equal(refusal.body.error, 'Admin access required.');
+  const after = (await get()).body.data;
+  assert.deepEqual(after.meal_type_names, { lunch: 'Zmittag' });
+  assert.equal(after.currency, 'EUR');
+  assert.deepEqual(after.visible_meal_types, ['breakfast', 'lunch', 'dinner', 'snack']);
+  await put({ meal_type_names: null });
+});
+
+test('PUT ohne meal_type_names: ein Mitglied speichert seine Praeferenzen weiter', async () => {
+  await put({ meal_type_names: { lunch: 'Zmittag' } });
+  const namesBefore = (await get()).body.data.meal_type_names;
+  const saved = await put({ visible_meal_types: ['breakfast', 'lunch'], date_format: 'mdy' }, { role: 'member' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.data.visible_meal_types, ['breakfast', 'lunch']);
+  assert.equal(saved.body.data.date_format, 'mdy');
+  assert.deepEqual(saved.body.data.meal_type_names, namesBefore,
+    'die eigenen Felder zu speichern darf die Haushaltsnamen nicht anfassen');
+  await put({
+    meal_type_names: null,
+    visible_meal_types: ['breakfast', 'lunch', 'dinner', 'snack'],
+    date_format: 'dmy',
+  });
+});
+
 // --------------------------------------------------------
 // currency / date_format / time_format / region
 // --------------------------------------------------------
