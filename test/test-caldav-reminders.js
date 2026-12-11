@@ -48,6 +48,7 @@ describe('VTODO field mapping', () => {
 });
 
 describe('pruneRemoved (#508)', () => {
+  /** @type {any} */
   let db;
 
   function setup() {
@@ -60,7 +61,8 @@ describe('pruneRemoved (#508)', () => {
         title               TEXT NOT NULL,
         external_uid        TEXT,
         external_source     TEXT,
-        external_account_id INTEGER
+        external_account_id INTEGER,
+        external_object_url TEXT
       );
       CREATE TABLE shopping_items (
         -- Zeilen dieser Tests gelten als von einem Abruf gesehen (#1839).
@@ -69,7 +71,8 @@ describe('pruneRemoved (#508)', () => {
         name                TEXT NOT NULL,
         external_uid        TEXT,
         external_source     TEXT,
-        external_account_id INTEGER
+        external_account_id INTEGER,
+        external_object_url TEXT
       );
     `);
   }
@@ -79,6 +82,19 @@ describe('pruneRemoved (#508)', () => {
       INSERT INTO tasks (title, external_uid, external_source, external_account_id)
       VALUES (?, ?, ?, ?)
     `).run(title, uid, source, accountId);
+  }
+
+  /**
+   * @param {string} title
+   * @param {string} uid
+   * @param {string} objectUrl
+   * @param {number} [accountId]
+   */
+  function addMirroredTask(title, uid, objectUrl, accountId = 1) {
+    db.prepare(`
+      INSERT INTO tasks (title, external_uid, external_source, external_account_id, external_object_url)
+      VALUES (?, ?, 'caldav', ?, ?)
+    `).run(title, uid, accountId, objectUrl);
   }
 
   function taskTitles() {
@@ -150,6 +166,62 @@ describe('pruneRemoved (#508)', () => {
     assert.throws(
       () => pruneRemoved(db, 'users; DROP TABLE tasks', 1, ['uid-1']),
       /refusing to prune unknown table/
+    );
+  });
+
+  // Eine Liste, die dieser Lauf nicht gelesen hat - abgewählt oder vom Server
+  // verschwunden -, behält ihre Zeilen. Sonst räumte der Prune je Konto die
+  // Einträge der abgeschalteten Liste mit weg (#508).
+  it('prunes only the lists this run has read', () => {
+    setup();
+    const a = 'https://dav.test/cal/ta/';
+    const b = 'https://dav.test/cal/tb/';
+    addMirroredTask('Aus a (ungelesen)', 'uid-a', `${a}a.ics`);
+    addMirroredTask('Aus b (gelesen)', 'uid-b', `${b}b.ics`);
+
+    const removed = pruneRemoved(db, 'tasks', 1, ['seen-elsewhere'], [], [b]);
+
+    assert.strictEqual(removed, 1);
+    assert.deepStrictEqual(taskTitles(), ['Aus a (ungelesen)']);
+  });
+
+  it('reads the list spelling of listing and fetch as the same list', () => {
+    setup();
+    // Die Auflistung nennt die Liste ohne Schlussstrich und mit `@`, der
+    // Objektpfad trägt den Schlussstrich und `%40`.
+    addMirroredTask('Gelesen', 'uid-b', 'https://dav.test/cal/t%40b/b.ics');
+    addMirroredTask('Ungelesen', 'uid-a', 'https://dav.test/cal/ta/a.ics');
+
+    const removed = pruneRemoved(db, 'tasks', 1, ['seen-elsewhere'], [], ['https://dav.test/cal/t@b']);
+
+    assert.strictEqual(removed, 1);
+    assert.deepStrictEqual(taskTitles(), ['Ungelesen']);
+  });
+
+  it('still prunes a row without an object address, as before', () => {
+    setup();
+    addTask('Ohne Adresse', 'uid-1', 'caldav', 1);
+
+    const removed = pruneRemoved(db, 'tasks', 1, ['seen-elsewhere'], [], ['https://dav.test/cal/tb/']);
+
+    assert.strictEqual(removed, 1);
+    assert.deepStrictEqual(taskTitles(), []);
+  });
+
+  it('scopes shopping_items the same way', () => {
+    setup();
+    db.prepare(`
+      INSERT INTO shopping_items (name, external_uid, external_source, external_account_id, external_object_url)
+      VALUES ('Aus a (ungelesen)', 'uid-a', 'caldav', 1, 'https://dav.test/cal/ta/a.ics'),
+             ('Aus b (gelesen)', 'uid-b', 'caldav', 1, 'https://dav.test/cal/tb/b.ics')
+    `).run();
+
+    const removed = pruneRemoved(db, 'shopping_items', 1, ['seen-elsewhere'], [], ['https://dav.test/cal/tb/']);
+
+    assert.strictEqual(removed, 1);
+    assert.deepStrictEqual(
+      /** @type {any[]} */ (db.prepare('SELECT name FROM shopping_items ORDER BY id').all()).map(r => r.name),
+      ['Aus a (ungelesen)']
     );
   });
 });
