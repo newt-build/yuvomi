@@ -684,6 +684,9 @@
         "checkConflict": "A tarefa foi alterada entretanto. Abra-a novamente.",
         "doneByPick": "Quem fez “{{title}}”?",
         "doneByToast": "Feito por {{name}}.",
+        "undoSubtask": "Remover a marca",
+        "undoSubtaskPick": "Remover a marca de «{{title}}»",
+        "undoSubtaskToast": "Marca removida por {{name}}.",
         "seriesDoneToast": "Feito - próxima vez: {{date}}",
         "seriesDoneByToast": "Feito por {{name}} - próxima vez: {{date}}",
         "historyTickedBy": "assinalado por {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Repete-se noutra app",
         "foreignSeriesDetail": "Marque-a como feita lá para a série continuar",
         "errorForeignSeries": "Esta tarefa repete-se noutra app. Marque-a como feita lá para a série continuar.",
+        "errorUndoOther": "Só a pessoa que marcou pode desmarcar, e só enquanto for essa mesma marca.",
+        "errorUndoMixed": "Esta marca não pode ser anulada aqui: a linha tem um lançamento aberto.",
         "errorDisplayNotAssignee": "Esta tarefa está atribuída a outra pessoa. No ecrã de parede, só a pessoa atribuída a pode concluir."
     },
     "shopping": {

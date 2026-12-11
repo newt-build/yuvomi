@@ -684,6 +684,9 @@
         "checkConflict": "Oppgaven har endret seg i mellomtiden. Vennligst åpne den på nytt.",
         "doneByPick": "Hvem gjorde «{{title}}»?",
         "doneByToast": "Fullført av {{name}}.",
+        "undoSubtask": "Fjern hakemerket",
+        "undoSubtaskPick": "Fjern hakemerket for «{{title}}»",
+        "undoSubtaskToast": "Hakemerket fjernet av {{name}}.",
         "seriesDoneToast": "Fullført - neste gang: {{date}}",
         "seriesDoneByToast": "Fullført av {{name}} - neste gang: {{date}}",
         "historyTickedBy": "krysset av av {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Gjentas i en annen app",
         "foreignSeriesDetail": "Huk den av der, så fortsetter serien",
         "errorForeignSeries": "Denne oppgaven gjentas i en annen app. Huk den av der, så fortsetter serien.",
+        "errorUndoOther": "Bare den som satte hakemerket kan fjerne det, og bare så lenge det er samme hakemerke.",
+        "errorUndoMixed": "Denne avkryssingen kan ikke angres her: raden har en åpen postering.",
         "errorDisplayNotAssignee": "Denne oppgaven er tildelt noen andre. På veggskjermen kan bare den tildelte personen krysse den av."
     },
     "shopping": {

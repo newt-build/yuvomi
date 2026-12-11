@@ -52,6 +52,19 @@ function displayAssigneeIds(entry, parent = null) {
 }
 
 /**
+ * Wer diese Zeile abgehakt hat - und deshalb als Einziger zuruecknehmen darf
+ * (2026-12-09). Die Antwort ist die `done_by_user_id` der letzten Zeile aus der
+ * Spunta; der Server prueft dieselbe Zeile im Gate (`display_undo_owner`).
+ * @param {any} entry
+ * @returns {number|null}
+ */
+function tickedBy(entry) {
+  const raw = entry?.done_by_user_id;
+  const id = raw == null ? null : Number(raw);
+  return Number.isInteger(id) ? id : null;
+}
+
+/**
  * Die Menschen, die das Geraet fuer diese Zeile anbieten darf.
  * @param {any[]} people `displayPeople` des Servers (`can_tick_off` gefiltert)
  * @param {any} entry
@@ -62,4 +75,30 @@ export function eligibleDisplayDoers(people, entry, parent = null) {
   const ids = displayAssigneeIds(entry, parent);
   const waehlbar = (people ?? []).filter((/** @type {any} */ person) => person && person.id != null);
   return ids.length ? waehlbar.filter((/** @type {any} */ person) => ids.includes(person.id)) : waehlbar;
+}
+
+/**
+ * Wen das Geraet fuer das ZURUECKNEHMEN anbieten darf (2026-12-09, verschaerft
+ * 2026-12-11): nur die Person, fuer die die Zeile abgehakt wurde, und nur wenn
+ * der SERVER die Zeile fuer ruecknehmbar erklaert.
+ *
+ * `done_undoable` ist die Abschrift des Gates, nicht eine zweite Regel: der
+ * Server setzt es, wenn die Zeile DIESES Geraet geschrieben hat, ihr Haken aus
+ * `open` kam UND auf der Aufgabe keine offene Ledger-Poste liegt (der Kiosk
+ * storniert nichts, Review-NO-GO 2026-12-11). Ohne diese Angabe bleibt der Ring
+ * ein Zustandszeichen - der Knopf boete sonst eine Handlung an, die die Route
+ * mit 409 `display_undo_not_kiosk` oder `display_undo_mixed` abweist.
+ * `done_by_user_id` sagt zusaetzlich, WEM angeboten wird (der Server prueft
+ * dieselbe Person).
+ * @param {any[]} people
+ * @param {any} entry
+ * @returns {any[]}
+ */
+export function eligibleDisplayUndoers(people, entry) {
+  const actor = tickedBy(entry);
+  // OHNE RECHNUNG KEINE RUECKNAHME: die Kennung der Spunta ist Pflicht, sonst
+  // antwortet der Server 400. Was der Knopf nicht belegen kann, bietet er nicht an.
+  if (actor == null || entry?.done_completion_id == null) return [];
+  if (entry?.done_undoable !== true) return [];
+  return (people ?? []).filter((/** @type {any} */ person) => person && Number(person.id) === actor);
 }

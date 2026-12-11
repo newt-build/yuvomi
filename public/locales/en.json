@@ -694,6 +694,9 @@
         "checkConflict": "The task has changed in the meantime. Please open it again.",
         "doneByPick": "Who did “{{title}}”?",
         "doneByToast": "Done by {{name}}.",
+        "undoSubtask": "Remove the tick",
+        "undoSubtaskPick": "Remove the tick from “{{title}}”",
+        "undoSubtaskToast": "Tick removed by {{name}}.",
         "seriesDoneToast": "Done - next due {{date}}",
         "seriesDoneByToast": "Done by {{name}} - next due {{date}}",
         "historyTickedBy": "ticked off by {{name}}",
@@ -722,6 +725,8 @@
         "foreignSeries": "Repeats in another app",
         "foreignSeriesDetail": "Tick it off there so the series continues",
         "errorForeignSeries": "This task repeats in another app. Tick it off there so the series continues.",
+        "errorUndoOther": "Only the person who ticked this off can undo it, and only while that tick is still the current one.",
+        "errorUndoMixed": "This tick cannot be undone here: the row carries an open credit posting.",
         "errorDisplayNotAssignee": "This task is assigned to someone else. At the wall display only the assigned person can tick it off."
     },
     "shopping": {

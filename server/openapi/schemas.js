@@ -936,7 +936,37 @@ export const schemas = {
             // Fuer das Wandtablett: es verengt seinen Personen-Waehler auf die
             // Zugewiesenen DIESER Zeile (#1209). Immer vorhanden, ggf. leer.
             assigned_user_ids: { type: 'array', items: { type: 'integer' } },
+            // WER DIE ZEILE ABGEHAKT HAT und WELCHE Spunta das war
+            // (2026-12-09): der Kiosk bietet «Rimuovi la spunta» nur dieser
+            // Person an, und die Kennung ist die Probe gegen eine veraltete
+            // Ruecknahme. Beide leer, solange die Zeile offen ist.
+            done_by_user_id: { type: ['integer', 'null'] },
+            done_completion_id: { type: ['integer', 'null'] },
+            // DIE ENTSCHEIDUNG DES SERVERS (2026-12-11), nicht eine zweite
+            // Regel in der Anzeige: genau dann true, wenn DIESE Anfrage die
+            // Spunta zuruecknehmen darf - die Zeile wurde von DIESEM Geraet
+            // fuer eine benannte Person geschrieben, ihr Haken kam aus `open`,
+            // und auf der Aufgabe liegt KEINE offene Ledger-Poste (der Kiosk
+            // storniert nichts). Der Gate prueft dieselben drei Bedingungen.
+            done_undoable: { type: 'boolean' },
           },
+        },
+        // Die Zeile im DETAIL (`GET /tasks/{id}`) ist ein eigener Vertrag: sie
+        // traegt seit 2026-12-09 zusaetzlich, WER sie abgehakt hat - der Kiosk
+        // bietet das Zuruecknehmen nur dieser Person an.
+        TaskDetailSubtask: {
+          description: 'A subtask in `GET /tasks/{id}`: the full task row plus the person who ticked it and the id of that tick.',
+          allOf: [
+            { $ref: '#/components/schemas/Task' },
+            {
+              type: 'object',
+              properties: {
+                done_by_user_id: { type: ['integer', 'null'] },
+                done_completion_id: { type: ['integer', 'null'] },
+                done_undoable: { type: 'boolean' },
+              },
+            },
+          ],
         },
         TaskListItem: {
           type: 'object',
@@ -971,7 +1001,7 @@ export const schemas = {
           required: [...taskRequired, 'subtasks', 'document_count', 'documents'],
           properties: {
             ...taskProperties,
-            subtasks: { type: 'array', items: { $ref: '#/components/schemas/Task' } },
+            subtasks: { type: 'array', items: { $ref: '#/components/schemas/TaskDetailSubtask' } },
             document_count: DOCUMENT_COUNT_FIELD,
             documents: {
               type: ['array', 'null'],
@@ -986,7 +1016,7 @@ export const schemas = {
           required: [...taskRequired, 'subtasks', 'next_due_date'],
           properties: {
             ...taskProperties,
-            subtasks: { type: 'array', items: { $ref: '#/components/schemas/Task' } },
+            subtasks: { type: 'array', items: { $ref: '#/components/schemas/TaskDetailSubtask' } },
             next_due_date: isoDay('`YYYY-MM-DD` of the next occurrence the caller can see when this call moved a recurring task into `done`, null in every other case.'),
           },
         },
@@ -1022,6 +1052,11 @@ export const schemas = {
                 status: taskProperties.status,
                 archived_at: taskProperties.archived_at,
                 next_due_date: isoDay('`YYYY-MM-DD`. Left out after sending `archived`.'),
+                // DIE RECHNUNG DER SPUNTA (2026-12-09): die Kennung der Zeile,
+                // die dieser Wechsel geschrieben hat. Das Tablet schickt sie
+                // beim Zuruecknehmen zurueck; ohne sie gaebe es keine
+                // Ruecknahme «a memoria» (400 display_undo_receipt).
+                completion_id: { type: ['integer', 'null'] },
               },
             },
           },

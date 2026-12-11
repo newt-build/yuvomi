@@ -743,6 +743,9 @@
         "checkConflict": "Úkol byl mezitím změněn. Otevřete jej prosím znovu.",
         "doneByPick": "Kdo splnil „{{title}}“?",
         "doneByToast": "Splnil(a) {{name}}.",
+        "undoSubtask": "Odznačit",
+        "undoSubtaskPick": "Odznačit „{{title}}“",
+        "undoSubtaskToast": "Odznačeno uživatelem {{name}}.",
         "seriesDoneToast": "Hotovo - příště: {{date}}",
         "seriesDoneByToast": "Splnil(a) {{name}} - příště: {{date}}",
         "historyTickedBy": "odškrtl(a) {{name}}",
@@ -774,6 +777,8 @@
         "foreignSeries": "Opakuje se v jiné aplikaci",
         "foreignSeriesDetail": "Odškrtněte ji tam, aby série pokračovala",
         "errorForeignSeries": "Tento úkol se opakuje v jiné aplikaci. Odškrtněte ho tam, aby série pokračovala.",
+        "errorUndoOther": "Odznačit může jen ten, kdo zaškrtl, a jen dokud jde o stejné zaškrtnutí.",
+        "errorUndoMixed": "Tento hák nelze zde vzít zpět: na řádku je otevřený zápis.",
         "errorDisplayNotAssignee": "Tento úkol je přiřazen někomu jinému. Na nástěnném displeji ho může odškrtnout jen přiřazená osoba."
     },
     "shopping": {

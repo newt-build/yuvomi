@@ -712,6 +712,9 @@
         "checkConflict": "Die Aufgabe wurde inzwischen geändert. Bitte erneut öffnen.",
         "doneByPick": "Wer hat „{{title}}“ erledigt?",
         "doneByToast": "Erledigt von {{name}}.",
+        "undoSubtask": "Haken entfernen",
+        "undoSubtaskPick": "Haken von „{{title}}“ entfernen",
+        "undoSubtaskToast": "Haken entfernt von {{name}}.",
         "seriesDoneToast": "Erledigt - nächstes Mal am {{date}}",
         "seriesDoneByToast": "Erledigt von {{name}} - nächstes Mal am {{date}}",
         "historyTickedBy": "abgehakt von {{name}}",
@@ -740,6 +743,8 @@
         "foreignSeries": "Wiederholt sich in einer anderen App",
         "foreignSeriesDetail": "Dort abhaken, damit die Serie weiterläuft",
         "errorForeignSeries": "Diese Aufgabe wiederholt sich in einer anderen App. Hake sie dort ab, damit die Serie weiterläuft.",
+        "errorUndoOther": "Nur wer den Haken gesetzt hat, kann ihn zurücknehmen - und nur, solange es derselbe Haken ist.",
+        "errorUndoMixed": "Dieser Haken lässt sich hier nicht zurücknehmen: auf der Zeile liegt eine offene Buchung.",
         "errorDisplayNotAssignee": "Diese Aufgabe ist jemand anderem zugewiesen. Am Wandtablett kann sie nur die zugewiesene Person abhaken."
     },
     "shopping": {

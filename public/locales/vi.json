@@ -684,6 +684,9 @@
         "checkConflict": "Công việc đã thay đổi trong lúc này. Vui lòng mở lại.",
         "doneByPick": "Ai đã làm “{{title}}”?",
         "doneByToast": "Do {{name}} làm.",
+        "undoSubtask": "Bỏ dấu tích",
+        "undoSubtaskPick": "Bỏ dấu tích của “{{title}}”",
+        "undoSubtaskToast": "{{name}} đã bỏ dấu tích.",
         "seriesDoneToast": "Đã xong - lần tới: {{date}}",
         "seriesDoneByToast": "Do {{name}} làm - lần tới: {{date}}",
         "historyTickedBy": "đánh dấu bởi {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Lặp lại trong ứng dụng khác",
         "foreignSeriesDetail": "Đánh dấu hoàn thành ở đó để chuỗi tiếp tục",
         "errorForeignSeries": "Việc này lặp lại trong một ứng dụng khác. Hãy đánh dấu hoàn thành ở đó để chuỗi tiếp tục.",
+        "errorUndoOther": "Chỉ người đã đánh dấu mới bỏ được dấu, và chỉ khi vẫn là dấu đó.",
+        "errorUndoMixed": "Không thể hoàn tác dấu này tại đây: dòng này có một bút toán đang mở.",
         "errorDisplayNotAssignee": "Nhiệm vụ này được giao cho người khác. Trên màn hình treo tường, chỉ người được giao mới có thể đánh dấu hoàn thành."
     },
     "shopping": {

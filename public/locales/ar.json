@@ -855,6 +855,9 @@
         "checkConflict": "تم تغيير المهمة في هذه الأثناء. يرجى فتحها من جديد.",
         "doneByPick": "مَن أنجز ”{{title}}“؟",
         "doneByToast": "أنجزها {{name}}.",
+        "undoSubtask": "إزالة العلامة",
+        "undoSubtaskPick": "إزالة العلامة من «{{title}}»",
+        "undoSubtaskToast": "أزال {{name}} العلامة.",
         "seriesDoneToast": "تم الإنجاز - المرة القادمة: {{date}}",
         "seriesDoneByToast": "أنجزها {{name}} - المرة القادمة: {{date}}",
         "historyTickedBy": "وضع العلامة {{name}}",
@@ -889,6 +892,8 @@
         "foreignSeries": "تتكرر في تطبيق آخر",
         "foreignSeriesDetail": "ضع علامة الإنجاز هناك لتستمر السلسلة",
         "errorForeignSeries": "تتكرر هذه المهمة في تطبيق آخر. ضع علامة الإنجاز عليها هناك لتستمر السلسلة.",
+        "errorUndoOther": "لا يمكن إزالة العلامة إلا من وضعها، وفقط ما دامت هي نفسها.",
+        "errorUndoMixed": "لا يمكن إزالة هذه العلامة هنا: على هذا السطر قيد مفتوح.",
         "errorDisplayNotAssignee": "هذه المهمة مسندة إلى شخص آخر. على شاشة الحائط لا يمكن إلا للشخص المسند وضع علامة الإنجاز."
     },
     "shopping": {

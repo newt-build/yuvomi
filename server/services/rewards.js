@@ -371,6 +371,52 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null) {
 }
 
 /**
+ * TRAEGT DIE AUFGABE OFFENE POSTEN? (2026-12-11, nach dem NO-GO der Review.)
+ *
+ * DIE FRAGE IST NUR NOCH JA/NEIN, UND SIE ENTSCHEIDET UEBER EINEN RIFUEGEL, NICHT
+ * UEBER EINEN STORNO. Der fruehere Entwurf suchte die eine offene Poste, die
+ * "zu dieser Spunta" gehoert, und buchte sie gegen. Das war nicht belegbar: es
+ * gibt keine Spalte, die eine Ledger-Zeile an eine Erledigungszeile bindet, und
+ * `created_by`/`user_id` sind KEIN kausaler Bezug - nach einer CalDAV-Riapertura
+ * (die keine Punkte gegenbucht) und einer neuen Spunta ohne neue Gutschrift
+ * traegt die offene Poste der ALTEN Spunta noch dasselbe Geraet und denselben
+ * Empfaenger. Zeit, Betrag, Name, Aufgabe, Display und "ist die einzige" duerfen
+ * diese Luecke nicht fuellen (Mandat), also gibt es hier keinen Storno mehr:
+ *
+ *   offene Poste irgendwo auf der Aufgabe  ->  der Kiosk nimmt NICHTS zurueck.
+ *
+ * "OFFEN" HEISST: eine Zeile mit `unit = 'points'` und dieser `task_id`, die
+ * nicht durch die Gegenbuchung einer anderen Zeile (`reverses_id`) geschlossen
+ * ist und selbst keine Gegenbuchung ist. Dazu zaehlen Gutschrift, Bonus,
+ * Korrektur, eine Gegenbuchung ohne `reverses_id` und alles, was sich nicht
+ * lesen laesst - der Aufrufer verweigert dann (`ok: false`, fail-closed). Eine
+ * bereits geschlossene Poste ist GESCHICHTE und blockiert nicht; sie wird aber
+ * auch nicht angefasst.
+ *
+ * `earnId` gibt es nicht mehr: der Kiosk bucht auf diesem Weg NICHTS.
+ *
+ * @param {any} d
+ * @param {number|string} taskId
+ * @returns {{ ok: true, open: number } | { ok: false }}
+ */
+export function openTaskPostings(d, taskId) {
+  try {
+    /** @type {Array<{ id: number, reverses_id: number|null }>} */
+    const rows = d.prepare(`
+      SELECT id, reverses_id
+      FROM reward_ledger
+      WHERE task_id = ? AND unit = 'points'
+      ORDER BY id ASC
+    `).all(taskId);
+    const closed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
+    const open = rows.filter((row) => row.reverses_id == null && !closed.has(Number(row.id)));
+    return { ok: true, open: open.length };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
  * Zentrale Kopplung an den Aufgaben-Statuswechsel. Vergibt beim Übergang nach
  * 'done' und bucht beim Verlassen von 'done' gegen. Alles andere ist ein No-op.
  */

@@ -17,7 +17,7 @@ import { createCalDAVClient, supportsComponent, writableColumn, writableFromColu
 import { createdHere } from './calendar-prune.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 import { setItemTags, setTags } from '../utils/task-tags.js';
-import { syncTaskCompletion, recordCompletion, revokeCompletion } from './task-completions.js';
+import { syncTaskCompletion, normalizeCompletionForHierarchy, withDeferredObservers } from './task-completions.js';
 import * as todoOutbound from './caldav-todo-outbound.js';
 import { isOwnUidOfRow } from '../utils/own-uid.js';
 import { createRefusalStop } from './calendar-outbound.js';
@@ -494,7 +494,7 @@ function upsertTask(todo, accountId, createdBy, objectUrl = null, { completions 
  * wartenden Push.
  *
  * @param {Map|Array} pending       je Aufgabe der gesehene Stand aus upsertTask
- * @param {Set<number>} [reparented] Aufgaben, deren parent_task_id der Lauf geändert hat
+ * @param {Map<number, boolean>} [reparented] je Aufgabe, ob sie vorher eine Unteraufgabe war
  */
 function applySyncedCompletions(d, pending, reparented = null) {
   // Der Lauf führt eine Map je Aufgabe, der Einzelaufruf eine Liste.
@@ -514,14 +514,34 @@ function applySyncedCompletions(d, pending, reparented = null) {
         if (!reparented?.has(taskId)) continue;
         const row = untouched.get(taskId, oldStatus);
         if (!row) continue;
-        if (row.parent_task_id != null) revokeCompletion(d, taskId);
-        else if (newStatus === 'done' && completedAt) {
-          recordCompletion(d, taskId, null, null, { source: 'caldav', completedAt });
-        }
+        // NUR DIE HIERARCHIE HAT SICH GEAENDERT (#2078): die Zeile wird gegen
+        // den NEUEN Elternteil normalisiert, in derselben Transaktion wie der
+        // Wechsel - Beweis bei einer Unteraufgabe, Verlauf (mit dem COMPLETED
+        // der Erinnerung) bei einer Aufgabe, hoechstens eine Zeile.
+        normalizeCompletionForHierarchy(d, taskId, {
+          parentTaskId: row.parent_task_id,
+          wasSubtask: reparented?.get(taskId) ?? (row.parent_task_id != null),
+          done: newStatus === 'done',
+          completedAt,
+        });
         continue;
       }
       if (write.run(newStatus, taskId, oldStatus).changes === 0) continue;
       syncTaskCompletion(d, taskId, oldStatus, newStatus, null, null, { source: 'caldav', completedAt });
+      // UND DER WECHSEL KANN IM SELBEN LAUF GESCHEHEN SEIN (Kind -> Aufgabe
+      // oder Kind -> anderes Kind): danach gilt dieselbe Normalisierung,
+      // ebenfalls in dieser Transaktion.
+      if (reparented?.has(taskId)) {
+        const row = untouched.get(taskId, newStatus);
+        if (row) {
+          normalizeCompletionForHierarchy(d, taskId, {
+            parentTaskId: row.parent_task_id,
+            wasSubtask: reparented?.get(taskId) ?? (row.parent_task_id != null),
+            done: newStatus === 'done',
+            completedAt,
+          });
+        }
+      }
     }
   })();
 }
@@ -549,14 +569,16 @@ function pastOrNull(iso) {
  * gehängt statt fallen gelassen - flach unter dem falschen Kopf ist immer noch
  * eine Hierarchie, gar keine wäre der gemeldete Zustand.
  *
- * Liefert die Aufgaben, deren `parent_task_id` sich dabei geändert hat: für
- * sie stimmt der Erledigungseintrag womöglich nicht mehr (#2078,
- * applySyncedCompletions). Der Lauf ruft das in einer eigenen Transaktion,
- * damit ein Fehler mitten in der Schleife keine halbe Hierarchie hinterlässt,
- * zu der die gemeldete Menge nicht passt.
+ * Liefert je Aufgabe, deren `parent_task_id` sich dabei geändert hat, ob sie
+ * VORHER eine Unteraufgabe war (Map<number, boolean>): für sie stimmt der
+ * Erledigungseintrag womöglich nicht mehr (#2078, applySyncedCompletions), und
+ * `normalizeCompletionForHierarchy` braucht die Richtung des Wechsels. Der Lauf
+ * ruft das in einer eigenen Transaktion, damit ein Fehler mitten in der
+ * Schleife keine halbe Hierarchie hinterlässt, zu der die gemeldete Menge
+ * nicht passt.
  *
  * @param {Map<string, {taskId: number, parentUid: string|null, childUids: string[]}>} seen
- * @returns {Set<number>}
+ * @returns {Map<number, boolean>} je geaenderter Aufgabe, ob sie vorher eine Unteraufgabe war
  */
 function applyTaskRelations(seen) {
   const idByUid = new Map([...seen].map(([uid, entry]) => [uid, entry.taskId]));
@@ -585,16 +607,33 @@ function applyTaskRelations(seen) {
     return current && current !== uid ? current : null;
   };
 
-  const update = db.get().prepare('UPDATE tasks SET parent_task_id = ? WHERE id = ? AND parent_task_id IS NOT ?');
-  const changed = new Set();
+  // DIE GUARDIE `outbound_dirty` GEHOERT HIERHIN (Review 2026-12-09). Ohne sie
+  // verschiebt der Abruf die Aufgabe, obwohl eine lokale Bearbeitung auf ihren
+  // Push wartet - und die Normalisierung der Zeile (die auf dem NEUEN Elternteil
+  // beruht) beschreibt dann einen Stand, den der Push gleich wieder aendert.
+  // `changes = 0` heisst deshalb auch "dirty, nichts anfassen": die Zeile wird
+  // nicht in `reparented` aufgenommen, und es wird nichts normalisiert.
+  const update = db.get().prepare(`
+    UPDATE tasks SET parent_task_id = ?
+     WHERE id = ? AND parent_task_id IS NOT ? AND COALESCE(outbound_dirty, 0) = 0
+  `);
+  const readParent = db.get().prepare('SELECT parent_task_id FROM tasks WHERE id = ?');
+  // JE AUFGABE, WAS SIE VORHER WAR (2026-12-11): `normalizeCompletionForHierarchy`
+  // muss wissen, ob die Zeile ein VERLAUFSEINTRAG (Aufgabe) oder ein BEWEIS
+  // (Unteraufgabe) war. Eine untergeordnete AUFGABE wird entwertet, ein
+  // verschobenes KIND behaelt seinen Beweis - beides ueber das neue
+  // `parent_task_id` allein nicht entscheidbar.
+  /** @type {Map<number, boolean>} */
+  const changed = new Map();
   for (const [uid, entry] of seen) {
     // Eine Aufgabe eines anderen Kontos (#1906) ist hier nur Elternteil.
     if (entry.foreign) continue;
     const rootUid = parentUidOf.has(uid) ? rootOf(uid) : null;
     const parentId = rootUid ? idByUid.get(rootUid) ?? null : null;
+    const wasSubtask = readParent.get(entry.taskId)?.parent_task_id != null;
     // Auch der NULL-Fall muss geschrieben werden: wer auf dem Server aus der
     // Unterliste gezogen wurde, ist sonst in Yuvomi für immer ein Kind.
-    if (update.run(parentId, entry.taskId, parentId).changes > 0) changed.add(Number(entry.taskId));
+    if (update.run(parentId, entry.taskId, parentId).changes > 0) changed.set(Number(entry.taskId), wasSubtask);
   }
   return changed;
 }
@@ -1075,25 +1114,24 @@ async function runSync({ createClient: makeClient } = {}) {
 
       // Unteraufgaben verdrahten, sobald alle Listen des Kontos gelesen sind
       // (#671) - vorher ist die UID des Elternteils womöglich noch keine ID.
-      // Hierarchie und Erledigungen in EINER Transaktion (#2078): stürbe der
-      // Lauf dazwischen, sähe der nächste den neuen Elternteil als
-      // unverändert, und der Eintrag bliebe für immer falsch. Jede Hälfte
-      // ist ein eigener Savepoint, ein Fehler in einer lässt die andere stehen.
-      db.get().transaction(() => {
-        let reparented = new Set();
-        if (taskRelations.size > 0) {
-          try {
-            reparented = db.get().transaction(() => applyTaskRelations(taskRelations))();
-          } catch (err) {
-            log.error(`Failed to apply VTODO relations for account ${account.id}:`, err.message);
-          }
-        }
-        try {
+      //
+      // EINE TRANSAKTION, KEIN INNERES CATCH (Review 2026-12-09). Vorher waren
+      // Hierarchie und Erledigung zwei Savepoints mit je einem eigenen
+      // `try/catch`: schlug die Normalisierung fehl, wurde der Fehler
+      // protokolliert und verschluckt - der Elternteil blieb verschoben und die
+      // Beweiszeile stand noch auf dem alten Stand. Jetzt rollt JEDER Fehler
+      // beide Haelften zurueck (der Elternteil bleibt, wo er war, die Zeile
+      // bleibt, wie sie war), und der Lauf protokolliert ihn EINMAL je Konto.
+      // Die Streak-Meldungen (Beobachter) werden erst nach dem Commit gefeuert:
+      // eine Nebenwirkung auf einem zurueckgerollten Stand gibt es nicht.
+      try {
+        withDeferredObservers(() => db.get().transaction(() => {
+          const reparented = taskRelations.size > 0 ? applyTaskRelations(taskRelations) : new Map();
           applySyncedCompletions(db.get(), completionTransitions, reparented);
-        } catch (err) {
-          log.error(`Failed to record synced task completions for account ${account.id}:`, err.message);
-        }
-      })();
+        })());
+      } catch (err) {
+        log.error(`Failed to apply VTODO relations/completions for account ${account.id}:`, err.message);
+      }
 
       // Prune locally-stored caldav items that vanished remotely.
       // Module mit einer nicht abgerufenen Liste werden übersprungen (#508).

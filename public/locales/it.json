@@ -694,6 +694,9 @@
         "checkConflict": "L’attività è stata modificata nel frattempo. Riaprila.",
         "doneByPick": "Chi ha svolto «{{title}}»?",
         "doneByToast": "Svolto da {{name}}.",
+        "undoSubtask": "Rimuovi la spunta",
+        "undoSubtaskPick": "Rimuovi la spunta di «{{title}}»",
+        "undoSubtaskToast": "Spunta rimossa da {{name}}.",
         "seriesDoneToast": "Svolto - prossima volta: {{date}}",
         "seriesDoneByToast": "Svolto da {{name}} - prossima volta: {{date}}",
         "historyTickedBy": "spuntato da {{name}}",
@@ -722,6 +725,8 @@
         "foreignSeries": "Si ripete in un'altra app",
         "foreignSeriesDetail": "Spuntala lì perché la serie continui",
         "errorForeignSeries": "Questa attività si ripete in un'altra app. Spuntala lì perché la serie continui.",
+        "errorUndoOther": "Solo chi ha messo la spunta può toglierla, e solo finché è ancora quella.",
+        "errorUndoMixed": "Questa spunta non si può annullare qui: sulla riga c'è una scrittura aperta.",
         "errorDisplayNotAssignee": "Questo compito è assegnato a un'altra persona. Dal display a parete può spuntarlo solo chi è assegnato."
     },
     "shopping": {

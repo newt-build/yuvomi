@@ -55,7 +55,7 @@ import {
   docMime, docHref, docIcon, formatDueDate, seriesDoneText, repeatsElsewhere,
 } from '/utils/task-fields.js';
 import { reloadAfterSave } from '/utils/reload-after-save.js';
-import { eligibleDisplayDoers } from '/utils/task-doers.js';
+import { eligibleDisplayDoers, eligibleDisplayUndoers } from '/utils/task-doers.js';
 
 // --------------------------------------------------------
 // Schreibwege, die die Ansicht selbst geht
@@ -337,6 +337,102 @@ function wireSubtaskDoerMenu(row, subtask, doers, ctx, ui = {}) {
 }
 
 /**
+ * Das Panel einer SCHON erledigten Zeile im Detailblatt (2026-12-09).
+ *
+ * Dieselbe Bauart wie der Personen-Waehler und derselbe Grund: das
+ * Zuruecknehmen braucht eine benannte Person (der Gate prueft sie), also ist
+ * die Menschenliste die Identitaet der Handlung. Der Eintrag darueber ist die
+ * ausdrueckliche Stimme `tasks.undoSubtask` als Gruppenkopf.
+ *
+ * @param {any} row
+ * @param {any} subtask
+ * @param {any[]} doers
+ * @param {any} ctx
+ * @param {{setDone?: (done: boolean, restoreStatus?: string) => void}} [ui]
+ */
+function wireSubtaskUndoMenu(row, subtask, doers, ctx, ui = {}) {
+  const panelId = `detail-subtask-undo-${subtask.id}`;
+  const label = t('tasks.undoSubtaskPick', { title: subtask.title });
+  row.classList.add('popover-menu__trigger');
+  row.setAttribute('aria-label', label);
+  row.setAttribute('title', label);
+  row.setAttribute('aria-haspopup', 'menu');
+  row.setAttribute('aria-expanded', 'false');
+  row.setAttribute('popovertarget', panelId);
+
+  const panel = document.createElement('div');
+  panel.className = 'popover-menu';
+  panel.id = panelId;
+  panel.setAttribute('popover', '');
+  panel.setAttribute('role', 'menu');
+  const heading = document.createElement('div');
+  heading.className = 'popover-menu__label';
+  heading.textContent = t('tasks.undoSubtask');
+  panel.appendChild(heading);
+  for (const person of doers) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'popover-menu__item';
+    item.setAttribute('role', 'menuitem');
+    item.dataset.action = 'unpick-subtask-doer';
+    item.dataset.id = String(person.id);
+    const icon = document.createElement('i');
+    icon.dataset.lucide = 'user-round';
+    icon.className = 'icon-md';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.textContent = person.display_name ?? '';
+    item.append(icon, name);
+    item.addEventListener('click', () => undoSingleSubtask(subtask, person, ctx, ui));
+    panel.appendChild(item);
+  }
+  row.after(panel);
+  installPopoverMenus(row.parentElement);
+  if (window.lucide) window.lucide.createIcons({ el: panel });
+}
+
+/**
+ * Eine Spunta im Detailblatt zuruecknehmen - dieselbe Regel wie in `completeSubtaskFor`.
+ * @param {any} subtask
+ * @param {any} person
+ * @param {any} ctx
+ * @param {{setDone?: (done: boolean, restoreStatus?: string) => void}} [ui]
+ */
+async function undoSingleSubtask(subtask, person, ctx, ui = {}) {
+  // `open` ist der Stand, den der Server fuer diese Zeile belegt: ein Haken
+  // eines Wandtabletts kommt aus `open` und nur dann hinterlaesst er einen
+  // Beweis (`done_undoable`). Eine andere Angabe weist der Gate mit 400 ab.
+  ui.setDone?.(false, 'open');
+  try {
+    await api.patch(`/tasks/${subtask.id}/status`, {
+      status: 'open',
+      previous_status: 'open',
+      done_by_user_id: person.id,
+      // Die Probe, dass die Spunta noch die ist, die hier stand (409 sonst).
+      ...(subtask.done_completion_id == null ? {} : { previous_completion_id: subtask.done_completion_id }),
+    });
+  } catch (err) {
+    ui.setDone?.(true);
+    const reason = /** @type {any} */ (err)?.data?.reason;
+    // DIE ZEILE MIT OFFENER POSTE HAT IHREN EIGENEN SATZ (2026-12-11): dort
+    // liegt Kredit (oder eine nicht lesbare Poste), und der Kiosk storniert
+    // nichts - "nur der Absender" waere hier die falsche Auskunft.
+    window.yuvomi.showToast(
+      reason === 'display_undo_mixed'
+        ? t('tasks.errorUndoMixed')
+        : reason === 'display_undo_owner' || reason === 'display_undo_stale'
+          || reason === 'display_undo_not_kiosk' || reason === 'display_undo_receipt'
+          ? t('tasks.errorUndoOther')
+          : errorSentence(err),
+      'danger',
+    );
+    return;
+  }
+  window.yuvomi.showToast(t('tasks.undoSubtaskToast', { name: person.display_name ?? '' }));
+  await reloadAfterSave(() => ctx.onChanged());
+}
+
+/**
  * Eine Teilaufgabe aus der Detailansicht fuer eine benannte Person abhaken.
  *
  * DIESELBE ROUTE, DIESELBE PERSON - und SOFORT SICHTBAR (Entscheidung des
@@ -368,7 +464,8 @@ async function completeSubtaskFor(subtask, person, ctx, ui = {}) {
   // Nachladen ist eine Aktualisierungswarnung (`reloadAfterSave`) und lässt
   // die Spunta stehen.
   try {
-    await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
+    const answer = await api.patch(`/tasks/${subtask.id}/status`, { status: 'done', done_by_user_id: person.id });
+    if (answer?.data?.completion_id != null) subtask.done_completion_id = answer.data.completion_id;
   } catch (err) {
     // Der vorgezogene Haken geht zurueck - auf den STAND VON VORHER.
     ui.setDone?.(false, previousStatus);
@@ -461,18 +558,63 @@ function subtaskListNode(task, ctx) {
   };
 
   const appendRow = (s) => {
-    // AM TABLETT EIGENE PERSONENWAHL, SONST DER DIREKTE HAKEN (#1209, Fase 1).
-    // Dieselbe Entscheidung wie in der Liste: ohne Person gibt es am Geraet
-    // keine Erledigung, also ist die Zeile entweder ein Waehler oder ein
-    // Zustandszeichen - nie ein Knopf, der in eine 400 laeuft. Erledigt bleibt
-    // erledigt (das Tablett nimmt nichts zurueck), und ohne waehlbare Person
-    // steht der Zustand.
-    const displayDoers = ctx.displayMode && s.status !== 'done' ? displayDoersFor(s, ctx, task) : [];
-    const staticRow = nurLesen || (ctx.displayMode && (s.status === 'done' || displayDoers.length === 0));
+    // AM TABLETT SIND BEIDE RICHTUNGEN OFFEN (2026-12-09): eine offene Zeile
+    // ist der Personen-Waehler, eine erledigte das Panel «Rimuovi la spunta» -
+    // ein Fehltipp an der Wand war vorher unumkehrbar. Beide Richtungen
+    // brauchen eine benannte Person (der Gate prueft sie) und gehen ueber
+    // dieselbe Route. Ohne waehlbare Person bleibt die Zeile ein Zeichen.
+    const displayDoers = ctx.displayMode ? displayDoersFor(s, ctx, task) : [];
+    // Zuruecknehmen darf nur, wer abgehakt hat (dieselbe Zeile, dieselbe Pruefung
+    // wie am Server: `display_undo_owner`).
+    const undoDoers = ctx.displayMode && s.status === 'done'
+      ? eligibleDisplayUndoers(ctx.displayPeople ?? [], s)
+      : [];
+    const staticRow = nurLesen || (ctx.displayMode
+      && (s.status === 'done' ? undoDoers.length === 0 : displayDoers.length === 0));
     const row = document.createElement(staticRow ? 'span' : 'button');
     if (!staticRow) row.type = 'button';
     row.dataset.subtaskId = String(s.id);
     paint(row, s.status, s.title, staticRow);
+
+    /**
+     * Den Zustand der Zeile malen bzw. zuruecknehmen - DIESELBEN BAUSTEINE WIE
+     * `paint()`, damit die spaetere Neuzeichnung durch den Server nichts
+     * springen laesst. Der Ausloeser zeigt auf das Panel, das zum neuen Stand
+     * gehoert: erledigt -> «Rimuovi la spunta», offen -> Personen-Waehler.
+     * @param {boolean} done
+     * @param {string} [restoreStatus] beim Zuruecknehmen der Stand, der vor
+     *        dem Tipp galt (nicht stur „open")
+     */
+    const setDone = (done, restoreStatus = 'open') => {
+      const wasDone = s.status === 'done';
+      if (done === wasDone) return;
+      paint(row, done ? 'done' : restoreStatus, s.title, done);
+      if (done) {
+        row.setAttribute('role', 'img');
+        row.setAttribute('aria-label', t('tasks.undoSubtaskPick', { title: s.title }));
+        row.setAttribute('popovertarget', `detail-subtask-undo-${s.id}`);
+        /** @type {any} */ (row).disabled = true;
+      } else {
+        row.removeAttribute('role');
+        row.setAttribute('aria-pressed', 'false');
+        row.setAttribute('aria-label', t('tasks.subtaskMarkDone', { title: s.title }));
+        row.setAttribute('popovertarget', `detail-subtask-doer-${s.id}`);
+        /** @type {any} */ (row).disabled = false;
+      }
+      s.status = done ? 'done' : restoreStatus;
+      // DEN VATER MITZAEHLEN - AUS DEN ZEILEN, NICHT AUS EINEM ZAEHLER, DEN
+      // DIESE ANTWORT NICHT KENNT. `GET /tasks/:id` liefert `subtasks`, aber
+      // nicht `subtask_total`/`subtask_done`; ein optimistischer Zaehler
+      // startete damit bei `1/undefined` (gemessen). Beide Werte kommen
+      // deshalb aus den geladenen Zeilen, und ohne Zeilen gibt es nichts
+      // nachzuziehen.
+      if (Array.isArray(task.subtasks)) {
+        task.subtask_total = task.subtasks.length;
+        task.subtask_done = task.subtasks.filter((row) => row.status === 'done').length;
+        syncSubtaskProgress(task);
+      }
+    };
+
     // Die Zeile BLEIBT - sie sagt, ob der Teilschritt erledigt ist, und das ist
     // auch der Auskunft wert, die niemand umschalten darf. Der Anlegen-Knopf
     // darunter haengt dagegen an `mayAdd` und faellt ganz weg; er sagt nichts,
@@ -481,58 +623,16 @@ function subtaskListNode(task, ctx) {
       wrap.appendChild(row);
       return row;
     }
+    // ERST EINHAENGEN, DANN VERDRAHTEN: beide Verdrahtungen setzen ihr Panel mit
+    // `row.after(panel)`. An einem Knoten ohne Elternteil ist das ein stilles
+    // Nichts - der Knopf truege ein `popovertarget` auf ein Panel, das es nicht
+    // gab, und der Tipp am Kiosk taete nichts.
+    wrap.appendChild(row);
+    if (ctx.displayMode && s.status === 'done') {
+      wireSubtaskUndoMenu(row, s, undoDoers, ctx, { setDone });
+      return row;
+    }
     if (ctx.displayMode) {
-      // ERST EINHAENGEN, DANN VERDRAHTEN: `wireSubtaskDoerMenu()` setzt das
-      // Popover-Panel mit `row.after(panel)`. An einem Knoten ohne Elternteil
-      // ist das ein stilles Nichts - der Knopf trug danach ein
-      // `popovertarget` auf ein Panel, das es nicht gab, und der Tipp am Kiosk
-      // tat nichts. Deshalb steht `appendChild` hier VOR dem Verdrahten.
-      wrap.appendChild(row);
-      /**
-       * Die Zeile als erledigt malen bzw. die Malerei zuruecknehmen.
-       * DIESELBEN BAUSTEINE WIE `paint()`: Ring, Klassen und Beschriftung
-       * kommen aus derselben Stelle, damit die spaetere Neuzeichnung durch den
-       * Server nichts springen laesst.
-       * @param {boolean} done
-       * @param {string} [restoreStatus] beim Zuruecknehmen der Stand, der vor
-       *        dem Tipp galt (nicht stur „open")
-       */
-      const setDone = (done, restoreStatus = 'open') => {
-        const wasDone = s.status === 'done';
-        if (done === wasDone) return;
-        paint(row, done ? 'done' : restoreStatus, s.title, done);
-        if (done) {
-          row.removeAttribute('aria-pressed');
-          row.setAttribute('role', 'img');
-          row.removeAttribute('popovertarget');
-          row.removeAttribute('aria-haspopup');
-          row.removeAttribute('aria-expanded');
-          row.removeAttribute('title');
-          row.classList.remove('popover-menu__trigger');
-          /** @type {any} */ (row).disabled = true;
-        } else {
-          row.removeAttribute('role');
-          /** @type {any} */ (row).disabled = false;
-          row.classList.add('popover-menu__trigger');
-          const pickLabel = t('tasks.doneByPick', { title: s.title });
-          row.setAttribute('title', pickLabel);
-          row.setAttribute('aria-haspopup', 'menu');
-          row.setAttribute('aria-expanded', 'false');
-          row.setAttribute('popovertarget', `detail-subtask-doer-${s.id}`);
-        }
-        s.status = done ? 'done' : restoreStatus;
-        // DEN VATER MITZAEHLEN - AUS DEN ZEILEN, NICHT AUS EINEM ZAEHLER, DEN
-        // DIESE ANTWORT NICHT KENNT. `GET /tasks/:id` liefert `subtasks`, aber
-        // nicht `subtask_total`/`subtask_done`; ein optimistischer Zaehler
-        // startete damit bei `1/undefined` (gemessen). Beide Werte kommen
-        // deshalb aus den geladenen Zeilen, und ohne Zeilen gibt es nichts
-        // nachzuziehen.
-        if (Array.isArray(task.subtasks)) {
-          task.subtask_total = task.subtasks.length;
-          task.subtask_done = task.subtasks.filter((row) => row.status === 'done').length;
-          syncSubtaskProgress(task);
-        }
-      };
       wireSubtaskDoerMenu(row, s, displayDoers, ctx, { setDone });
       return row;
     }

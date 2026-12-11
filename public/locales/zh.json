@@ -684,6 +684,9 @@
         "checkConflict": "任务已被修改，请重新打开。",
         "doneByPick": "谁完成了“{{title}}”？",
         "doneByToast": "由 {{name}} 完成。",
+        "undoSubtask": "取消勾选",
+        "undoSubtaskPick": "取消“{{title}}”的勾选",
+        "undoSubtaskToast": "{{name}} 取消了勾选。",
         "seriesDoneToast": "已完成 - 下次：{{date}}",
         "seriesDoneByToast": "由 {{name}} 完成 - 下次：{{date}}",
         "historyTickedBy": "由 {{name}} 勾选",
@@ -712,6 +715,8 @@
         "foreignSeries": "在其他应用中重复",
         "foreignSeriesDetail": "请在该应用中勾选完成，系列才会继续",
         "errorForeignSeries": "此任务在其他应用中重复。请在该应用中勾选完成，系列才会继续。",
+        "errorUndoOther": "只有勾选的人可以取消勾选，且仅限同一次勾选。",
+        "errorUndoMixed": "无法在此取消这个勾选：这一行有未结清的记录。",
         "errorDisplayNotAssignee": "此任务已分配给其他人。在壁挂显示器上，只有被分配的人可以完成。"
     },
     "shopping": {

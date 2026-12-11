@@ -684,6 +684,9 @@
         "checkConflict": "De taak is intussen gewijzigd. Open deze opnieuw.",
         "doneByPick": "Wie heeft “{{title}}” gedaan?",
         "doneByToast": "Gedaan door {{name}}.",
+        "undoSubtask": "Vinkje verwijderen",
+        "undoSubtaskPick": "Vinkje van ‘{{title}}’ verwijderen",
+        "undoSubtaskToast": "Vinkje verwijderd door {{name}}.",
         "seriesDoneToast": "Gedaan - volgende keer: {{date}}",
         "seriesDoneByToast": "Gedaan door {{name}} - volgende keer: {{date}}",
         "historyTickedBy": "afgevinkt door {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Herhaalt zich in een andere app",
         "foreignSeriesDetail": "Vink hem daar af zodat de reeks doorloopt",
         "errorForeignSeries": "Deze taak herhaalt zich in een andere app. Vink hem daar af zodat de reeks doorloopt.",
+        "errorUndoOther": "Alleen wie het vinkje zette, kan het weghalen - en alleen zolang het hetzelfde vinkje is.",
+        "errorUndoMixed": "Deze vink kan hier niet worden teruggedraaid: de regel bevat een open boeking.",
         "errorDisplayNotAssignee": "Deze taak is aan iemand anders toegewezen. Op het wanddisplay kan alleen de toegewezen persoon hem afvinken."
     },
     "shopping": {

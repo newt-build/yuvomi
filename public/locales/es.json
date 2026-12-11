@@ -684,6 +684,9 @@
         "checkConflict": "La tarea ha cambiado mientras tanto. Vuelve a abrirla.",
         "doneByPick": "¿Quién hizo «{{title}}»?",
         "doneByToast": "Hecho por {{name}}.",
+        "undoSubtask": "Quitar la marca",
+        "undoSubtaskPick": "Quitar la marca de «{{title}}»",
+        "undoSubtaskToast": "Marca quitada por {{name}}.",
         "seriesDoneToast": "Hecho - próxima vez: {{date}}",
         "seriesDoneByToast": "Hecho por {{name}} - próxima vez: {{date}}",
         "historyTickedBy": "marcado por {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Se repite en otra app",
         "foreignSeriesDetail": "Márcala allí para que la serie continúe",
         "errorForeignSeries": "Esta tarea se repite en otra app. Márcala como hecha allí para que la serie continúe.",
+        "errorUndoOther": "Solo quien marcó puede desmarcar, y solo mientras sea esa misma marca.",
+        "errorUndoMixed": "Este visto no se puede deshacer aquí: la fila tiene un registro abierto.",
         "errorDisplayNotAssignee": "Esta tarea está asignada a otra persona. En la pantalla de pared solo puede marcarla la persona asignada."
     },
     "shopping": {

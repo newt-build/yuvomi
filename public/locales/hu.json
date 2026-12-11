@@ -684,6 +684,9 @@
         "checkConflict": "A feladat időközben megváltozott. Nyissa meg újra.",
         "doneByPick": "Ki végezte el ezt: „{{title}}”?",
         "doneByToast": "Elvégezte: {{name}}.",
+        "undoSubtask": "Pipa eltávolítása",
+        "undoSubtaskPick": "Pipa eltávolítása: „{{title}}“",
+        "undoSubtaskToast": "Pipát eltávolította: {{name}}.",
         "seriesDoneToast": "Kész - legközelebb: {{date}}",
         "seriesDoneByToast": "Elvégezte: {{name}} - legközelebb: {{date}}",
         "historyTickedBy": "kipipálta: {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Egy másik alkalmazásban ismétlődik",
         "foreignSeriesDetail": "Ott pipáld ki, hogy a sorozat folytatódjon",
         "errorForeignSeries": "Ez a feladat egy másik alkalmazásban ismétlődik. Ott pipáld ki, hogy a sorozat folytatódjon.",
+        "errorUndoOther": "Csak az veheti le a pipát, aki feltette, és csak amíg ugyanaz a pipa.",
+        "errorUndoMixed": "Ez a pipa itt nem vonható vissza: a soron nyitott tétel van.",
         "errorDisplayNotAssignee": "Ez a feladat valaki máshoz van rendelve. A fali kijelzőn csak a hozzárendelt személy pipálhatja ki."
     },
     "shopping": {

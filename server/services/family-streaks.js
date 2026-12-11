@@ -13,7 +13,7 @@
  * into a currency.
  */
 import { randomUUID } from 'node:crypto';
-import { seriesRootOf } from './task-completions.js';
+import { seriesRootOf, completionHistoryCond } from './task-completions.js';
 import { postLedger } from './rewards.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 
@@ -75,7 +75,9 @@ export function completionDays(database, { targetType, targetId, userId }) {
   const series = /^\d+$/.test(String(targetId)) ? seriesRootOf(database, Number(targetId)) : null;
   if (!series) return [];
   const zone = householdTimeZone(database);
-  return database.prepare(`SELECT completed_at, user_id, done_by_user_id FROM task_completions WHERE series_id = ?`)
+  return database.prepare(`SELECT c.completed_at, c.user_id, c.done_by_user_id
+      FROM task_completions c JOIN tasks t ON t.id = c.task_id
+      WHERE c.series_id = ? AND ${completionHistoryCond('t')}`)
     .all(series)
     .filter(row => row.user_id === userId || row.done_by_user_id === userId)
     .map(row => utcToWall(row.completed_at, zone)?.date)
@@ -88,8 +90,10 @@ export function subjectsOf(database, targetType, targetId) {
   }
   const series = /^\d+$/.test(String(targetId)) ? seriesRootOf(database, Number(targetId)) : null;
   if (!series) return [];
-  return database.prepare(`SELECT DISTINCT COALESCE(done_by_user_id, user_id) AS user_id FROM task_completions
-    WHERE series_id = ? AND COALESCE(done_by_user_id, user_id) IS NOT NULL`).all(series).map(row => row.user_id);
+  return database.prepare(`SELECT DISTINCT COALESCE(c.done_by_user_id, c.user_id) AS user_id
+      FROM task_completions c JOIN tasks t ON t.id = c.task_id
+      WHERE c.series_id = ? AND ${completionHistoryCond('t')}
+        AND COALESCE(c.done_by_user_id, c.user_id) IS NOT NULL`).all(series).map(row => row.user_id);
 }
 
 function reverseLedger(database, ledgerId, points) {

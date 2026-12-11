@@ -702,6 +702,9 @@
         "checkConflict": "Tugas telah berubah sementara itu. Silakan buka kembali.",
         "doneByPick": "Siapa yang mengerjakan “{{title}}”?",
         "doneByToast": "Dikerjakan oleh {{name}}.",
+        "undoSubtask": "Hapus centang",
+        "undoSubtaskPick": "Hapus centang pada “{{title}}”",
+        "undoSubtaskToast": "Centang dihapus oleh {{name}}.",
         "seriesDoneToast": "Selesai - berikutnya: {{date}}",
         "seriesDoneByToast": "Dikerjakan oleh {{name}} - berikutnya: {{date}}",
         "historyTickedBy": "dicentang oleh {{name}}",
@@ -730,6 +733,8 @@
         "foreignSeries": "Berulang di aplikasi lain",
         "foreignSeriesDetail": "Centang di sana agar seri berlanjut",
         "errorForeignSeries": "Tugas ini berulang di aplikasi lain. Centang di sana agar seri berlanjut.",
+        "errorUndoOther": "Hanya orang yang mencentang yang bisa membatalkannya, dan hanya selama centang itu masih yang terbaru.",
+        "errorUndoMixed": "Centang ini tidak dapat dibatalkan di sini: baris ini memuat entri terbuka.",
         "errorDisplayNotAssignee": "Tugas ini ditugaskan kepada orang lain. Di layar dinding hanya orang yang ditugaskan dapat mencentangnya."
     },
     "shopping": {

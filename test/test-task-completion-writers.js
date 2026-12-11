@@ -40,7 +40,7 @@ const dbmod = await import('../server/db.js');
 const db = dbmod.get();
 const { upsertTask } = await import('../server/services/caldav-reminders-sync.js');
 const { parseVTODO } = await import('../server/services/ics-parser.js');
-const { completionFeed } = await import('../server/services/task-completions.js');
+const { completionFeed, syncTaskCompletion, kioskTickProof, kioskUndoableTicks } = await import('../server/services/task-completions.js');
 
 const ADMIN = Number(db.prepare(
   "INSERT INTO users (username, display_name, password_hash, role) VALUES ('admin','Admin','x','admin')",
@@ -48,6 +48,13 @@ const ADMIN = Number(db.prepare(
 const ACCOUNT = Number(db.prepare(
   "INSERT INTO caldav_accounts (name, caldav_url, username, password) VALUES ('Fake', 'https://dav.example/', 'u', 'p')",
 ).run().lastInsertRowid);
+// EIN GEKUPPELTES WANDTABLETT (2026-12-11): die Ruecknahme am Kiosk verlangt
+// einen SCHREIBER, der ein Display ist - ein Mensch mit derselben benannten
+// Person ist kein Beweis.
+const DAV_DISPLAY = Number(db.prepare(
+  "INSERT INTO users (username, display_name, password_hash, role) VALUES ('kueche','Kueche','x','member')",
+).run().lastInsertRowid);
+db.prepare('INSERT INTO display_accounts (user_id, created_by) VALUES (?, ?)').run(DAV_DISPLAY, ADMIN);
 
 function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = {}) {
   return [
@@ -62,6 +69,12 @@ function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = 
 
 const todoOf = (uid, opts) => parseVTODO(vtodo(uid, opts))[0];
 const completionOf = (taskId) => db.prepare('SELECT * FROM task_completions WHERE task_id = ?').get(taskId);
+// SEIT 2026-12-09 traegt auch eine Teilaufgabe eine Zeile (sie ist der Beweis,
+// wer sie abgehakt hat); DER VERLAUF bleibt beim Vater. Was "im Verlauf" heisst,
+// entscheidet `completionHistoryCond()` - hier dieselbe Bedingung.
+/** @param {number} taskId */
+const historyOf = (taskId) => db.prepare(`SELECT c.* FROM task_completions c JOIN tasks t ON t.id = c.task_id
+  WHERE c.task_id = ? AND t.parent_task_id IS NULL`).get(taskId);
 const taskOf = (taskId) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
 
 // --------------------------------------------------------
@@ -209,13 +222,15 @@ test('voller Lauf: Vorbereitung gegen den Fake-Server', async () => {
   assert.equal(taskOf(mirroredId('h-child')).parent_task_id, null);
 });
 
-test('voller Lauf: im selben Lauf untergeordnet und abgehakt -> kein Eintrag fuer die Teilaufgabe', async () => {
+test('voller Lauf: im selben Lauf untergeordnet und abgehakt -> Zeile ja, Verlauf nein', async () => {
   dav.putObject(listUrl, 'child.ics', davTodo('h-child', { done: true, parent: 'h-parent' }));
   await remindersSync.sync();
   const id = mirroredId('h-child');
   assert.equal(taskOf(id).parent_task_id, mirroredId('h-parent'), 'jetzt eine Teilaufgabe');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
+  // Die Zeile IST da (Beweis fuer den Kiosk-Gate), aber nicht im Verlauf.
+  assert.ok(completionOf(id), 'die Spunta-Zeile existiert');
+  assert.equal(historyOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
 });
 
 test('voller Lauf: im selben Lauf herausgeloest und abgehakt -> der Eintrag entsteht', async () => {
@@ -246,7 +261,7 @@ test('voller Lauf: eine erledigte Aufgabe wird nur untergeordnet -> ihr Eintrag 
   await remindersSync.sync();
   assert.equal(taskOf(id).parent_task_id, mirroredId('h-parent'), 'jetzt eine Teilaufgabe');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
+  assert.equal(historyOf(id), undefined, 'Teilaufgaben stehen nie im Verlauf');
 });
 
 test('voller Lauf: eine erledigte Teilaufgabe wird nur herausgeloest -> Eintrag mit ihrem COMPLETED (#2078)', async () => {
@@ -256,7 +271,7 @@ test('voller Lauf: eine erledigte Teilaufgabe wird nur herausgeloest -> Eintrag 
   await remindersSync.sync();
   const id = mirroredId('r-low');
   assert.equal(taskOf(id).status, 'done');
-  assert.equal(completionOf(id), undefined, 'als Teilaufgabe abgehakt: kein Eintrag');
+  assert.equal(historyOf(id), undefined, 'als Teilaufgabe abgehakt: kein Verlaufseintrag');
 
   dav.putObject(listUrl, 'low.ics', davTodo('r-low', { done: true, completed: '20261017T081500Z' }));
   await remindersSync.sync();
@@ -294,7 +309,7 @@ test('voller Lauf: herausgeloest, aber in Yuvomi bearbeitet -> der Sync traegt n
   upsertTask(parseVTODO(davTodo('r-busy', { done: true }))[0], ACCOUNT, ADMIN, null, { completions: queued });
   db.prepare('UPDATE tasks SET parent_task_id = NULL WHERE id = ?').run(id);
   db.prepare("UPDATE tasks SET status = 'open', outbound_dirty = 1 WHERE id = ?").run(id);
-  remindersSync.applySyncedCompletions(db, queued, new Set([id]));
+  remindersSync.applySyncedCompletions(db, queued, new Map([[id, true]]));
   assert.equal(completionOf(id), undefined, 'die lokale Aenderung gewinnt bis zu ihrem Push');
   db.prepare("UPDATE tasks SET status = 'done', outbound_dirty = 0 WHERE id = ?").run(id);
 });
@@ -464,4 +479,209 @@ test('Waechter: jeder Buendler ruft selbst syncTaskCompletion', () => {
     const body = source.slice(start, source.indexOf('\n}\n', start));
     assert.match(body, /\bsyncTaskCompletion\s*\(/, `${name} muss syncTaskCompletion rufen`);
   }
+});
+
+// --------------------------------------------------------
+// Hierarchie-Wechsel: Beweis und Verlauf in EINER Transaktion (Review 2026-12-09)
+//
+// Eine CalDAV-Verschiebung aendert, was die Zeile bedeutet: als Unteraufgabe
+// ein BEWEIS (wer/wann, aus jeder Historie gefiltert), als Aufgabe ein
+// Verlaufseintrag. Nach dem Wechsel gibt es genau EINE Zeile, und beim
+// Hochziehen gilt der COMPLETED der Erinnerung - nie Uhrzeit oder Absender aus
+// der Kinder-Zeit.
+// --------------------------------------------------------
+
+/** Alle Spunta-Zeilen einer Aufgabe (die Review will GENAU eine). */
+/** @param {any} taskId @returns {any[]} */
+const completionRows = (taskId) => /** @type {any} */ (db).prepare(
+  'SELECT * FROM task_completions WHERE task_id = ? ORDER BY id',
+).all(taskId);
+
+/** Die untypisierte Test-Fassade (der Fake-DAV-Server ist ein Objekt). */
+const davAny = /** @type {any} */ (dav);
+/** Der Listenpfad des Fake-Servers, einmal typisiert (sonst zaehlt jeder Aufruf). */
+const LIST = /** @type {any} */ (listUrl);
+/** Die VTODO-Fabrik, einmal typisiert (sonst zaehlt jeder Aufruf). */
+const TODO = /** @type {any} */ (davTodo);
+
+test('herausgeloest: genau EINE Zeile, mit dem COMPLETED der Erinnerung - auch nach einer Kiosk-Spunta als Schritt', async () => {
+  // Der Schritt wird ZUERST als Unteraufgabe erledigt (Kiosk: Person benannt,
+  // Zeile als Beweis) und im naechsten Lauf hochgezogen.
+  davAny.putObject(LIST, 'k.ics', TODO('h-k', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('h-k');
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'));
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', null, ADMIN);
+  assert.equal(completionRows(id).length, 1, 'die Spunta-Zeile als Schritt');
+
+  davAny.putObject(LIST, 'k.ics', TODO('h-k', { done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, null, 'jetzt eine eigene Aufgabe');
+  const rows = completionRows(id);
+  assert.equal(rows.length, 1, 'genau eine Zeile nach der Promozione');
+  assert.equal(rows[0].completed_at, '2026-10-17T08:15:00Z', 'der COMPLETED der Erinnerung');
+  assert.equal(rows[0].user_id, null, 'kein Absender aus der Kinder-Zeit');
+  assert.equal(rows[0].done_by_user_id, null, 'und keine erfundene Person');
+  assert.equal(rows[0].source, 'caldav');
+});
+
+test('Kind zu Kind: die Zeile bleibt EIN Beweis und taucht in keinem Verlauf auf', async () => {
+  // Zwei Eltern, das Kind wandert in einem Lauf von A nach B. Es bleibt eine
+  // Unteraufgabe - also genau eine Zeile, und die gehoert keinem Verlauf.
+  // DER BEWEIS BLEIBT DABEI GUELTIG (2026-12-11): der Haken gehoert zu DIESER
+  // Zeile, und ein neuer Vater aendert daran nichts.
+  davAny.putObject(LIST, 'a.ics', TODO('h-a'));
+  davAny.putObject(LIST, 'b.ics', TODO('h-b'));
+  davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-a' }));
+  await remindersSync.sync();
+  const id = mirroredId('h-m');
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-a'));
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', DAV_DISPLAY, ADMIN);
+  assert.equal(completionRows(id).length, 1);
+  const receipt = completionRows(id)[0].id;
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, true,
+    'Vorbedingung: der Kiosk-Beweis steht');
+
+  davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-b', done: true, completed: '20261016T070000Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-b'), 'jetzt unter dem anderen Vater');
+  assert.equal(completionRows(id).length, 1, 'weiterhin genau eine Zeile');
+  assert.equal(historyOf(id), undefined, 'und kein Verlaufseintrag');
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, true,
+    'Kind zu Kind: der Beweis ueberlebt den Umzug');
+});
+
+test('ein heruntergeordneter Haken wird KEIN Kiosk-Beweis (Absender entwertet)', async () => {
+  // DIE UMKEHRUNG IST DIE GEFAHR (2026-12-11): wurde die Zeile als AUFGABE
+  // abgehakt, kann dieser Haken aus `in_progress` gekommen sein - nirgends
+  // festgehalten. Als Unteraufgabe wuerde die Zeile aber wie ein Beweis
+  // aussehen. Deshalb entwertet die Normalisierung den Absender; die
+  // Ruecknahme am Kiosk findet danach nichts mehr.
+  davAny.putObject(LIST, 'w.ics', TODO('h-w'));
+  await remindersSync.sync();
+  const id = mirroredId('h-w');
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', DAV_DISPLAY, ADMIN);
+  const receipt = completionRows(id)[0].id;
+  // Als AUFGABE traegt die Zeile den Absender (Verlauf) - zuruecknehmbar ist sie
+  // trotzdem nicht: der Kiosk korrigiert Schritte, keine Aufgaben.
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN }).ok, false,
+    'eine Aufgabe ist kein Kiosk-Beweis');
+  assert.equal(kioskUndoableTicks(db, [id], DAV_DISPLAY).get(Number(id)), false,
+    'und die Anzeige bietet es nicht an');
+
+  davAny.putObject(LIST, 'w.ics', TODO('h-w', { done: true, parent: 'h-parent', completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'), 'jetzt ein Schritt');
+  const row = completionRows(id)[0];
+  assert.equal(row.user_id, null, 'kein Absender aus der Aufgaben-Zeit');
+  assert.equal(row.done_by_user_id, null, 'und keine Person');
+  assert.equal(row.source, 'caldav');
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, false,
+    'der Beweis ist entwertet');
+  assert.equal(kioskUndoableTicks(db, [id], DAV_DISPLAY).get(Number(id)), false,
+    'und die Anzeige bietet nichts an');
+});
+
+test('zurueck zum Schritt: die erledigte Zeile bleibt als Beweis stehen (nicht geloescht)', async () => {
+  // Erst eine Aufgabe mit Verlaufseintrag, dann wieder Kind: der Eintrag wird
+  // zum Beweis - er darf NICHT verschwinden, waehrend die Aufgabe `done` bleibt
+  // (sonst koennte der Kiosk die Zeile nicht mehr zuruecknehmen).
+  davAny.putObject(LIST, 'z.ics', TODO('h-z'));
+  await remindersSync.sync();
+  const id = mirroredId('h-z');
+  davAny.putObject(LIST, 'z.ics', TODO('h-z', { done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(historyOf(id)?.completed_at, '2026-10-17T08:15:00Z', 'als Aufgabe im Verlauf');
+
+  davAny.putObject(LIST, 'z.ics', TODO('h-z', { done: true, parent: 'h-parent', completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'));
+  const rows = completionRows(id);
+  assert.equal(rows.length, 1, 'eine Zeile bleibt');
+  assert.equal(historyOf(id), undefined, 'sie ist jetzt Beweis, kein Verlauf');
+});
+
+// --------------------------------------------------------
+// Promotion atomica (Review 2026-12-09, Entscheidung C ohne Migration)
+//
+// Die Hierarchie darf eine wartende lokale Bearbeitung nicht ueberholen
+// (`outbound_dirty`), und Beweis + Elternteil bewegen sich in EINER
+// Transaktion: schlaegt die Normalisierung fehl, steht KEINE der beiden
+// Haelften schief (frueher blieb der Elternteil verschoben, der Fehler wurde
+// verschluckt).
+// --------------------------------------------------------
+
+test('Promotion mit outbound_dirty: NICHTS bewegt sich (Elternteil und Beweis bleiben)', async () => {
+  // Ein Kind, das als offen gespiegelt und dann abgehakt wird - dabei entsteht
+  // die Beweiszeile.
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('v4');
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { parent: 'h-parent', done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  const proofBefore = completionRows(id);
+  assert.equal(proofBefore.length, 1, 'Vorbedingung: die Beweiszeile steht');
+  const parentBefore = taskOf(id).parent_task_id;
+  assert.equal(parentBefore, mirroredId('h-parent'));
+
+  // Eine lokale Bearbeitung wartet auf ihren Push.
+  db.prepare('UPDATE tasks SET outbound_dirty = 1 WHERE id = ?').run(id);
+  // Der Server zieht die Zeile inzwischen hoch.
+  davAny.putObject(LIST, 'v4.ics', TODO('v4', { done: true, completed: '20261018T090000Z' }));
+  await remindersSync.sync();
+
+  assert.equal(taskOf(id).parent_task_id, parentBefore, 'dirty: der Elternteil bleibt');
+  const after = completionRows(id);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].id, proofBefore[0].id, 'und die Beweiszeile ist dieselbe');
+  assert.equal(after[0].completed_at, proofBefore[0].completed_at, 'mit demselben COMPLETED');
+
+  // UND AUCH DIREKT AM SQL-RIEGEL: `applyTaskRelations` meldet keine Aenderung.
+  // (Der Lauf oben hat den Push gefahren und `outbound_dirty` dabei geleert -
+  // fuer den Riegel wird die wartende Bearbeitung erneut gesetzt.)
+  db.prepare('UPDATE tasks SET outbound_dirty = 1 WHERE id = ?').run(id);
+  const changed = remindersSync.applyTaskRelations(new Map([
+    ['v4', { taskId: id, parentUid: null, childUids: [] }],
+  ]));
+  assert.equal(changed.size, 0, 'eine dirty Zeile wird nicht verschoben');
+  assert.equal(taskOf(id).parent_task_id, parentBefore);
+  assert.equal(completionRows(id).length, 1);
+  db.prepare('UPDATE tasks SET outbound_dirty = 0 WHERE id = ?').run(id);
+});
+
+test('Promotion im Fehler: Elternteil und Beweis gehen GEMEINSAM zurueck, eine Zeile bleibt', async () => {
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { parent: 'h-parent' }));
+  await remindersSync.sync();
+  const id = mirroredId('v5');
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { parent: 'h-parent', done: true, completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  const parentBefore = taskOf(id).parent_task_id;
+  const proofBefore = completionRows(id);
+  assert.equal(proofBefore.length, 1, 'Vorbedingung: eine Beweiszeile');
+  assert.equal(proofBefore[0].completed_at, '2026-10-17T08:15:00Z');
+
+  // Die Normalisierung scheitert (ein Trigger, der genau diese Zeile blockt).
+  db.exec(`CREATE TRIGGER v5_block BEFORE UPDATE ON task_completions
+    WHEN NEW.task_id = ${Number(id)}
+    BEGIN SELECT RAISE(ABORT, 'blocked for the test'); END`);
+
+  davAny.putObject(LIST, 'v5.ics', TODO('v5', { done: true, completed: '20261018T090000Z' }));
+  await remindersSync.sync();
+
+  // Der Fehler ist EINMAL protokolliert und hat ALLES zurueckgerollt: der
+  // Elternteil steht, wo er war, und die Beweiszeile ist die alte.
+  assert.equal(taskOf(id).parent_task_id, parentBefore, 'der Elternteil ist zurueckgerollt');
+  const after = completionRows(id);
+  assert.equal(after.length, 1, 'genau eine Beweiszeile');
+  assert.equal(after[0].id, proofBefore[0].id);
+  assert.equal(after[0].completed_at, '2026-10-17T08:15:00Z', 'mit dem alten COMPLETED');
+
+  // Ohne den Fehler geht dieselbe Promotion durch - mit dem COMPLETED der
+  // Erinnerung und weiterhin genau einer Zeile.
+  db.exec('DROP TRIGGER v5_block');
+  await remindersSync.sync();
+  assert.equal(taskOf(id).parent_task_id, null, 'jetzt hochgezogen');
+  const promoted = completionRows(id);
+  assert.equal(promoted.length, 1);
+  assert.equal(promoted[0].completed_at, '2026-10-18T09:00:00Z');
 });

@@ -684,6 +684,9 @@
         "checkConflict": "Uppgiften har ändrats under tiden. Öppna den igen.",
         "doneByPick": "Vem gjorde ”{{title}}”?",
         "doneByToast": "Gjord av {{name}}.",
+        "undoSubtask": "Ta bort bocken",
+        "undoSubtaskPick": "Ta bort bocken för ”{{title}}”",
+        "undoSubtaskToast": "Bocken borttagen av {{name}}.",
         "seriesDoneToast": "Klar - nästa gång: {{date}}",
         "seriesDoneByToast": "Gjord av {{name}} - nästa gång: {{date}}",
         "historyTickedBy": "bockad av {{name}}",
@@ -712,6 +715,8 @@
         "foreignSeries": "Upprepas i en annan app",
         "foreignSeriesDetail": "Bocka av den där så fortsätter serien",
         "errorForeignSeries": "Den här uppgiften upprepas i en annan app. Bocka av den där så fortsätter serien.",
+        "errorUndoOther": "Bara den som satte bocken kan ta bort den, och bara så länge det är samma bock.",
+        "errorUndoMixed": "Den här bocken kan inte ångras här: raden har en öppen post.",
         "errorDisplayNotAssignee": "Den här uppgiften är tilldelad någon annan. På väggskärmen kan bara den tilldelade personen bocka av den."
     },
     "shopping": {

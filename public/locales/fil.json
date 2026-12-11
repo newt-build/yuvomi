@@ -702,6 +702,9 @@
         "checkConflict": "Nabago ang gawain samantala. Pakibuksan itong muli.",
         "doneByPick": "Sino ang gumawa ng “{{title}}”?",
         "doneByToast": "Ginawa ni {{name}}.",
+        "undoSubtask": "Alisin ang tsek",
+        "undoSubtaskPick": "Alisin ang tsek sa “{{title}}”",
+        "undoSubtaskToast": "Tinanggal ni {{name}} ang tsek.",
         "seriesDoneToast": "Tapos - susunod: {{date}}",
         "seriesDoneByToast": "Ginawa ni {{name}} - susunod: {{date}}",
         "historyTickedBy": "minarkahan ni {{name}}",
@@ -730,6 +733,8 @@
         "foreignSeries": "Umuulit sa ibang app",
         "foreignSeriesDetail": "I-tsek ito roon para magpatuloy ang serye",
         "errorForeignSeries": "Umuulit ang gawaing ito sa ibang app. I-tsek ito roon para magpatuloy ang serye.",
+        "errorUndoOther": "Ang naglagay ng tsek lang ang makakapag-alis nito, at habang iyon pa rin ang tsek.",
+        "errorUndoMixed": "Hindi maibabalik ang tsek na ito rito: may bukas na entry sa hilera.",
         "errorDisplayNotAssignee": "Nakatalaga ang gawaing ito sa ibang tao. Sa wall display, tanging ang nakatalagang tao ang makakamarka nito."
     },
     "shopping": {
