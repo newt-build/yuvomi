@@ -20,6 +20,8 @@ import { eachRule } from './css-rules.js';
 // das Griff-Label wird gegen genau das t()/esc() verglichen, das es erzeugt hat.
 import { t as pageT } from '/i18n.js';
 import { esc as pageEsc } from '/utils/html.js';
+import { primeMealTypeNames } from '../public/utils/meal-types.js';
+import { setPermissions, clearPermissions } from '../public/permissions.js';
 
 const mealsSource = readFileSync(new URL('../public/pages/meals.js', import.meta.url), 'utf8');
 
@@ -1089,6 +1091,103 @@ function withMinimalDom(fn) {
     globalThis.window = zuvorWindow;
   }
 }
+
+// FAM-16 / S1: Der Haushaltsname eines Mahlzeiten-Slots ist FREMDTEXT - jedes
+// Mitglied darf ihn umbenennen (server/routes/preferences.js). Im Wochenplan
+// stand er an vier Markup-Stellen unescaped (Gutter-Label, Slot-Label im
+// leeren/statischen Slot, Slot-Label im belegten Slot): ein Name mit Markup
+// baute allen Mitgliedern ein Element in den Plan. Der Test faehrt den ECHTEN
+// Render-Pfad mit vier umbenannten Slots, einmal mit Schreib- und einmal mit
+// Leserecht (der statische Slot ist ein eigener Zweig), und prueft am
+// eingefuegten Markup: kein Tag aus dem Namen, der Name aber als Text. Ohne
+// die Korrektur steht `<b>Colazione</b>` roh im Markup - dann ist dieser Test
+// rot (siehe Report zur PR).
+test('Wochenplan gibt umbenannte Mahlzeiten-Typen als TEXT aus, nicht als Markup (FAM-16/S1)', () => {
+  // Vier verschiedene Markup-Formen: Tag mit Text, Tag mit Attributen und ein
+  // Skript-Element. Keine davon darf als Element im Plan landen.
+  const namen = {
+    breakfast: '<b>Colazione</b>',
+    lunch: '<img src=x onerror=alert(1)>Pranzo',
+    dinner: '<b>Cena</b>',
+    snack: '<script>Merenda</script>',
+  };
+
+  const zeichne = () => withMinimalDom(() => {
+    /** @type {any} */
+    const grid = fakeDomElement('div');
+    grid.insertedHTML = '';
+    /** @param {string} position @param {string} html */
+    grid.insertAdjacentHTML = function (position, html) { this.insertedHTML += html; };
+    const testContainer = {
+      /** @param {string} sel */
+      querySelector(sel) {
+        if (sel === '#week-grid') return grid;
+        if (sel === '#week-label') return fakeDomElement('span');
+        if (sel === '#week-today') return fakeResetButton();
+        if (sel === '#week-prev') return fakeResetButton();
+        return null;
+      },
+    };
+    mealsUi.renderWeekGridForTest(testContainer);
+    return grid.insertedHTML;
+  });
+
+  /** @type {any} */
+  const seite = mealsUi.state;
+  const zuvorWeek = seite.currentWeek;
+  const zuvorMeals = seite.meals;
+  const zuvorVisible = seite.visibleMealTypes;
+  const zuvorError = seite.loadError;
+  primeMealTypeNames({ meal_type_names: namen });
+  try {
+    seite.currentWeek = '2026-03-23';
+    seite.visibleMealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
+    seite.meals = [{ id: 1, date: '2026-03-23', meal_type: 'lunch', title: 'Pasta', ingredients: [] }];
+    seite.loadError = null;
+
+    const faelle = [
+      ['Schreibrecht', null],
+      ['Nur-lesen', { admin: false, modules: { meals: 'read' }, widgets: {}, capabilities: {} }],
+    ];
+    for (const [fall, rechte] of faelle) {
+      if (rechte) setPermissions(rechte);
+      const markup = zeichne();
+      try {
+        // Aufbau-Gegenprobe: der Plan wurde wirklich gezeichnet (4 Typen x 7
+        // Tage = 28 Slot-Labels, 4 Gutter-Labels).
+        const slotLabels = [...markup.matchAll(/<span class="meal-slot__type-text">([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+        const gutterLabels = [...markup.matchAll(/<span class="week-gutter-label__text">([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+        assert(slotLabels.length === 28,
+          `${fall}: Testaufbau erwartet 28 Slot-Labels (4 Typen x 7 Tage), gezeichnet ${slotLabels.length}`);
+        assert(gutterLabels.length === 4,
+          `${fall}: Testaufbau erwartet 4 Gutter-Labels, gezeichnet ${gutterLabels.length}`);
+
+        for (const [key, name] of Object.entries(namen)) {
+          const escaped = pageEsc(name);
+          assert(gutterLabels.includes(escaped),
+            `${fall}: das Gutter-Label von "${key}" muss "${escaped}" als Text tragen - gezeichnet: ${JSON.stringify(gutterLabels)}`);
+          assert(slotLabels.includes(escaped),
+            `${fall}: das Slot-Label von "${key}" muss "${escaped}" als Text tragen - gezeichnet: ${JSON.stringify(slotLabels)}`);
+          assert(!markup.includes(name),
+            `${fall}: "${name}" steht ROH im Wochenplan - aus dem Haushaltsnamen wird Markup statt Text`);
+        }
+        // Kein Element aus einem der Namen (sonst waere z. B. <button ein
+        // Fehlalarm fuer "<b>"; deshalb genau die Namenstag-Formen).
+        assert(!/<img\b|<script\b|<b>/.test(markup),
+          `${fall}: im Wochenplan darf kein <b>, <img> oder <script> aus einem Haushaltsnamen stehen`);
+      } finally {
+        clearPermissions();
+      }
+    }
+  } finally {
+    primeMealTypeNames({ meal_type_names: {} });
+    clearPermissions();
+    seite.currentWeek = zuvorWeek;
+    seite.meals = zuvorMeals;
+    seite.visibleMealTypes = zuvorVisible;
+    seite.loadError = zuvorError;
+  }
+});
 
 // PR #1200 Review Runde 3, Nice-to-have 1: der bisherige Test las
 // `renderWeekGrid()` als QUELLTEXT (Regex auf den Funktionskoerper) - ein

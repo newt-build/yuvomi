@@ -47,6 +47,7 @@ const appleCalendar = await import('../server/services/apple-calendar.js');
 
 db.prepare("INSERT INTO users (username, display_name, password_hash, role) VALUES ('admin','Admin','x','admin')").run();
 
+/** @type {any} */
 const dav = await startFakeDavServer();
 test.after(() => dav.close());
 
@@ -701,4 +702,63 @@ test('tasks: der Lauf meldet wartende Aufträge einmal, nicht bei jedem Lauf', a
   const waiting = (lines) => lines.filter((line) => line.includes('wait for a reminder list that is not selected'));
   assert.equal(waiting(await capture('info', () => remindersSync.sync())).length, 1);
   assert.equal(waiting(await capture('info', () => remindersSync.sync())).length, 0);
+});
+
+// Der Prune je Konto (#508): `tasks`/`shopping_items` räumt nur in den Listen
+// ab, die dieser Lauf gelesen hat. Eine abgewählte oder verschwundene Liste
+// heisst "nicht mehr abgleichen", nicht "lokal leeren" - auch dann nicht,
+// wenn eine andere Liste desselben Moduls eingeschaltet bleibt.
+for (const module of ['tasks', 'shopping']) {
+  /** @param {string} table @param {string} uid @returns {number} */
+  const count = (table, uid) => db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE external_uid = ?`).get(uid).c;
+
+  test(`${module}: von Hand abgewählt, eine andere Liste bleibt an - die Einträge der abgewählten bleiben (#508)`, async () => {
+    const { a, table } = await mirroredTodo(module);
+    selectList(a, false);
+    for (let i = 0; i < 3; i++) await remindersSync.sync();
+    assert.equal(count(table, TODO_UID), 1, 'der Lauf hat einen Eintrag einer abgewählten Liste geprunt');
+    assert.equal(count(table, 'neighbour-ta@test'), 1, 'der Lauf hat einen Eintrag einer abgewählten Liste geprunt');
+  });
+
+  test(`${module}: eingeschaltete Liste verschwindet - ihre Einträge bleiben auch in den nächsten Läufen (#508)`, async () => {
+    const { a, table } = await mirroredTodo(module);
+    dav.removeCollection(a);
+    for (let i = 0; i < 3; i++) await remindersSync.sync();
+    assert.equal(count(table, TODO_UID), 1, 'ein späterer Lauf hat die Einträge der verschwundenen Liste geprunt');
+    assert.equal(count(table, 'neighbour-ta@test'), 1, 'ein späterer Lauf hat die Einträge der verschwundenen Liste geprunt');
+  });
+
+  test(`${module}: neben einer abgewählten Liste fällt ein am Server gelöschter Eintrag der gelesenen weiter`, async () => {
+    const { a, b, table } = await mirroredTodo(module);
+    // Ein zweiter Eintrag in b: sonst liefert b nichts, und der Leer-Guard misst.
+    dav.putObject(b, 'stays.ics', ics('VTODO', 'stays-tb@test', 'Bleibt'));
+    await remindersSync.sync();
+    selectList(a, false);
+    dav.removeObject(b, 'neighbour-tb.ics');
+    await remindersSync.sync();
+    assert.equal(count(table, 'neighbour-tb@test'), 0, 'der Prune in der gelesenen Liste greift nicht mehr');
+    assert.equal(count(table, TODO_UID), 1, 'der Prune hat die abgewählte Liste mitgeräumt');
+  });
+}
+
+test('pruneRemoved: eine Liste, die der Server ohne Schlussstrich nennt, gilt als gelesen (#508)', async () => {
+  // Der Lauf übernimmt die Adresse der Auflistung; manche Server nennen eine
+  // Collection ohne Schlussstrich, die Objektadresse trägt ihn immer.
+  const { a, b } = await mirroredTodo();
+  const account = db.prepare('SELECT id FROM caldav_accounts').get().id;
+  const removed = remindersSync.pruneRemoved(db, 'tasks', account, ['other@test'], [], [b.replace(/\/+$/, '')]);
+  assert.equal(removed, 1, 'der Eintrag der gelesenen Liste fiel nicht');
+  const left = /** @type {any[]} */ (db.prepare('SELECT external_uid FROM tasks ORDER BY external_uid').all())
+    .map((r) => r.external_uid);
+  assert.deepEqual(left, ['neighbour-ta@test', TODO_UID], `aus der nicht gelesenen Liste ${a} fiel etwas`);
+});
+
+test('pruneRemoved: Auflistung und Abruf kodieren die Liste verschieden - sie gilt als gelesen (#508)', async () => {
+  const { b } = await mirroredTodo();
+  // Der Abruf nennt `%40`, die Auflistung `@` - dieselbe Collection.
+  db.prepare("UPDATE tasks SET external_object_url = replace(external_object_url, '/tb/', '/t%40b/') WHERE external_uid = ?")
+    .run('neighbour-tb@test');
+  const account = db.prepare('SELECT id FROM caldav_accounts').get().id;
+  const removed = remindersSync.pruneRemoved(db, 'tasks', account, ['other@test'], [], [b.replace('/tb/', '/t@b/')]);
+  assert.equal(removed, 1, 'die Schreibweise der Prozentkodierung hält den Prune in der gelesenen Liste auf');
 });

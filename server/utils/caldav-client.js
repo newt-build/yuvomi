@@ -850,3 +850,29 @@ export function collectionUrlOf(objectUrl) {
   const cut = url.lastIndexOf('/');
   return cut === -1 ? null : url.slice(0, cut + 1);
 }
+
+/**
+ * Pfadvergleich ohne Rücksicht auf den Schlussstrich - und ohne Rücksicht auf
+ * die Schreibweise der Prozentkodierung: Server nennen denselben Namen einmal
+ * als `%C3%B6` und einmal als `ö`, ein Leerzeichen steht mal als `%20` und mal
+ * wörtlich im Pfad.
+ *
+ * @param {string} a
+ * @param {string} b
+ */
+export function sameDavPath(a, b) {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && davPathname(x) === davPathname(y);
+  } catch {
+    return a === b;
+  }
+}
+
+/** @param {URL} url */
+function davPathname(url) {
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* unkodierbar: Wortlaut vergleichen */ }
+  return path.replace(/\/?$/, '/');
+}

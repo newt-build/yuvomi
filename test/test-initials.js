@@ -453,10 +453,14 @@ test('Kontozeile der Seitenleiste (router.js)', () => {
   };
   const root = { querySelector: (sel) => parts[sel], querySelectorAll: () => [] };
   // Der Nutzer steht im geteilten Zustand des Routers (`routerState`, #1657).
+  // Die zwei Helfer des Menues (2026-12-10) stehen im Modul, nicht in dieser
+  // Funktion: `relabelAccountMenuEntries` schreibt "Ricarica"/"Versione" beim
+  // Sprachwechsel neu, `accountVersionText` liefert die Zahl daneben.
   const run = (currentUser) => new Function(
     'routerState', 'initials', 'prefersInkText', 't', 'withUpdateHint', 'pendingUpdateVersion', 'document',
+    'relabelAccountMenuEntries', 'accountVersionText',
     `${source}\nreturn syncSidebarAccount;`,
-  )({ currentUser }, initials, () => false, (key) => key, (label) => label, () => null, { querySelector: () => null })(root);
+  )({ currentUser }, initials, () => false, (key) => key, (label) => label, () => null, { querySelector: () => null }, () => {}, () => '')(root);
 
   // Seit R20 als `data-initials` (Zeichnung per ::before), nicht als Text.
   run({ display_name: MINSU });
@@ -757,8 +761,10 @@ test('mit Haushalt: JEDER Aufrufer zeigt fuer Linda LI und fuer Leo LE', async (
     // Der Nutzer steht im geteilten Zustand des Routers (`routerState`, #1657).
     new Function(
       'routerState', 'initials', 'prefersInkText', 't', 'withUpdateHint', 'pendingUpdateVersion', 'document',
+      'relabelAccountMenuEntries', 'accountVersionText',
       `${source}\nreturn syncSidebarAccount;`,
-    )({ currentUser: { display_name: name } }, initials, () => false, (key) => key, (label) => label, () => null, { querySelector: () => null })(
+    )({ currentUser: { display_name: name } }, initials, () => false, (key) => key, (label) => label, () => null, { querySelector: () => null },
+      () => {}, () => '')(
       { querySelector: (sel) => parts[sel], querySelectorAll: () => [] },
     );
     return `<span>${avatar.dataset.initials ?? avatar.textContent}</span>`;

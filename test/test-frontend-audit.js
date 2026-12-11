@@ -19572,6 +19572,31 @@ test('SHELL: die Seitenleiste fasst 15 Module ohne Scrollen auf 800px Fensterhoe
   }
   assert.match(accountEl, /setAttribute\('role', 'menu'\)/);
   assert.match(accountEl, /setAttribute\('popovertarget', 'nav-account-menu'\)/);
+
+  // RICARICA UND VERSIONE STEHEN UEBER DEM TRENNER VON "ESCI" (2026-12-10).
+  // Sie sind keine `item()`-Zeilen: sie kommen als Bauteile aus
+  // components/account-menu.js, damit sie sich druecken lassen (test:kiosk-controls
+  // misst das Verhalten). Hier steht nur die EINHAENGUNG - und ihre Reihenfolge,
+  // denn "Ricarica, Versione, dann Esci" ist die Zusage an das Geraet.
+  const menu = read('../public/components/account-menu.js');
+  for (const action of ['refresh', 'version']) {
+    assert.match(menu, new RegExp(`entryButton\\('${action}'`), `Konto-Menue ohne Eintrag ${action}`);
+  }
+  assert.match(accountEl, /\.\.\.entries,/, 'der Menue-Aufbau haengt die zwei Eintraege nicht ein');
+  assert.ok(accountEl.indexOf("item('changelog'") < accountEl.indexOf('...entries'),
+    'Ricarica/Versione stehen nicht unter Aenderungen');
+  assert.ok(accountEl.indexOf('...entries') < accountEl.indexOf('popover-menu__separator'),
+    'Ricarica/Versione stehen nicht UEBER dem Trenner von "Esci"');
+
+  // DIE AUFDECKEREI IST GELOESCHT, NICHT ABGESCHALTET (2026-12-10). Ein Knopf,
+  // den man erst aufdecken muss, existiert auf einem Geraet ohne Tastatur
+  // nicht - und zwei Mechanismen nebeneinander waeren zwei Antworten auf
+  // dieselbe Frage. Weder Stil noch Bauteil duerfen die alten Klassen fuehren.
+  const knob = read('../public/components/kiosk-refresh.js');
+  for (const cls of ['kiosk-refresh--concealed', 'kiosk-refresh--revealed', 'kiosk-refresh--unplaced']) {
+    assert.equal(read('../public/styles/layout.css').includes(cls), false, `layout.css fuehrt noch ${cls}`);
+    assert.equal(knob.includes(cls), false, `kiosk-refresh.js fuehrt noch ${cls}`);
+  }
 });
 
 /* DIE ZEILEN STEHEN EINGEKLAPPT DORT, WO SIE AUSGEKLAPPT STEHEN (Nav-Polish

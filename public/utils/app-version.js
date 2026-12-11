@@ -129,10 +129,47 @@ export async function fetchVersionFile({ fetchImpl = globalThis.fetch, url = VER
     if (!response || !response.ok) return null;
     const data = await response.json();
     if (!data || typeof data.version !== 'string') return null;
+    rememberVersionFile(data);
     return data;
   } catch {
     return null;
   }
+}
+
+/**
+ * WAS DIE SEITE UEBER IHRE EIGENE FASSUNG WEISS (2026-12-10).
+ *
+ * `version.json` traegt drei Angaben, die der Eigentuemer am Muren-Tablet
+ * sehen will, ohne eine Einstellungsseite zu oeffnen: Version, kurze Revision
+ * und Build-Zeitpunkt. Der Bau backt nur die VERSION ins Bundle; Revision und
+ * Zeitpunkt stehen ausschliesslich in der Datei, die der Waechter ohnehin beim
+ * Start holt. Sie wird deshalb gemerkt, statt sie beim Oeffnen eines Dialogs
+ * noch einmal zu holen - die Frage "welche Fassung laeuft hier" darf keine
+ * Netzanfrage ausloesen, und ohne Antwort bleibt der Dialog ehrlich leer
+ * ("nicht verfuegbar") statt lange zu warten.
+ * @type {{ version?: string, upstream?: string, patch?: number, builtAt?: string, revision?: string } | null}
+ */
+let knownFile = null;
+
+/** @param {any} data */
+function rememberVersionFile(data) {
+  if (data && typeof data.version === 'string') knownFile = data;
+}
+
+/**
+ * Version, Revision und Bauzeitpunkt aus dem GEDAECHTNIS dieser Seite: die
+ * gebackene Version, ergaenzt um das, was der Waechter von `version.json`
+ * gesehen hat. Fehlt beides, sind die Felder leer - der Aufrufer zeigt dann
+ * "nicht verfuegbar" und nicht eine geratene Zahl.
+ * @returns {{ version: string, revision: string, builtAt: string }}
+ */
+export function knownVersionInfo() {
+  const version = String(knownFile?.version || LOADED_VERSION || '');
+  return {
+    version,
+    revision: String(knownFile?.revision || ''),
+    builtAt: String(knownFile?.builtAt || ''),
+  };
 }
 
 /**
@@ -202,6 +239,9 @@ export function createVersionWatcher({
     lastCheckAt = at;
     inFlight = fetchVersion()
       .then((remote) => {
+        // Auch ein eingesetzter Abruf (Tests) fuellt das Gedaechtnis: der
+        // Dialog zeigt, was DIESE Seite gesehen hat.
+        rememberVersionFile(remote);
         if (stopped || notified) return remote;
         if (remote && isVersionMismatch(loaded, remote.version)) {
           notified = true;
