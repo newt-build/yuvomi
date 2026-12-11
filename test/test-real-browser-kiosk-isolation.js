@@ -26,8 +26,16 @@
  *      ein Kandidat, der vor dem ersten Request stirbt - beide muessen
  *      aufraeumen (Temp weg, kein Serverprozess) und nicht still gruen werden.
  *
- * Die Loopback-Ziele sind erfunden (`127.0.0.1`, TEST-NET `192.0.2.1`); es gibt
- * keinen Zugriff auf Home/M920Q, DB, Endpunkte, Secrets oder echte Konten.
+ *   4. Der Loopback-Leser selbst: nur streng gepruefte Literale (`127.0.0.0/8`,
+ *      `::1`, IPv4-gemappt) und `localhost` (fest auf 127.0.0.1 abgebildet,
+ *      ohne Resolver). `127.0.0.999`, `127.1`, Hex-/Dezimalformen, halbe
+ *      Klammern und `localhost.` werden VOR DNS/Socket abgewiesen; belegt mit
+ *      Spies auf `dns.lookup`/`dns.resolve4`/`net.Socket#connect`. Kein
+ *      Testziel ist ein nicht-Loopback-Adressliteral (auch nicht TEST-NET).
+ *
+ * Die Loopback-Ziele sind erfunden (`127.0.0.1` und der falsche Dienst darauf);
+ * es gibt keinen Zugriff auf Home/M920Q, DB, Endpunkte, Secrets oder echte
+ * Konten.
  *
  * Braucht `npm run build` (der Pretest von test:real-browser-kiosk baut).
  */
@@ -47,7 +55,9 @@ import {
   buildBrowserEnv,
   buildServerEnv,
   installLoopbackOnlyGuard,
+  classifyHost,
   isLoopbackHost,
+  loopbackLookupTarget,
   processEnvironment,
 } from './real-browser-kiosk-sandbox.js';
 import {
@@ -215,38 +225,124 @@ test('die Kindumgebung ist eine Positivliste mit synthetischen Werten', async (t
   });
 });
 
-test('Loopback-Grenze: nur 127.0.0.1/localhost, fremde Ziele werden vor dem Socket blockiert', async () => {
-  assert.equal(isLoopbackHost('127.0.0.1'), true);
-  assert.equal(isLoopbackHost('127.9.8.7'), true);
-  assert.equal(isLoopbackHost('localhost'), true);
-  assert.equal(isLoopbackHost('::1'), true);
-  assert.equal(isLoopbackHost('caldav.icloud.com'), false);
-  assert.equal(isLoopbackHost('192.0.2.1'), false);
+test('Loopback-Grenze: streng geprueft, localhost ohne Resolver, kein Socket fuer Ungueltiges', async () => {
+  // Reine Tabelle: kein Netz, keine Namensaufloesung.
+  const allowedHosts = [
+    '127.0.0.1', '127.9.8.7', 'localhost', 'LOCALHOST', '::1', '[::1]', '::ffff:127.0.0.1',
+  ];
+  for (const host of allowedHosts) {
+    assert.equal(isLoopbackHost(host), true, `${host} muss als Loopback gelten`);
+  }
+  const rejectedHosts = [
+    '127.0.0.256', '127.0.0.999', '127.1', '999.0.0.1', '127.0.0.01.2',
+    '127.0.0.1 ', ' 127.0.0.1', '127.0.0.1\n', '[::1', '::1]',
+    '0x7f.0.0.1', '2130706433', 'localhost.', 'api.localhost', 'printer.local',
+    '127.0.0.1.example.com', '::2', '::ffff:127.0.0.999', '::ffff:192.168.0.1',
+  ];
+  for (const host of rejectedHosts) {
+    assert.equal(isLoopbackHost(host), false, `${host} darf kein Loopback sein`);
+  }
+  // "invalid" heisst: sieht wie eine Adresse oder ein lokaler Name aus, ist aber
+  // kein gueltiges Literal - genau die Sorte Wert, die vorher bis dns.lookup kam.
+  for (const host of ['127.0.0.999', '127.1', '0x7f.0.0.1', 'localhost.', '::1]']) {
+    assert.equal(classifyHost(host), 'invalid', `${host} muss als ungueltig gelten`);
+  }
+  assert.equal(classifyHost('api.github.com'), 'external');
   assert.equal(assertLoopbackBaseUrl('http://127.0.0.1:4321'), 'http://127.0.0.1:4321');
-  assert.throws(() => assertLoopbackBaseUrl('https://caldav.icloud.com'), /localhost/);
+  // WHATWG verwirft `127.0.0.999` als Host schon selbst - fail-closed, noch vor
+  // unserem Parser. Belegt ist damit die Basis-URL-Grenze, nicht der Parser;
+  // den deckt die Tabelle oben ab.
+  assert.throws(() => assertLoopbackBaseUrl('http://127.0.0.999:4321'));
 
-  // TEST-NET-1: per RFC 5737 reserved, also kein echter Dienst. Der Guard muss
-  // ihn VOR dem Verbindungsaufbau abweisen; `blocked` belegt den Versuch.
+  // Spy/Mock statt Netz: die ECHTEN Leser werden gezaehlt. Kein Testziel ist
+  // ein nicht-Loopback-Adressliteral, auch nicht TEST-NET.
+  const dnsModule = (await import('node:dns')).default;
+  const netModule = await import('node:net');
+  const originalLookup = dnsModule.lookup;
+  const originalResolve4 = dnsModule.resolve4;
+  const originalConnect = netModule.Socket.prototype.connect;
+  /** @type {string[]} */
+  const lookupHosts = [];
+  let resolveCalls = 0;
+  let connectCalls = 0;
+  /** @param {any} hostname @param {...any} rest @returns {any} */
+  function spiedLookup(hostname, ...rest) {
+    lookupHosts.push(String(hostname));
+    return Reflect.apply(originalLookup, dnsModule, [hostname, ...rest]);
+  }
+  /** @param {...any} args @returns {any} */
+  function spiedResolve4(...args) {
+    resolveCalls += 1;
+    return Reflect.apply(originalResolve4, dnsModule, args);
+  }
+  /** @this {any} @param {...any} args @returns {any} */
+  function spiedConnect(...args) {
+    connectCalls += 1;
+    return Reflect.apply(originalConnect, this, args);
+  }
+  dnsModule.lookup = /** @type {any} */ (spiedLookup);
+  dnsModule.resolve4 = /** @type {any} */ (spiedResolve4);
+  netModule.Socket.prototype.connect = /** @type {any} */ (spiedConnect);
+
   const guard = installLoopbackOnlyGuard();
   try {
-    const net = await import('node:net');
-    assert.throws(
-      () => net.connect({ host: '192.0.2.1', port: 8080 }).destroy(),
+    for (const host of ['127.0.0.999', '127.1', '0x7f.0.0.1', 'localhost.', '127.0.0.1 ']) {
+      assert.throws(
+        () => netModule.connect({ host, port: 9 }),
+        (error) => {
+          assert.equal(/** @type {any} */ (error).code, 'ERR_E2E_SANDBOX_NETWORK');
+          return true;
+        },
+        `${host} muss vor dem Socket abgewiesen werden`,
+      );
+      assert.throws(
+        () => netModule.connect(9, host),
+        (error) => {
+          assert.equal(/** @type {any} */ (error).code, 'ERR_E2E_SANDBOX_NETWORK');
+          return true;
+        },
+        `${host} muss auch in der Port/Host-Form abgewiesen werden`,
+      );
+    }
+    assert.equal(connectCalls, 0, 'fuer ungueltige Ziele entsteht kein Socket');
+    assert.deepEqual(lookupHosts, [], 'fuer ungueltige Ziele startet keine dns.lookup');
+    assert.equal(resolveCalls, 0, 'fuer ungueltige Ziele startet keine Resolver-Abfrage');
+    assert.ok(guard.blocked.filter((label) => label === 'tcp:invalid').length >= 5,
+      'der Guard protokolliert die ungueltigen Ziele als invalid');
+
+    // Callback-Pfad: Fehler VOR dem Resolver, der echte Leser bleibt ungefragt.
+    await new Promise((resolveCall) => {
+      dnsModule.lookup('127.0.0.999', (error) => {
+        assert.equal(/** @type {any} */ (error).code, 'ERR_E2E_SANDBOX_NETWORK');
+        assert.deepEqual(lookupHosts, [], 'der Resolver wurde nicht gefragt');
+        resolveCall(undefined);
+      });
+    });
+
+    // localhost: feste Loopback-Adresse, ohne den Resolver zu konsultieren.
+    const address = await new Promise((resolveAddress, rejectAddress) => {
+      dnsModule.lookup('localhost', (error, resolved) => (error ? rejectAddress(error) : resolveAddress(resolved)));
+    });
+    assert.equal(address, '127.0.0.1');
+    assert.deepEqual(lookupHosts, ['127.0.0.1'], 'nur die feste Adresse erreicht den echten Leser');
+    assert.equal(loopbackLookupTarget('LOCALHOST'), '127.0.0.1');
+
+    // `dns.resolve*` laeuft ueber c-ares (eigene UDP-Sockets) und wird ganz
+    // abgewiesen, bevor eine Abfrage hinausgeht.
+    await assert.rejects(
+      () => dnsModule.promises.resolve4('127.0.0.1'),
       (error) => {
         assert.equal(/** @type {any} */ (error).code, 'ERR_E2E_SANDBOX_NETWORK');
         return true;
       },
     );
-    assert.ok(guard.blocked.includes('tcp:external'), 'der Guard protokolliert den blockierten Versuch als external');
-    await assert.rejects(
-      () => fetch('http://192.0.2.1:8080/canary'),
-      (error) => {
-        assert.equal(/** @type {any} */ (error).cause?.code ?? /** @type {any} */ (error).code, 'ERR_E2E_SANDBOX_NETWORK');
-        return true;
-      },
-    );
+    assert.equal(resolveCalls, 0, 'keine Resolver-Abfrage erreicht c-ares');
+    assert.ok(guard.blocked.includes('dns:query'));
   } finally {
     guard.restore();
+    dnsModule.lookup = originalLookup;
+    dnsModule.resolve4 = originalResolve4;
+    netModule.Socket.prototype.connect = originalConnect;
   }
 });
 

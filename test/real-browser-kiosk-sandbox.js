@@ -19,14 +19,21 @@
  *      Schluessel hineingeriete; genannt wird nur der NAME, nie ein Wert.
  *
  *   2. LOOPBACK-ONLY-GUARD. `installLoopbackOnlyGuard()` patcht in EINEM
- *      Prozess `net.Socket#connect`, `tls.connect` und die `dns`-Familie:
- *      Ziele ausserhalb von 127.0.0.0/8, ::1 und `localhost` werden blockiert,
- *      bevor ein Socket entsteht. Der Guard laeuft als `--import`-Einstieg im
- *      Serverkind (test/real-browser-kiosk-egress-preload.js) und waehrend des
- *      Laufs auch im Harness-Prozess (Fixture). Er ist eine ZUSAGE GEGEN
- *      VERSEHEN, keine Sicherheitsgrenze gegen absichtlich boesartigen Code:
- *      ein Prozess, der `curl` startet oder rohe Sockets baut, kaeme daran
- *      vorbei. Deshalb steht das auch in docs/family/real-browser-kiosk.md.
+ *      Prozess `net.Socket#connect`, `tls.connect` und die `dns`-Familie. Die
+ *      Ziele werden STRENG geprueft (`classifyHost`): nur Literale, die der
+ *      Standard-Parser als IPv4/IPv6 liest, und nur `127.0.0.0/8`, `::1` bzw.
+ *      IPv4-gemapptes `::ffff:127.x`. `localhost` wird auf die feste Adresse
+ *      127.0.0.1 abgebildet, ohne den Resolver zu fragen. `127.0.0.999`,
+ *      `127.1`, Hex-/Dezimalformen, halbe Klammern, Leerzeichen und
+ *      `localhost.` sind `invalid` und werden VOR DNS/Socket abgewiesen.
+ *      `dns.resolve*`/`reverse` (c-ares, eigene UDP-Sockets) sind ganz zu.
+ *      Der Guard laeuft als `--import`-Einstieg im Serverkind
+ *      (test/real-browser-kiosk-egress-preload.js) und waehrend des Laufs auch
+ *      im Harness-Prozess (Fixture). Er ist eine ZUSAGE GEGEN VERSEHEN, keine
+ *      Sicherheitsgrenze gegen absichtlich boesartigen Code und kein
+ *      Netzwerk-Namensraum: ein Prozess, der `curl` startet oder rohe Sockets
+ *      baut, kaeme daran vorbei. Deshalb steht das auch in
+ *      docs/family/real-browser-kiosk.md.
  *
  * Kein Produktionsverhalten wird geaendert: die App liest weiterhin
  * `process.env`, sie bekommt hier nur nichts Echtes mehr.
@@ -167,18 +174,92 @@ export function buildBrowserEnv({ tmpDir }) {
   });
 }
 
+/** Der einzige erlaubte Name (RFC 6761, exakt - kein `*.localhost`). */
+const LOOPBACK_NAME = 'localhost';
+/** Feste Adresse, auf die `localhost` abgebildet wird - ohne Resolver. */
+export const LOOPBACK_ADDRESS = '127.0.0.1';
+
 /**
- * Ist das Ziel Loopback? `undefined`/leer heisst bei Node "localhost".
+ * Ordnet einen Host STRENG ein: `loopback`, `invalid` oder `external`.
+ *
+ * Der fruehere Leser nahm `127.\d{1,3}.\d{1,3}.\d{1,3}` und akzeptierte damit
+ * Oktette bis 999 (`127.0.0.999`). Das ging als "Loopback" durch und landete
+ * danach in `dns.lookup` - ein Wert, den kein Parser als Adresse liest, aber
+ * der Guard liess ihn bis zum Resolver laufen. Seither gilt:
+ *
+ *   - IPv4/IPv6 nur, wenn der STANDARD-Parser (`net.isIPv4`/`net.isIPv6`) sie
+ *     akzeptiert; Loopback ist `127.0.0.0/8`, `::1` und IPv4-gemapptes
+ *     `::ffff:127.x.y.z`. Alles andere ist `external`.
+ *   - `localhost` exakt (jede Schreibweise) ist Loopback und wird spaeter auf
+ *     `LOOPBACK_ADDRESS` abgebildet - ohne den Resolver zu fragen.
+ *   - Leerzeichen, Klammern halb, `127.1`, Hex-/Dezimalzahlen, `localhost.`,
+ *     `*.localhost`, `*.local` und alles, was wie eine Adresse aussieht, aber
+ *     kein gueltiges Literal ist, sind `invalid` - sie werden VOR DNS und
+ *     Socket abgewiesen, nicht normalisiert.
+ *
+ * `undefined`/`null`/`''` bleiben Loopback: das ist Nodes Vorgabe fuer
+ * "kein Host angegeben" (127.0.0.1), kein geratener Wert.
+ *
+ * @param {string|null|undefined} host
+ * @returns {'loopback'|'invalid'|'external'}
+ */
+export function classifyHost(host) {
+  if (host === undefined || host === null || host === '') return 'loopback';
+  if (typeof host !== 'string') return 'invalid';
+  // Leerzeichen sind Mehrdeutigkeit, keine Adresse: nicht trimmen, ablehnen.
+  if (host !== host.trim()) return 'invalid';
+  let value = host;
+  if (value.startsWith('[') || value.endsWith(']')) {
+    if (!(value.startsWith('[') && value.endsWith(']'))) return 'invalid';
+    value = value.slice(1, -1);
+  }
+  const lower = value.toLowerCase();
+  if (lower === LOOPBACK_NAME) return 'loopback';
+
+  // Adressliterale gehen durch den Standard-Parser, nie durch ein Regex.
+  if (net.isIPv4(value)) return value.startsWith('127.') ? 'loopback' : 'external';
+  if (net.isIPv6(value)) {
+    if (lower === '::1') return 'loopback';
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice('::ffff:'.length);
+      if (!net.isIPv4(mapped)) return 'invalid';
+      return mapped.startsWith('127.') ? 'loopback' : 'external';
+    }
+    return 'external';
+  }
+
+  // Sieht wie eine Adresse aus, ist aber keine: Oktette, Hex, nur Ziffern.
+  if (/^[0-9a-fx:.]+$/i.test(value)) return 'invalid';
+  // Lokal aufloesbare oder unvollstaendige Namen sind mehrdeutig.
+  if (lower.endsWith('.localhost') || lower.endsWith('.local') || lower.endsWith('.')) return 'invalid';
+  // Ein normaler DNS-Name bleibt ein Ziel ausserhalb - der Guard weist ihn ab.
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(value)) return 'invalid';
+  return 'external';
+}
+
+/**
+ * Ist das Ziel Loopback? Nur `classifyHost() === 'loopback'`; kein Trimmen,
+ * kein Teilstring, keine Oktett-Toleranz.
  * @param {string|null|undefined} host
  * @returns {boolean}
  */
 export function isLoopbackHost(host) {
-  if (host === undefined || host === null || String(host).trim() === '') return true;
-  const value = String(host).trim().replace(/^\[|\]$/g, '').toLowerCase();
-  if (value === 'localhost' || value.endsWith('.localhost')) return true;
-  if (value === '::1' || value === '0:0:0:0:0:0:0:1') return true;
-  if (value.startsWith('::ffff:')) return /^::ffff:127\./.test(value);
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(value);
+  return classifyHost(host) === 'loopback';
+}
+
+/**
+ * Wohin ein erlaubter Loopback-Name aufgeloest wird: `localhost` und die
+ * Node-Vorgabe `''` werden zu einer festen Adresse, damit weder `dns.lookup`
+ * noch ein Socket den Resolver braucht.
+ * @param {string|null|undefined} host
+ * @returns {string}
+ */
+export function loopbackLookupTarget(host) {
+  if (host === undefined || host === null || host === '') return LOOPBACK_ADDRESS;
+  let value = String(host);
+  if (value.startsWith('[') && value.endsWith(']')) value = value.slice(1, -1);
+  if (value.toLowerCase() === LOOPBACK_NAME) return LOOPBACK_ADDRESS;
+  return value;
 }
 
 /**
@@ -219,7 +300,9 @@ const PROJECT_HOSTS = new Set([
  * @returns {string} festes Etikett, nie der Host selbst
  */
 function destinationLabel(kind, host) {
-  const known = PROJECT_HOSTS.has(String(host).trim().replace(/^\[|\]$/g, '').toLowerCase());
+  const value = String(host);
+  if (classifyHost(value) === 'invalid') return `${kind}:invalid`;
+  const known = PROJECT_HOSTS.has(value.trim().replace(/^\[|\]$/g, '').toLowerCase());
   return `${kind}:${known ? 'project' : 'external'}`;
 }
 
@@ -227,7 +310,7 @@ function destinationLabel(kind, host) {
  * `net.connect()` reicht seine Argumente als VOR-verarbeitetes Array weiter
  * (`[options, callback, Symbol(normalizedArgs)]`), nicht als Objekt. Ohne das
  * Auspacken saehe der Guard `args[0] === Array` und hielte jedes Ziel fuer
- * `localhost` - genau so rutschte TEST-NET im ersten Anlauf durch.
+ * `localhost` - ein Ziel mit ungueltigen Oktetten rutschte so durch.
  * @param {unknown[]} args
  * @returns {unknown[]}
  */
@@ -337,7 +420,7 @@ export function installLoopbackOnlyGuard({ logPath = null } = {}) {
 
   /** @param {any} hostname @param {...any} rest @returns {any} */
   function guardedLookup(hostname, ...rest) {
-    if (!isLoopbackHost(String(hostname))) {
+    if (!isLoopbackHost(hostname)) {
       const error = deny(destinationLabel('dns', String(hostname)));
       const callback = rest.find((entry) => typeof entry === 'function');
       if (typeof callback === 'function') {
@@ -346,15 +429,16 @@ export function installLoopbackOnlyGuard({ logPath = null } = {}) {
       }
       throw error;
     }
-    return Reflect.apply(originalLookup, dns, [hostname, ...rest]);
+    // `localhost`/Vorgabe: feste Loopback-Adresse, kein Resolver.
+    return Reflect.apply(originalLookup, dns, [loopbackLookupTarget(hostname), ...rest]);
   }
 
   /** @param {any} hostname @param {...any} rest @returns {any} */
   function guardedPromisesLookup(hostname, ...rest) {
-    if (!isLoopbackHost(String(hostname))) {
+    if (!isLoopbackHost(hostname)) {
       return Promise.reject(deny(destinationLabel('dns', String(hostname))));
     }
-    return Reflect.apply(originalPromisesLookup, dns.promises, [hostname, ...rest]);
+    return Reflect.apply(originalPromisesLookup, dns.promises, [loopbackLookupTarget(hostname), ...rest]);
   }
 
   net.Socket.prototype.connect = /** @type {any} */ (guardedConnect);
@@ -362,10 +446,15 @@ export function installLoopbackOnlyGuard({ logPath = null } = {}) {
   dns.lookup = /** @type {any} */ (guardedLookup);
   dns.promises.lookup = /** @type {any} */ (guardedPromisesLookup);
 
+  // `dns.resolve*`/`reverse` laufen NICHT ueber net.Socket, sondern ueber
+  // c-ares mit eigenen UDP-Sockets. Ein Loopback-Patch auf `net` saehe sie
+  // nicht - deshalb wird hier JEDE Resolver-Abfrage abgewiesen, bevor sie
+  // hinausgeht. Der Kandidat braucht im Kiosk-Test keine Namensabfrage; wer
+  // eine ergaenzt, faellt sofort rot auf, statt still zu senden.
   const RESOLVE_METHODS = [
     'resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname',
     'resolveMx', 'resolveNaptr', 'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv',
-    'resolveTxt',
+    'resolveTxt', 'reverse',
   ];
   /** @type {Array<() => void>} */
   const restoreResolvers = [];
@@ -374,19 +463,16 @@ export function installLoopbackOnlyGuard({ logPath = null } = {}) {
       /** @type {Record<string, any>} */ (/** @type {unknown} */ (dns.promises))]) {
       const original = container[method];
       if (typeof original !== 'function') continue;
-      /** @param {any} hostname @param {...any} rest @returns {any} */
-      const patched = (hostname, ...rest) => {
+      /** @param {any} _hostname @param {...any} rest @returns {any} */
+      const patched = (_hostname, ...rest) => {
+        const error = deny('dns:query');
         const callback = rest.find((entry) => typeof entry === 'function');
-        if (!isLoopbackHost(String(hostname))) {
-          const error = deny(destinationLabel('dns', String(hostname)));
-          if (typeof callback === 'function') {
-            process.nextTick(() => callback(error));
-            return undefined;
-          }
-          if (container === dns.promises) return Promise.reject(error);
-          throw error;
+        if (typeof callback === 'function') {
+          process.nextTick(() => callback(error));
+          return undefined;
         }
-        return Reflect.apply(original, container, [hostname, ...rest]);
+        if (container === dns.promises) return Promise.reject(error);
+        throw error;
       };
       container[method] = patched;
       restoreResolvers.push(() => { container[method] = original; });
