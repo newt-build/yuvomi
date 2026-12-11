@@ -13,7 +13,7 @@ import { sendDocumentDeletionConflict } from '../services/document-deletion-lock
 import { assertDocumentLinkTargetsAvailable, documentViewer, sendDocumentLinkRefusal } from '../services/document-links.js';
 import { intentionsForTasks } from '../services/intentions.js';
 import { nextDueAfterCompletion } from '../services/recurrence.js';
-import { syncTaskRewards, seriesOfTask, kioskUndoCredit, reverseKioskCredit } from '../services/rewards.js';
+import { syncTaskRewards, seriesOfTask, openTaskPostings } from '../services/rewards.js';
 import {
   isRotationMode, pickRotationTarget, nextRotationEntry, setRotation, carryRotation,
   rotationPoolRows, mergeRotationPool,
@@ -526,6 +526,31 @@ function sameFieldValue(a, b) {
   return String(a ?? '') === String(b ?? '');
 }
 
+/**
+ * DIE ANZEIGE-ANTWORT AUF "DARF DIESES GERAET DIESE ZEILE ZURUECKNEHMEN?" -
+ * dieselben zwei Bedingungen wie der Gate: der BEWEIS (`kioskTickProof`, ueber
+ * `kioskUndoableTicks`) UND KEINE OFFENE POSTE (`openTaskPostings`, Review-NO-GO
+ * 2026-12-11). Eine Stelle fuer beide Listen (GET /tasks und GET /tasks/{id}),
+ * damit die Anzeige nichts anbietet, was die Route verweigert.
+ *
+ * @param {any} d
+ * @param {Array<number|string>} taskIds
+ * @param {number|null} displayUserId
+ * @returns {Map<number, boolean>}
+ */
+function undoableSubtasks(d, taskIds, displayUserId) {
+  const proof = kioskUndoableTicks(d, taskIds, displayUserId);
+  /** @type {Map<number, boolean>} */
+  const out = new Map();
+  for (const id of taskIds) {
+    const key = Number(id);
+    if (proof.get(key) !== true) { out.set(key, false); continue; }
+    const postings = openTaskPostings(d, key);
+    out.set(key, postings.ok && postings.open === 0);
+  }
+  return out;
+}
+
 function loadSubtasks(taskId, me, displayUserId = null) {
   // Eine Unteraufgabe trägt eine eigene Sichtbarkeit (POST nimmt das Feld
   // entgegen). Sie hing hier noch nie an der Regel: unter einer geteilten
@@ -550,7 +575,7 @@ function loadSubtasks(taskId, me, displayUserId = null) {
   `).all(taskId, { me }).map(addAssignedUsers);
   // DIESELBE REGEL WIE DER GATE DER RUECKNAHME (2026-12-11): die Anzeige malt
   // das Zuruecknehmen nur, wo `kioskTickProof()` es auch erlauben wuerde.
-  const undoable = kioskUndoableTicks(db.get(), rows.map((/** @type {any} */ row) => row.id), displayUserId);
+  const undoable = undoableSubtasks(db.get(), rows.map((/** @type {any} */ row) => row.id), displayUserId);
   for (const row of rows) row.done_undoable = undoable.get(Number(row.id)) === true;
   // Unteraufgaben sind Aufgaben und können Tags tragen - über den CalDAV-Spiegel
   // bekommen sie welche, ohne dass jemand sie hier vergibt. Ohne das Anhängen
@@ -1271,7 +1296,7 @@ router.get('/', (req, res) => {
     const displayUserId = isDisplayRequest(req) ? me : null;
     {
       const subs = /** @type {any[]} */ (rows.flatMap((/** @type {any} */ task) => (Array.isArray(task.subtasks) ? task.subtasks : [])));
-      const undoable = kioskUndoableTicks(db.get(), subs.map((/** @type {any} */ sub) => sub.id), displayUserId);
+      const undoable = undoableSubtasks(db.get(), subs.map((/** @type {any} */ sub) => sub.id), displayUserId);
       for (const sub of subs) sub.done_undoable = undoable.get(Number(sub.id)) === true;
     }
     // Ein Proposito haengt an der Wurzel der Wiederholungskette, also traegt
@@ -2305,13 +2330,17 @@ function displayStatusGate(req, prev, status, db) {
         // fehlende Zeile, veraltete Kennung, jemand hat neu abgehakt
         return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
       }
-      // DAS KREDIT GEHOERT DER POSTE, NICHT DER ZEILE (Entscheidung C). Genau
-      // die eine offene Poste, die DIESES Geraet fuer DIESE Person gebucht hat,
-      // darf zurueckgenommen werden. Alles andere wird verweigert, ohne zu
-      // schreiben und ohne globales Storno (reverseKioskCredit bucht auf die
-      // Kennung der Zeile, nie ueber die Aufgabe).
-      const credit = kioskUndoCredit(db, prev.id, actor.userId, req.authUserId || req.session.userId);
-      if (!credit.ok) {
+      // UND ES DARF UEBERHAUPT KEINE OFFENE POSTE GEBEN (Review-NO-GO
+      // 2026-12-11). Eine Ledger-Zeile laesst sich NICHT kausal an diese
+      // Spunta binden: nach einer CalDAV-Riapertura (die keine Punkte
+      // gegenbucht) und einer neuen Spunta ohne neue Gutschrift traegt die
+      // offene Poste der ALTEN Spunta noch dasselbe Geraet und denselben
+      // Empfaenger. Deshalb gibt es hier keinen Storno und keine Auswahl einer
+      // "richtigen" Poste, sondern einen Riegel: liegt irgendeine offene Poste
+      // auf der Aufgabe, bleibt der Haken stehen. Zeit, Betrag, Name, Aufgabe,
+      // Display und "ist die einzige" entscheiden nichts.
+      const postings = openTaskPostings(db, prev.id);
+      if (!postings.ok || postings.open > 0) {
         return { deny: { status: 409, body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
       }
     }
@@ -2337,11 +2366,11 @@ function displayStatusGate(req, prev, status, db) {
  * @param {any} req
  * @param {any} prev
  * @param {string} status
- * @param {{ displayReversal: boolean, displayDoneBy: number|null, displayRecordsProof: boolean, doneByUserId: any }} ctx
+ * @param {{ displayReversal: boolean, displayRecordsProof: boolean, doneByUserId: any }} ctx
  * @param {() => string|null} computeNextDueDate die Fälligkeit, IN der Transaktion gelesen
  * @returns {{ refusal: { status: number, body: any } } | { refusal?: undefined, pending: boolean, undone: number, spawned: boolean, nextDueDate: string|null }}
  */
-function writeStatusTransition(req, prev, status, { displayReversal, displayDoneBy, displayRecordsProof, doneByUserId }, computeNextDueDate) {
+function writeStatusTransition(req, prev, status, { displayReversal, displayRecordsProof, doneByUserId }, computeNextDueDate) {
   let pending = false;
   let undone = 0;
   let spawned = false;
@@ -2358,18 +2387,15 @@ function writeStatusTransition(req, prev, status, { displayReversal, displayDone
       syncHousekeepingPaymentStatus(db.get(), req.params.id, status);
       // Punkte-Gutschrift/Storno an den Aufgaben-Statuswechsel koppeln.
       //
-      // DIE KIOSK-RUECKNAHME BUCHT NICHT GLOBAL GEGEN. Der Haushaltsweg nimmt
-      // beim Verlassen von `done` ALLE offenen Netto-Staende der Aufgabe
-      // zurueck - richtig fuer den Haushalt, falsch fuer eine Spunta, die genau
-      // EINE Poste erzeugt hat (reverseKioskCredit bucht auf ihre Kennung).
+      // DIE KIOSK-RUECKNAHME BUCHT GAR NICHTS (Review-NO-GO 2026-12-11). Sie ist
+      // nur erlaubt, wenn auf der Aufgabe KEINE offene Poste liegt; dann gibt es
+      // auch nichts zu stornieren, und der Handler ruft `syncTaskRewards()`
+      // nicht: kein globales Storno, kein Storno per Kennung, keine Buchung.
+      // Die Kontrolle steht IN DIESER TRANSAKTION, direkt vor der Schreibung -
+      // Status und Beweiszeile gehen nur mit einem unveraenderten Ledger.
       if (displayReversal) {
-        const credit = reverseKioskCredit(db.get(), {
-          taskId: Number(req.params.id),
-          userId: Number(displayDoneBy),
-          displayUserId: actorId,
-          actingUserId: actorId,
-        });
-        if (!credit.ok) {
+        const postings = openTaskPostings(db.get(), Number(req.params.id));
+        if (!postings.ok || postings.open > 0) {
           refusal = {
             status: 409,
             body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' },
@@ -2515,23 +2541,24 @@ router.patch('/:id/status', (req, res) => {
     // inzwischen ein ANDERER als der genannte, ist die Antwort 409 statt einer
     // stillen Korrektur.
     if (displayReversal && prev.status !== 'done') {
-      // DER STAND IST ERREICHT - ABER NUR, WENN NICHTS MEHR ZU STORNEN IST
-      // (2026-12-11). Eine CalDAV-Riapertura sieht von hier aus genauso aus wie
-      // eine schon erfolgte Ruecknahme (offen, keine Beweiszeile) - nur liegt
-      // bei ihr die Gutschrift noch offen. Ein "schon erledigt" waere dort die
-      // falsche Auskunft: die Rechnung ist veraltet, und der Kredit bleibt.
+      // DER STAND IST ERREICHT - ABER NUR, WENN DIE AUFGABE KEINE OFFENE POSTE
+      // TRAEGT (2026-12-11). Eine CalDAV-Riapertura sieht von hier aus genauso
+      // aus wie eine schon erfolgte Ruecknahme (offen, keine Beweiszeile) -
+      // nur liegt bei ihr die Gutschrift noch offen. Ein "schon erledigt" waere
+      // dort die falsche Auskunft: die Rechnung ist veraltet, und der Kredit
+      // bleibt stehen.
       const rest = prev.status === req.body.previous_status
-        ? kioskUndoCredit(db.get(), Number(prev.id), Number(displayDoneBy), req.authUserId || req.session.userId)
+        ? openTaskPostings(db.get(), Number(prev.id))
         : null;
-      if (rest?.ok && rest.earnId == null) {
+      if (rest?.ok && rest.open === 0) {
         return res.json({
           data: { id: Number(req.params.id), status: prev.status, archived_at: prev.archived_at, next_due_date: null },
         });
       }
       // ZWEI GRUENDE, ZWEI SAETZE (die Stelle reicht keinen `reason` durch
-      // eine Variable - test:api haelt das): ein unlesbares Kreditbild ist
-      // etwas anderes als eine veraltete Rechnung.
-      if (rest && !rest.ok) {
+      // eine Variable - test:api haelt das): eine offene (oder unlesbare)
+      // Poste ist etwas anderes als eine veraltete Rechnung.
+      if (rest && (!rest.ok || rest.open > 0)) {
         return res.status(409).json({
           error: 'This row carries credit this tick did not create; it cannot be undone here.',
           code: 409,
@@ -2597,7 +2624,7 @@ router.patch('/:id/status', (req, res) => {
     // Statuswechsel und die Serien-Bewegung, die daraus folgt, sind eine Einheit
     // (siehe writeStatusTransition).
     const transition = writeStatusTransition(req, prev, status, {
-      displayReversal, displayDoneBy, displayRecordsProof, doneByUserId,
+      displayReversal, displayRecordsProof, doneByUserId,
     }, () => nextDueDateAfter(req, prev.id, prev.status, status));
     if (transition.refusal) {
       return res.status(transition.refusal.status).json(transition.refusal.body);

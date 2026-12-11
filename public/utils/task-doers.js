@@ -83,11 +83,13 @@ export function eligibleDisplayDoers(people, entry, parent = null) {
  * der SERVER die Zeile fuer ruecknehmbar erklaert.
  *
  * `done_undoable` ist die Abschrift des Gates, nicht eine zweite Regel: der
- * Server setzt es mit `kioskTickProof()` (die Zeile hat DIESES Geraet
- * geschrieben, benannte Person, Haken aus `open`). Ohne diese Angabe bleibt der
- * Ring ein Zustandszeichen - der Knopf boete sonst eine Handlung an, die die
- * Route mit 409 `display_undo_not_kiosk` abweist. `done_by_user_id` sagt
- * zusaetzlich, WEM angeboten wird (der Server prueft dieselbe Person).
+ * Server setzt es, wenn die Zeile DIESES Geraet geschrieben hat, ihr Haken aus
+ * `open` kam UND auf der Aufgabe keine offene Ledger-Poste liegt (der Kiosk
+ * storniert nichts, Review-NO-GO 2026-12-11). Ohne diese Angabe bleibt der Ring
+ * ein Zustandszeichen - der Knopf boete sonst eine Handlung an, die die Route
+ * mit 409 `display_undo_not_kiosk` oder `display_undo_mixed` abweist.
+ * `done_by_user_id` sagt zusaetzlich, WEM angeboten wird (der Server prueft
+ * dieselbe Person).
  * @param {any[]} people
  * @param {any} entry
  * @returns {any[]}

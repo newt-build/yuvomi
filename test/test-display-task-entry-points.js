@@ -1217,3 +1217,49 @@ test('ein abgelehntes Zuruecknehmen bringt die Spunta zurueck', async () => {
     state.tasks = vorher;
   }
 });
+
+test('das Zuruecknehmen schickt die Rechnung der Spunta mit, wenn die Zeile sie kennt', async () => {
+  // DIE RECHNUNG IST PFLICHT (400 `display_undo_receipt` auf dem Server). Der
+  // Client schickt sie, sobald die Zeile sie traegt (`done_completion_id` aus
+  // GET /tasks bzw. GET /tasks/{id}); ohne sie gaebe es keine Ruecknahme. Der
+  // Vorher-Stand geht ebenfalls mit - und zwar `open`, der einzige Stand, den
+  // eine Kiosk-Spunta belegt.
+  const doc = /** @type {any} */ (globalThis.document);
+  const card = doc.createElement('div');
+  card.className = 'task-card';
+  card.dataset.taskId = '7';
+  const item = doc.createElement('div');
+  item.className = 'subtask-item subtask-item--done';
+  item.dataset.subtaskId = '71';
+  const trigger = doc.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'subtask-item__checkbox check-ring check-ring--sm check-ring--done popover-menu__trigger';
+  item.appendChild(trigger);
+  card.querySelector = () => null;
+  item.closest = (/** @type {string} */ sel) => (sel === '.task-card' ? card : null);
+  item.querySelector = (/** @type {string} */ sel) => (sel === '.subtask-item__checkbox.popover-menu__trigger' ? trigger : null);
+  const clicked = { closest: (/** @type {string} */ sel) => (sel === '.subtask-item' ? item : null) };
+
+  const state = /** @type {any} */ (tasks.state);
+  const vorher = state.tasks;
+  state.tasks = [{
+    id: 7, subtask_total: 1, subtask_done: 1,
+    subtasks: [{ id: 71, title: 'Teller', status: 'done', done_by_user_id: 11, done_completion_id: 900, done_undoable: true }],
+  }];
+  /** @type {any[]} */
+  const calls = [];
+  globalAny.__apiStub = { patch: (/** @type {any} */ path, /** @type {any} */ body) => { calls.push({ path, body }); return Promise.resolve({ data: { id: 71, status: 'open' } }); } };
+  const vorherToast = globalAny.window.yuvomi.showToast;
+  globalAny.window.yuvomi.showToast = () => {};
+  try {
+    await tasks.undoSubtaskDone(null, 71, 11, clicked);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].body, {
+      status: 'open', previous_status: 'open', done_by_user_id: 11, previous_completion_id: 900,
+    }, 'Rechnung und Vorher-Stand reisen mit');
+  } finally {
+    delete globalAny.__apiStub;
+    globalAny.window.yuvomi.showToast = vorherToast;
+    state.tasks = vorher;
+  }
+});

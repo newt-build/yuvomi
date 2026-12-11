@@ -945,9 +945,9 @@ export const schemas = {
             // DIE ENTSCHEIDUNG DES SERVERS (2026-12-11), nicht eine zweite
             // Regel in der Anzeige: genau dann true, wenn DIESE Anfrage die
             // Spunta zuruecknehmen darf - die Zeile wurde von DIESEM Geraet
-            // fuer eine benannte Person geschrieben, und ihr Haken kam aus
-            // `open`. Ein Kredit, der inzwischen dazukam, kann die Ruecknahme
-            // trotzdem ablehnen (409 `display_undo_mixed`).
+            // fuer eine benannte Person geschrieben, ihr Haken kam aus `open`,
+            // und auf der Aufgabe liegt KEINE offene Ledger-Poste (der Kiosk
+            // storniert nichts). Der Gate prueft dieselben drei Bedingungen.
             done_undoable: { type: 'boolean' },
           },
         },

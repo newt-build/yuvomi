@@ -371,107 +371,49 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null) {
 }
 
 /**
- * DARF DER KIOSK DIESE SPUNTA ZURUECKNEHMEN, OHNE FREMDES KREDIT ZU TREFFEN?
- * (Entscheidung des Eigentuemers C; 2026-12-11 verschaerft, ohne Migration.)
+ * TRAEGT DIE AUFGABE OFFENE POSTEN? (2026-12-11, nach dem NO-GO der Review.)
  *
- * DIE FRAGE IST EINE DER POSTEN, NICHT DER PERSON. `reverseTaskEarnings()`
- * storniert je AUFGABE alle offenen Netto-Staende - der Empfaenger einer
- * Gutschrift ist nicht mehr aus der Zuweisung ableitbar. Fuer den Haushalt ist
- * das richtig (die Zeile ist wieder offen, also ist ihr Verdienst weg), fuer
- * das Kiosk waere es falsch: dort wird EINE Spunta zurueckgenommen, und jede
- * andere Poste auf derselben Zeile gehoert jemand anderem.
+ * DIE FRAGE IST NUR NOCH JA/NEIN, UND SIE ENTSCHEIDET UEBER EINEN RIFUEGEL, NICHT
+ * UEBER EINEN STORNO. Der fruehere Entwurf suchte die eine offene Poste, die
+ * "zu dieser Spunta" gehoert, und buchte sie gegen. Das war nicht belegbar: es
+ * gibt keine Spalte, die eine Ledger-Zeile an eine Erledigungszeile bindet, und
+ * `created_by`/`user_id` sind KEIN kausaler Bezug - nach einer CalDAV-Riapertura
+ * (die keine Punkte gegenbucht) und einer neuen Spunta ohne neue Gutschrift
+ * traegt die offene Poste der ALTEN Spunta noch dasselbe Geraet und denselben
+ * Empfaenger. Zeit, Betrag, Name, Aufgabe, Display und "ist die einzige" duerfen
+ * diese Luecke nicht fuellen (Mandat), also gibt es hier keinen Storno mehr:
  *
- * DIE VERBINDUNG ZWISCHEN SPUNTA UND POSTE IST DER SCHREIBER, SONST NICHTS.
- * Es gibt keine Spalte, die eine Gutschrift auf eine Erledigungszeile zeigt
- * (und eine neue waere eine Migration). Was es gibt, schreibt der Ledger seit
- * jeher selbst: `user_id` ist der Empfaenger, `created_by` ist, WER die Zeile
- * gebucht hat - bei einem Kiosk-Haken das GERAETEKONTO. Zusammen mit der
- * Kennung der Zeile (`id`, die frueher berechnete und weggeworfene `earnId`)
- * ist das die einzige belastbare Zuordnung. Sie kommt ohne den Zeitpunkt, ohne
- * den Betrag, ohne den Namen und ohne "ist die einzige/neueste Zeile" aus:
+ *   offene Poste irgendwo auf der Aufgabe  ->  der Kiosk nimmt NICHTS zurueck.
  *
- *   - GENAU EINE offene Poste auf der Zeile ueberhaupt,
- *   - sie ist eine Gutschrift (`earn`), positiv,
- *   - Empfaenger ist die benannte Person,
- *   - gebucht hat DIESES Geraet.
+ * "OFFEN" HEISST: eine Zeile mit `unit = 'points'` und dieser `task_id`, die
+ * nicht durch die Gegenbuchung einer anderen Zeile (`reverses_id`) geschlossen
+ * ist und selbst keine Gegenbuchung ist. Dazu zaehlen Gutschrift, Bonus,
+ * Korrektur, eine Gegenbuchung ohne `reverses_id` und alles, was sich nicht
+ * lesen laesst - der Aufrufer verweigert dann (`ok: false`, fail-closed). Eine
+ * bereits geschlossene Poste ist GESCHICHTE und blockiert nicht; sie wird aber
+ * auch nicht angefasst.
  *
- * Alles andere - eine zweite Poste, eine Gegenbuchung ohne reverses_id, eine
- * menschliche Gutschrift, ein Bonus, eine Korrektur, eine Gutschrift eines
- * anderen Geraets - verweigert (`mixed`). Ohne offene Poste gibt es nichts zu
- * stornieren: `earnId: null` (der schmale Weg, z. B. eine Unteraufgabe ohne
- * Punkte). FAIL-CLOSED: ein Fehler beim Lesen ist eine Verweigerung.
- *
- * DER VORHER-STAND der Spunta steht hier nicht zur Debatte: eine Zeile, die
- * diesen Test besteht, hat `kioskTickProof()` schon als Haken dieses Geraets
- * aus `open` ausgewiesen.
+ * `earnId` gibt es nicht mehr: der Kiosk bucht auf diesem Weg NICHTS.
  *
  * @param {any} d
  * @param {number|string} taskId
- * @param {number} userId        die benannte Person (Empfaenger)
- * @param {number} displayUserId das Geraetekonto, das gehandelt hat
- * @returns {{ ok: true, earnId: number|null, amount: number } | { ok: false, reason: 'mixed' }}
+ * @returns {{ ok: true, open: number } | { ok: false }}
  */
-export function kioskUndoCredit(d, taskId, userId, displayUserId) {
+export function openTaskPostings(d, taskId) {
   try {
-    /** @type {Array<{ id: number, user_id: number, delta: number, type: string, created_by: number|null, reverses_id: number|null }>} */
+    /** @type {Array<{ id: number, reverses_id: number|null }>} */
     const rows = d.prepare(`
-      SELECT id, user_id, delta, type, created_by, reverses_id
+      SELECT id, reverses_id
       FROM reward_ledger
       WHERE task_id = ? AND unit = 'points'
       ORDER BY id ASC
     `).all(taskId);
-    // Eine Gegenbuchung ZEIGT auf ihre Gutschrift (`reverses_id`): was
-    // referenziert ist, ist GESCHICHTE, kein offener Kredit.
-    const reversed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
-    const openRows = rows.filter((row) => row.reverses_id == null && !reversed.has(Number(row.id)));
-    // OHNE OFFENE POSTE GIBT ES NICHTS ZU STORNEN: der schmale Weg darf durch.
-    if (openRows.length === 0) return { ok: true, earnId: null, amount: 0 };
-    // MEHR ALS EINE OFFENE POSTE = NICHT MEHR ZUORDENBAR.
-    if (openRows.length !== 1) return { ok: false, reason: 'mixed' };
-    const [credit] = openRows;
-    if (String(credit.type) !== 'earn' || Number(credit.delta) <= 0) return { ok: false, reason: 'mixed' };
-    if (Number(credit.user_id) !== Number(userId)) return { ok: false, reason: 'mixed' };
-    if (credit.created_by == null || Number(credit.created_by) !== Number(displayUserId)) {
-      return { ok: false, reason: 'mixed' };
-    }
-    return { ok: true, earnId: Number(credit.id), amount: Number(credit.delta) };
+    const closed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
+    const open = rows.filter((row) => row.reverses_id == null && !closed.has(Number(row.id)));
+    return { ok: true, open: open.length };
   } catch {
-    return { ok: false, reason: 'mixed' };
+    return { ok: false };
   }
-}
-
-/**
- * GENAU DIESE POSTE ZURUECKNEHMEN (2026-12-11) - der Schreibweg zum Test oben.
- *
- * Der Aufrufer haelt die Transaktion, die auch Status und Beweiszeile schreibt;
- * gelesen wird darin NOCH EINMAL, damit die Zuordnung und die Gegenbuchung
- * nicht auseinanderfallen. Gebucht wird auf die KENNUNG der Zeile
- * (`reverses_id`), nie ueber die Aufgabe: eine zweite Gutschrift auf derselben
- * Zeile kann so nicht getroffen werden. Ist die Poste inzwischen zurueckgenommen
- * oder hat sich ihr Empfaenger/Betrag geaendert, wird verweigert.
- *
- * @param {any} d
- * @param {{ taskId: number|string, userId: number, displayUserId: number, actingUserId: number|null }} ctx
- * @returns {{ ok: true, earnId: number|null, amount: number } | { ok: false, reason: 'mixed' }}
- */
-export function reverseKioskCredit(d, { taskId, userId, displayUserId, actingUserId = null }) {
-  const credit = kioskUndoCredit(d, taskId, userId, displayUserId);
-  if (!credit.ok || credit.earnId == null) return credit;
-  const row = d.prepare(`
-    SELECT id, user_id, delta, reason
-      FROM reward_ledger
-     WHERE id = ? AND task_id = ? AND unit = 'points' AND type = 'earn'
-  `).get(credit.earnId, taskId);
-  if (!row || Number(row.user_id) !== Number(userId) || Number(row.delta) !== Number(credit.amount)) {
-    return { ok: false, reason: 'mixed' };
-  }
-  if (d.prepare('SELECT 1 FROM reward_ledger WHERE reverses_id = ?').get(row.id)) {
-    return { ok: false, reason: 'mixed' };
-  }
-  d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, reverses_id)
-    VALUES (?, ?, 'reversal', ?, ?, ?, ?)`)
-    .run(row.user_id, -Number(row.delta), row.reason ?? null, taskId, actingUserId || null, row.id);
-  return credit;
 }
 
 /**
