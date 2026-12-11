@@ -2338,9 +2338,10 @@ function displayStatusGate(req, prev, status, db) {
  * @param {any} prev
  * @param {string} status
  * @param {{ displayReversal: boolean, displayDoneBy: number|null, displayRecordsProof: boolean, doneByUserId: any }} ctx
+ * @param {() => string|null} computeNextDueDate die Fälligkeit, IN der Transaktion gelesen
  * @returns {{ refusal: { status: number, body: any } } | { refusal?: undefined, pending: boolean, undone: number, spawned: boolean, nextDueDate: string|null }}
  */
-function writeStatusTransition(req, prev, status, { displayReversal, displayDoneBy, displayRecordsProof, doneByUserId }) {
+function writeStatusTransition(req, prev, status, { displayReversal, displayDoneBy, displayRecordsProof, doneByUserId }, computeNextDueDate) {
   let pending = false;
   let undone = 0;
   let spawned = false;
@@ -2396,7 +2397,7 @@ function writeStatusTransition(req, prev, status, { displayReversal, displayDone
         spawned = spawnRecurrenceFollowup(db.get().prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id));
       }
       // Nach dem Spawn, in derselben Transaktion; die Regel steht im Helfer.
-      nextDueDate = nextDueDateAfter(req, prev.id, prev.status, status);
+      nextDueDate = computeNextDueDate();
     })();
   } catch (err) {
     if (err !== TRANSACTION_DENIED) throw err;
@@ -2597,7 +2598,7 @@ router.patch('/:id/status', (req, res) => {
     // (siehe writeStatusTransition).
     const transition = writeStatusTransition(req, prev, status, {
       displayReversal, displayDoneBy, displayRecordsProof, doneByUserId,
-    });
+    }, () => nextDueDateAfter(req, prev.id, prev.status, status));
     if (transition.refusal) {
       return res.status(transition.refusal.status).json(transition.refusal.body);
     }
