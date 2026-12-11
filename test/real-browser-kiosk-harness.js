@@ -365,6 +365,39 @@ async function readTaskSurface(page, taskId, subtaskId) {
   }, { parent: taskId, sub: subtaskId });
 }
 
+/**
+ * Wartet, bis der SERVER die Unteraufgabe so liest - nicht nur die Oberflaeche.
+ *
+ * `paintSubtaskDone()` in public/pages/tasks.js malt Haken und Zaehler im
+ * Moment des Tipps; das `PATCH /tasks/:id/status` ist zu diesem Zeitpunkt noch
+ * unterwegs. Der fruehere Read-back fragte die API direkt nach der
+ * DOM-Zusicherung und las in der CI (gemessen am 2026-12-11) `open`, obwohl
+ * die Zeile schon `done` aussah - ein Wettlauf, kein Fehler des Kandidaten.
+ * Gefragt wird deshalb derselbe Weg, den die Seite selbst liest: `fetch` im
+ * Browser, wiederholt bis die API den erwarteten Status nennt (kein fester
+ * Sleep, sondern der Server als Bedingung).
+ *
+ * @param {BrowserPage} page
+ * @param {number} taskId
+ * @param {number} subtaskId
+ * @param {'open'|'done'} expectedStatus
+ * @param {number} [timeoutMs]
+ */
+async function waitForSubtaskApiStatus(page, taskId, subtaskId, expectedStatus, timeoutMs = 20_000) {
+  await page.waitForFunction(
+    /** @param {{parent: number, sub: number, expected: string}} ids */
+    async ({ parent, sub, expected }) => {
+      const response = await fetch(`/api/v1/tasks/${parent}`, { headers: { Accept: 'application/json' } });
+      if (!response.ok) return false;
+      const body = await response.json();
+      const apiSub = (body?.data?.subtasks ?? []).find((/** @type {any} */ entry) => String(entry.id) === String(sub));
+      return apiSub?.status === expected;
+    },
+    { timeout: timeoutMs, polling: 100 },
+    { parent: taskId, sub: subtaskId, expected: expectedStatus },
+  );
+}
+
 /** @param {BrowserPage} page @param {Fixture} fixture */
 async function completeSubtask(page, { taskId, subtaskId, childId }) {
   await page.goto(`${new URL(page.url()).origin}/tasks`, { waitUntil: 'domcontentloaded' });
@@ -384,6 +417,9 @@ async function completeSubtask(page, { taskId, subtaskId, childId }) {
     const counter = document.querySelector(`.task-card[data-task-id="${parent}"] .subtask-toggle__count`);
     return Boolean(item?.classList.contains('subtask-item--done')) && counter?.textContent?.trim() === '1/1';
   }, { timeout: 20_000 }, { parent: taskId, sub: subtaskId });
+  // Erst der Server, dann der fertige Read-back: die Zeile war schon vorher
+  // "done", ohne dass die Schreibung angekommen war.
+  await waitForSubtaskApiStatus(page, taskId, subtaskId, 'done');
   return { shell, interaction: await readTaskSurface(page, taskId, subtaskId) };
 }
 
@@ -426,6 +462,8 @@ async function exerciseUndo(page, baseUrl, { taskId, subtaskId, childId }) {
       const counter = document.querySelector(`.task-card[data-task-id="${parent}"] .subtask-toggle__count`);
       return item !== null && !item.classList.contains('subtask-item--done') && counter?.textContent?.trim() === '0/1';
     }, { timeout: 20_000 }, { parent: taskId, sub: subtaskId });
+    // Dieselbe Vorsicht fuer den Rueckweg: der Haken faellt optisch sofort.
+    await waitForSubtaskApiStatus(page, taskId, subtaskId, 'open');
     const afterUndo = await readTaskSurface(page, taskId, subtaskId);
     undo.passed = afterUndo.apiStatus === 'open' && afterUndo.counter === '0/1' && !afterUndo.subtaskDoneClass;
     undo.detail = undo.passed
