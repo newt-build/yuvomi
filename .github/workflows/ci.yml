@@ -155,15 +155,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # DIE EINZIGE BROWSER-SUITE IN DER CI (Entscheidung vom 23.9.2026). Die uebrigen
-  # Browser-Suiten haengen an `test:document-guards` und laufen nur von Hand (rund
-  # 80 Minuten, docs/test-suites.md). test:fasting-browser lief genauso und war seit
+  # Gezielte echte Browser-Suiten in der CI. Die uebrigen Browser-Suiten haengen
+  # an `test:document-guards` und laufen nur von Hand (rund 80 Minuten,
+  # docs/test-suites.md). test:fasting-browser lief genauso und war seit
   # 05e6ef250 in 4 von 15 Journal-Tests rot, ohne dass es jemand sah. Sie braucht
-  # allein rund 7 Minuten und laeuft deshalb hier als eigener Job, parallel zu den
-  # Tests. Eine Node-Version reicht: die Suite misst das Dokument im Browser, nicht
+  # allein rund 7 Minuten; der Wegwerf-Kiosk-E2E kommt als kurzer Chromium-Lauf dazu.
+  # Eine Node-Version reicht: die Tests messen das Dokument und den App-Flow, nicht
   # die Laufzeit; 24.x ist die des Images. Chromium bringt `npm ci` mit (puppeteer,
-  # freigegeben unter `allowScripts` in package.json), der Harness startet es
-  # headless mit --no-sandbox (test/document-guards-harness.js).
+  # freigegeben unter `allowScripts` in package.json), beide laufen headless mit
+  # --no-sandbox und beruehren weder Produktion noch echte Geraete.
   fasting-browser:
     name: Fasting browser suite (Node.js 24.x)
     runs-on: ubuntu-latest
@@ -189,6 +189,12 @@ jobs:
 
       - name: Run the fasting browser suite
         run: npm run test:fasting-browser
+
+      # Der eigene Pretest baut den ausgelieferten Bundle-Build (nicht die
+      # preserveModules-Anordnung der fasting suite); Pairing/DB/Cookies werden
+      # in einem Loopback-Prozess erstellt und im finally weggeraeumt.
+      - name: Run the disposable real-browser kiosk test
+        run: npm run test:real-browser-kiosk
 
   # Restore-Drill (Phase 1b, Abschnitt B): jede Korpus-DB der Releases ueber den
   # echten Restore-Weg einspielen und auf den Kopf DIESES Stands migrieren - eine

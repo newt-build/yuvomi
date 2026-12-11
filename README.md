@@ -286,6 +286,7 @@ Yuvomi was renamed from **Oikos** to avoid a trademark conflict with an unrelate
 - **Sign-in for a whole household** - two-factor authentication, invite links, optional password reset by email and single sign-on with any OIDC provider; see [how safe access from outside is](#before-you-commit).
 - **Your language, detected automatically.** A separate household setting decides the language of entries Yuvomi creates itself, so an exported calendar speaks your household's language instead of English.
 - **Stack** - Node.js and Express with SQLite (SQLCipher), one container for Docker or Podman, a PWA on every phone.
+- **Real-browser kiosk check** - [`npm run test:real-browser-kiosk`](docs/family/real-browser-kiosk.md) starts a disposable, loopback-only test household, pairs Puppeteer/Chromium through the supported display flow, and saves only synthetic-data screenshots when requested. It is not a test of the paired M920Q.
 
 ---
 

@@ -38,6 +38,10 @@ coverage/
 # Local Docker volume
 data/
 
+# Wegwerf-Belege des echten Browser-Kiosk-Tests (npm run test:real-browser-kiosk).
+# Sie tragen nur erfundene Daten und werden nicht im Repo gebraucht.
+/.artifacts/
+
 # Personal local Docker overrides (container name/port remaps for parallel worktrees)
 docker-compose.override.yml
 

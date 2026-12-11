@@ -295,6 +295,7 @@
   "test-installer-i18n.js": "locale JSON and tools/installer/install.html",
   "test-instance-lock.js": "database files under the temp directory",
   "test-lint-baseline.js": ".oxlintrc.json, lint-baseline.json and a fixture project under the temp directory",
+  "test-real-browser-kiosk-isolation.js": "the spawned server's egress protocol file and /proc/<pid>/environ, not source text",
   "test-restore-drill.js": "corpus databases under the temp directory",
   "test-search-permissions.js": "locale JSON",
   "test-seed-demo-pdfs.js": "a key file under the temp directory; pdf.js is imported, not read",
