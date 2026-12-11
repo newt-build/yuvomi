@@ -2276,6 +2276,8 @@
         "familyRoleRelative": "Rokon",
         "familyRoleOther": "Családtag",
         "familyRoleAgent": "Ügynök",
+        "memberDisabledAgentLabel": "Letiltott ügynök előkészítése",
+        "memberAgentDisabledBadge": "Letiltott ügynök",
         "childStartHint": "Az új gyerekfiókok költségvetés, böjt és vételárak nélkül indulnak, a háztartási segítőt (bérek nélkül) és a hulladékot csak olvasásra látják, és amit mások a naptárban, a jegyzetekben és a leltárban létrehoztak, azt csak olvashatják - a feladatok sorrendjét is. Ezt később itt: „Szerepek és jogosultságok” módosíthatod. A ciklus is rejtve van; a gyerek saját beállításaiban jeleníthető meg.",
         "systemAdminLabel": "Rendszergazda",
         "systemAdminHint": "A rendszergazdák kezelhetik az alkalmazás beállításait, integrációit, API tokenjeit és családi fiókjait.",

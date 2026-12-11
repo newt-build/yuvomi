@@ -2166,6 +2166,8 @@
         "familyRoleRelative": "Akraba",
         "familyRoleOther": "Aile üyesi",
         "familyRoleAgent": "Ajan",
+        "memberDisabledAgentLabel": "Devre dışı ajan hazırla",
+        "memberAgentDisabledBadge": "Devre dışı ajan",
         "childStartHint": "Yeni çocuk hesapları Bütçe, oruç ve satın alma fiyatları olmadan başlar; ev yardımcısını (ücretler olmadan) ve atıkları yalnızca okuma amaçlı görür, başkalarının Takvim, Notlar ve Envanter'de oluşturduklarını - görev sıralaması gibi - yalnızca okuyabilir. Bunu sonradan “Roller ve izinler” bölümünden değiştirebilirsiniz. Döngü de gizlidir; çocuğun kişisel ayarlarından gösterilebilir.",
         "systemAdminLabel": "Sistem yöneticisi",
         "systemAdminHint": "Sistem yöneticileri ayarları, entegrasyonları, API tokenlarını ve aile hesaplarını yönetebilir.",

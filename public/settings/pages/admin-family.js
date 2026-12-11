@@ -11,7 +11,8 @@ import { prefersInkText } from '/utils/contrast.js';
 import { USER_COLORS, USER_COLOR_DEFAULT } from '/utils/color.js';
 import { colorPickerHtml, wireColorPicker } from '/utils/color-picker.js';
 import { sortMembers } from '/utils/member-order.js';
-import { HUMAN_FAMILY_ROLES, MEMBER_FAMILY_ROLES } from '/utils/agent-role.js';
+import { AGENT_FAMILY_ROLE, HUMAN_FAMILY_ROLES, MEMBER_FAMILY_ROLES } from '/utils/agent-role.js';
+import { syncDisabledAgentField, syncSsoOnlyField } from '/components/member-create-form.js';
 import { makeSortable } from '/utils/sortable.js';
 import { vibrate } from '/utils/ux.js';
 import { rowMenuHtml } from '/utils/row-action.js';
@@ -158,14 +159,20 @@ function memberHtml(u, currentUserId, { orderable = false, aligned = false } = {
   // Label ihrer Rolle statt einer Familienrolle (Audit A2-25e). Ein eigener
   // Schluessel: der Reiter im Modul nennt die Mehrzahl, der Ersatz fuer einen
   // fehlenden Namen ist kein Rollenname (#1723).
-  const familyRole = u.is_worker ? t('housekeeping.workerRole') : familyRoleLabel(u.family_role);
+  // EIN VORBEREITETER AGENT IST KEIN EHEMALIGER (Family #49): er wurde nie
+  // aktiv und wird im Verwaltungsblatt als «Agente disabilitato» gefuehrt,
+  // nicht mit dem Abzeichen eines ausgeschiedenen Familienmitglieds.
+  const agentDisabled = u.family_role === AGENT_FAMILY_ROLE && Boolean(u.deactivated_at);
+  const familyRole = u.is_worker
+    ? t('housekeeping.workerRole')
+    : (agentDisabled ? t('settings.memberAgentDisabledBadge') : familyRoleLabel(u.family_role));
   const systemRole = u.role === 'admin' ? ` · ${esc(t('settings.systemAdminBadge'))}` : '';
   // Ein ehemaliges Konto (#1381): die Zeile bleibt, damit sichtbar ist, wen
   // die Verwaltung deaktiviert hat - Eintraege nennen die Person weiter.
   // Bearbeiten laesst sich so ein Konto hier nicht mehr; entfernen schon, das
   // loescht es, sobald nichts Geteiltes mehr auf es zeigt.
   const former = Boolean(u.deactivated_at);
-  const formerBadge = former ? ` · ${esc(t('settings.memberFormerBadge'))}` : '';
+  const formerBadge = former && !agentDisabled ? ` · ${esc(t('settings.memberFormerBadge'))}` : '';
   // DER GEBURTSTAG STEHT NICHT IN DER ZEILE (R22, D13): er machte jede Zeile
   // dreizeilig (117px mobil) und kappte den Namen, obwohl er im Dialog und in
   // den Geburtstagen steht. Telefon und Adresse bleiben: sie sind das, woran
@@ -309,16 +316,22 @@ function addMemberFormHtml() {
               control: `<select class="form-input" id="new-family-role">${buildFamilyRoleOptions('other', MEMBER_FAMILY_ROLES)}</select>`,
               extra: childStartHintHtml('new-member-child-hint'),
             }),
+            switchRowHtml({
+              id: 'new-member-disabled-agent', label: t('settings.memberDisabledAgentLabel'),
+            }),
             formRowHtml({
               label: t('settings.memberPhoneLabel'), labelFor: 'new-member-phone', field: true,
+              attrs: { id: 'new-member-phone-group' },
               control: '<input class="form-input" type="tel" id="new-member-phone" maxlength="100" autocomplete="tel" />',
             }),
             formRowHtml({
               label: t('settings.memberEmailLabel'), labelFor: 'new-member-email', field: true,
+              attrs: { id: 'new-member-email-group' },
               control: '<input class="form-input" type="email" id="new-member-email" maxlength="200" autocomplete="email" />',
             }),
             formRowHtml({
               label: t('settings.memberBirthDateLabel'), labelFor: 'new-member-birth-date',
+              attrs: { id: 'new-member-birth-date-group' },
               description: t('settings.memberContactBirthdayHint'),
               control: '<yuvomi-datepicker type="date" id="new-member-birth-date"></yuvomi-datepicker>',
             }),
@@ -1245,33 +1258,6 @@ async function openEditMemberModal(member, currentUser, users, container) {
   });
 }
 
-/**
- * Haelt Passwortfeld und SSO-Umschalter im Neu-Formular im Einklang (#847).
- *
- * Vor allem `required`: ein ausgeblendetes Pflichtfeld laesst der Browser nicht
- * absenden und kann den Grund auch nicht anzeigen - das Formular waere ohne
- * sichtbare Ursache tot. Modul-Funktion und nicht lokal in `bindEvents`, weil
- * auch der Abbrechen-Weg das Formular zuruecksetzt und denselben Abgleich
- * braucht, dort aber weiter oben steht.
- *
- * @param {HTMLElement} container
- */
-function syncSsoOnlyField(container) {
-  const on = container.querySelector('#new-member-sso-only')?.checked === true;
-  const group = container.querySelector('#new-member-password-group');
-  const field = container.querySelector('#new-member-password');
-  if (group) group.hidden = on;
-  if (field) {
-    field.required = !on;
-    if (on) field.value = '';
-  }
-  // Ohne Passwort ist die E-Mail der einzige Weg, auf dem die erste
-  // SSO-Anmeldung dieses Konto findet - ein gleicher Benutzername verknuepft
-  // bewusst nicht. Der Server weist es sonst ab; das hier sagt es vorher.
-  const email = container.querySelector('#new-member-email');
-  if (email) email.required = on;
-}
-
 function openAddMemberModal(container, currentUser, users) {
   openModal({
     title: t('settings.newMemberTitle'),
@@ -1282,7 +1268,9 @@ function openAddMemberModal(container, currentUser, users) {
       const form = panel.querySelector('#add-member-form');
       form.querySelector('#new-member-sso-only')
         ?.addEventListener('change', () => syncSsoOnlyField(panel));
-      syncSsoOnlyField(panel);
+      form.querySelector('#new-member-disabled-agent')
+        ?.addEventListener('change', () => syncDisabledAgentField(panel));
+      syncDisabledAgentField(panel);
       bindChildStartHint(panel, 'new-family-role', 'new-member-child-hint');
       panel.querySelector('#cancel-add-member')?.addEventListener('click', () => closeModal());
 
@@ -1298,19 +1286,25 @@ function openAddMemberModal(container, currentUser, users) {
           return;
         }
 
+        const disabledAgent = panel.querySelector('#new-member-disabled-agent')?.checked === true;
         const ssoOnly = panel.querySelector('#new-member-sso-only')?.checked === true;
         const data = {
           username: panel.querySelector('#new-username').value.trim(),
           display_name: panel.querySelector('#new-display-name').value.trim(),
           // Beides zugleich weist der Server ab - er kann nicht raten, welches
-          // von beidem gemeint war.
-          ...(ssoOnly ? { sso_only: true } : { password: panel.querySelector('#new-member-password').value }),
+          // von beidem gemeint war. Der Agenten-Zweig hat gar keinen Zugang und
+          // schickt deshalb weder Passwort noch SSO noch Kontaktdaten.
+          ...(disabledAgent
+            ? { provision: 'disabled-agent' }
+            : (ssoOnly ? { sso_only: true } : { password: panel.querySelector('#new-member-password').value })),
           avatar_color: panel.querySelector('#new-avatar-color').value,
-          family_role: panel.querySelector('#new-family-role').value,
-          system_admin: panel.querySelector('#new-system-admin')?.checked === true,
-          phone: panel.querySelector('#new-member-phone')?.value.trim() || null,
-          email: panel.querySelector('#new-member-email')?.value.trim() || null,
-          birth_date: parseDateInput(birthDateRaw) || null,
+          family_role: disabledAgent ? 'agent' : panel.querySelector('#new-family-role').value,
+          ...(disabledAgent ? {} : {
+            system_admin: panel.querySelector('#new-system-admin')?.checked === true,
+            phone: panel.querySelector('#new-member-phone')?.value.trim() || null,
+            email: panel.querySelector('#new-member-email')?.value.trim() || null,
+            birth_date: parseDateInput(birthDateRaw) || null,
+          }),
         };
 
         const btn = panel.querySelector('[type=submit]');

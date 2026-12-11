@@ -2166,6 +2166,8 @@
         "familyRoleRelative": "亲属",
         "familyRoleOther": "家庭成员",
         "familyRoleAgent": "代理",
+        "memberDisabledAgentLabel": "准备已禁用的代理",
+        "memberAgentDisabledBadge": "已禁用的代理",
         "childStartHint": "新的儿童账户开始时没有预算、断食和购买价格，家政（不含工资）和垃圾只能查看，其他人在日历、笔记和物品中创建的内容以及任务排序也只能查看。之后可在“角色与权限”中更改。周期也会隐藏，可在孩子的个人设置中重新显示。",
         "systemAdminLabel": "系统管理员",
         "systemAdminHint": "系统管理员可以管理应用设置、集成、API 令牌和家庭账户。",

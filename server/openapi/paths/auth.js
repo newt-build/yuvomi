@@ -579,7 +579,8 @@ export function authPaths() {
       post: op({
         summary: 'Create user',
         tag: 'Auth',
-        description: 'A new account with `family_role: child` that is not an administrator starts with the child defaults as member overrides: `budget` none, `housekeeping` and `waste` read, the capabilities `health_use_fasting`, `housekeeping_view_amounts`, `calendar_edit_others`, `notes_edit_others`, `inventory_edit_others`, `inventory_view_prices` and `tasks_reorder_family` none - only where the role profile is not already stricter. Existing accounts and a later change of the family role keep their rights. `family_role: agent` creates a non-human identity (Family #49): it never grants admin and starts with no module access; `system_admin: true` together with it is refused (`agent_not_admin`).',
+        description: 'A new account with `family_role: child` that is not an administrator starts with the child defaults as member overrides: `budget` none, `housekeeping` and `waste` read, the capabilities `health_use_fasting`, `housekeeping_view_amounts`, `calendar_edit_others`, `notes_edit_others`, `inventory_edit_others`, `inventory_view_prices` and `tasks_reorder_family` none - only where the role profile is not already stricter. Existing accounts and a later change of the family role keep their rights. `family_role: agent` creates a non-human identity (Family #49): it never grants admin and starts with no module access; `system_admin: true` together with it is refused (`agent_not_admin`). '
+          + '`provision: disabled-agent` is the one explicit preparation path for a named non-human agent: it requires `family_role: agent`, rejects password, `sso_only`, email/phone/birthday and every administrator flag, stores an unusable credential placeholder and a deactivated state in one transaction, and creates no permission, contact, birthday, token or session. The account is visible only in user administration (the deactivated field set) and absent from every household list/picker; no activation or credential path is exposed here.',
         admin: true,
         stateChanging: true,
         requestBody: jsonBody('#/components/schemas/UserCreateRequest'),
@@ -836,6 +837,12 @@ const DEACTIVATED_SUBJECT = '`account_deactivated` (400, the chosen account is d
 const USERNAME_INVALID = '`members_username_invalid` (400, 3-64 letters, numbers, dots, hyphens or underscores)';
 const USERNAME_TAKEN = '`members_username_taken` (409, another account has this username)';
 const AGENT_NOT_ADMIN = '`agent_not_admin` (400, a non-human agent cannot be a system administrator)';
+const AGENT_PROVISION_REASONS = '`agent_provision_invalid` (400, an unknown provisioning mode), '
+  + '`agent_provision_role_required` (400, disabled-agent needs family_role agent), '
+  + '`agent_provision_privilege` (400, a provisioned agent cannot carry an administrator role), '
+  + '`agent_provision_credential` (400, no password or sso_only is accepted for a provisioned agent), '
+  + '`agent_provision_contact` (400, no email, phone or birthday is accepted for a provisioned agent), '
+  + '`agent_identity_conflict` (409, username or display name already names another account)';
 const SSO_ONLY_REASONS = '`members_sso_email_required` (400, an account without a password needs an email address), '
   + '`members_sso_email_ambiguous` (400, that email address already belongs to another member)';
 const CASE_REASONS = {
@@ -854,7 +861,7 @@ const CASE_REASONS = {
   '/api/v1/auth/setup': { post: '`setup_completed` (403, setup has already been completed)' },
   // #1909: was ein Admin beim Anlegen, Bearbeiten und Einladen eines Mitglieds erreicht.
   '/api/v1/auth/invites': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}` },
-  '/api/v1/auth/users': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}, ${AGENT_NOT_ADMIN}` },
+  '/api/v1/auth/users': { post: `${USERNAME_INVALID}, ${USERNAME_TAKEN}, ${SSO_ONLY_REASONS}, ${AGENT_NOT_ADMIN}, ${AGENT_PROVISION_REASONS}` },
   '/api/v1/auth/users/{id}': {
     patch: '`account_deactivated` (400, a deactivated account cannot become an administrator), '
       + '`members_member_not_found` (404, the member no longer exists), '

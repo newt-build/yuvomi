@@ -2276,6 +2276,8 @@
         "familyRoleRelative": "Họ hàng",
         "familyRoleOther": "Thành viên gia đình",
         "familyRoleAgent": "Tác nhân",
+        "memberDisabledAgentLabel": "Chuẩn bị tác nhân bị vô hiệu hóa",
+        "memberAgentDisabledBadge": "Tác nhân bị vô hiệu hóa",
         "childStartHint": "Tài khoản trẻ em mới bắt đầu không có Ngân sách, nhịn ăn và giá mua, chỉ xem Người giúp việc (không có tiền công) và Rác ở chế độ đọc, và chỉ đọc được những gì người khác tạo trong Lịch, Ghi chú và Kho đồ - cả thứ tự công việc. Bạn có thể đổi sau trong “Vai trò và quyền”. Chu kỳ cũng bị ẩn; có thể hiện lại trong cài đặt cá nhân của trẻ.",
         "systemAdminLabel": "Quản trị hệ thống",
         "systemAdminHint": "Quản trị hệ thống có thể quản lý cài đặt ứng dụng, tích hợp, mã API và tài khoản gia đình.",

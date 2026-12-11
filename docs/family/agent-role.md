@@ -44,6 +44,55 @@ Nur **ein Administrator** in der Benutzerverwaltung:
    Admin-Tokenweg ausstellen (oder die noetigen Modulrechte im Rollenprofil
    `agent`/als Mitglied-Override setzen).
 
+### Vorbereitung ohne Zugang (`provision: disabled-agent`)
+
+Fuer zwei getrennte, noch nicht aktive Agenten-Identitaeten gibt es einen
+ausdruecklichen Admin-Schritt im bestehenden Mitgliederweg; er ist kein
+Aktivierungs- und kein Credential-Weg:
+
+- In der Mitgliederverwaltung `Mitglied hinzufuegen` den Schalter
+  „Predisponi agente disabilitato" einschalten. Das Formular setzt die
+  Familienrolle auf „Agente", blendet Passwort, SSO, Telefon, E-Mail, Geburtstag
+  und Systemadmin aus und schickt `provision: "disabled-agent"`.
+- API-Aequivalent (nur mit einer Admin-Sitzung/Admin-Token):
+
+  ```http
+  POST /api/v1/auth/users
+  Content-Type: application/json
+
+  { "username": "leo", "display_name": "Leo",
+    "family_role": "agent", "provision": "disabled-agent" }
+  ```
+
+  und dasselbe mit einem zweiten, eindeutigen `username`/`display_name`.
+  Kein `password`, kein `sso_only`, keine E-Mail/Telefon/Geburtstag, kein
+  `system_admin`/`role`: der Server weist solche Kombinationen mit 400 ab.
+  Ein bereits verwendeter Benutzername oder Anzeigename (auch case-insensitiv
+  oder gekreuzt) endet mit 409; bestehende Konten werden nie umbenannt,
+  umgewidmet oder reaktiviert.
+
+Der Server schreibt `family_role='agent'`, `role='member'`, einen eigenen
+unbrauchbaren Platzhalter (`$agent$`, nicht `$oidc$` und nicht `$display$`) und
+deaktiviert die Zeile in **derselben Transaktion** ueber
+`deactivateAccount()`/`deactivate()` (`services/user-removal.js`). Es entstehen
+keine `access_permissions`, Kontakte, Geburtstage, Tokens, Sitzungen,
+Benachrichtigungen oder Runtime-Verknuepfungen. Die Zeile ist nur in der
+Admin-Benutzerverwaltung sichtbar (mit „Agente disabilitato") und bleibt aus
+jedem Haushaltsroster und Picker heraus. Ein Login per Passwort, SSO, Token,
+Einladung oder Session ist nicht moeglich; `canSignIn()` und
+`isActiveAccount()` blockieren die Zeile.
+
+**Aktivierung ist ausdruecklich nicht Teil dieses Schritts.** Es gibt keinen
+Password-Reset, keine Assertion, keine Credential-Verwaltung und keinen
+Reaktivierungsschalter. Ein spaeterer AG-52-/Release-Schritt muss eine eigene,
+explizit autorisierte Aktion dafuer entwerfen; bis dahin bleibt die Zeile
+deaktiviert. **Ruecknahme:** die Zeile einfach deaktiviert lassen (Default).
+Wer die Vorbereitung ganz verwerfen will, kann sie ueber den bestehenden
+`DELETE /api/v1/auth/users/:id` entfernen, solange noch keine geteilten Spuren
+daran haengen; danach deaktiviert DELETE nur noch, es loescht keinen Verlauf.
+Es gibt keine Migration, keine Schema-Aenderung und keinen Eingriff in die
+Reihenfolge von Logopedia (#2; 297 bleibt dort).
+
 Was **nicht** passiert und nicht als Nebenwirkung passieren darf:
 
 - keine automatische Token-Ausgabe, keine Einladung, kein Hermes-/Logopedia-Link

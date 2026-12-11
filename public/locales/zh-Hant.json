@@ -2166,6 +2166,8 @@
         "familyRoleRelative": "親屬",
         "familyRoleOther": "家庭成員",
         "familyRoleAgent": "代理程式",
+        "memberDisabledAgentLabel": "準備已停用的代理程式",
+        "memberAgentDisabledBadge": "已停用的代理程式",
         "childStartHint": "新的兒童帳戶開始時沒有預算、斷食和購買價格，家政（不含工資）和垃圾只能檢視，其他人在行事曆、筆記和物品中建立的內容以及任務排序也只能檢視。之後可在「角色與權限」中變更。週期也會隱藏，可在孩子的個人設定中重新顯示。",
         "systemAdminLabel": "系統管理員",
         "systemAdminHint": "系統管理員可以管理應用設定、整合、API 令牌和家庭帳戶。",
