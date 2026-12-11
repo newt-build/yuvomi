@@ -13,13 +13,16 @@ import { sendDocumentDeletionConflict } from '../services/document-deletion-lock
 import { assertDocumentLinkTargetsAvailable, documentViewer, sendDocumentLinkRefusal } from '../services/document-links.js';
 import { intentionsForTasks } from '../services/intentions.js';
 import { nextDueAfterCompletion } from '../services/recurrence.js';
-import { syncTaskRewards, seriesOfTask, undividedKioskCredit } from '../services/rewards.js';
+import { syncTaskRewards, seriesOfTask, kioskUndoCredit, reverseKioskCredit } from '../services/rewards.js';
 import {
   isRotationMode, pickRotationTarget, nextRotationEntry, setRotation, carryRotation,
   rotationPoolRows, mergeRotationPool,
 } from '../services/task-rotation.js';
 import { activeAccountSql } from '../services/account-state.js';
-import { completionFeed, seriesHistory, syncTaskCompletion } from '../services/task-completions.js';
+import {
+  completionFeed, seriesHistory, syncTaskCompletion,
+  displayTickKeepsProof, kioskTickProof, kioskUndoableTicks,
+} from '../services/task-completions.js';
 import { normalizeCategoryFilter, taskCategoryWhere, taskScopeNeedsToday, taskScopeWhere } from '../services/task-scope.js';
 import { normalizeVisibility, visibilityWhere } from '../services/visibility.js';
 import {
@@ -106,6 +109,14 @@ const router = express.Router();
 // --------------------------------------------------------
 
 const VALID_PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'];
+
+/**
+ * Eine Absage AUS einer Transaktion (2026-12-11): der Block hat schon alles
+ * zurueckgerollt, und die Route antwortet mit der fertigen Absage. Kein
+ * `throw` eines fachlichen Fehlers nach draussen, damit der 500-Zweig nicht
+ * eine Verweigerung verschluckt.
+ */
+const TRANSACTION_DENIED = Symbol('transaction denied');
 
 // Die drei Zustände, die eine Aufgabe im Lauf durchläuft. Mehr steht nicht im
 // Statusfeld.
@@ -515,7 +526,7 @@ function sameFieldValue(a, b) {
   return String(a ?? '') === String(b ?? '');
 }
 
-function loadSubtasks(taskId, me) {
+function loadSubtasks(taskId, me, displayUserId = null) {
   // Eine Unteraufgabe trägt eine eigene Sichtbarkeit (POST nimmt das Feld
   // entgegen). Sie hing hier noch nie an der Regel: unter einer geteilten
   // Elternaufgabe wurde eine private Unteraufgabe samt Titel ausgeliefert.
@@ -523,8 +534,11 @@ function loadSubtasks(taskId, me) {
   const rows = db.get().prepare(`
     SELECT t.*, u.display_name AS assigned_name, u.avatar_color AS assigned_color,
       ${personAvatarUrlSql('u')} AS assigned_avatar, ${ASSIGNED_USERS_SQL},
-      -- WER DIE ZEILE ABGEHAKT HAT (sola lettura): siehe GET /tasks.
-      (SELECT COALESCE(tc.done_by_user_id, tc.user_id) FROM task_completions tc
+      -- WER DIE ZEILE ABGEHAKT HAT und WELCHE Zeile das war (sola lettura):
+      -- siehe GET /tasks. Die ROHEN Spalten, nicht COALESCE(done_by, user_id):
+      -- user_id ist der SCHREIBER (beim Kiosk das Geraetekonto) und keine
+      -- Person, die man anbieten duerfte.
+      (SELECT tc.done_by_user_id FROM task_completions tc
         WHERE tc.task_id = t.id ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1) AS done_by_user_id,
       (SELECT tc.id FROM task_completions tc
         WHERE tc.task_id = t.id ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1) AS done_completion_id
@@ -534,6 +548,10 @@ function loadSubtasks(taskId, me) {
       AND ${visibilityWhere('t', 'task_assignments', 'task_id', '@me')}
     ORDER BY t.created_at ASC
   `).all(taskId, { me }).map(addAssignedUsers);
+  // DIESELBE REGEL WIE DER GATE DER RUECKNAHME (2026-12-11): die Anzeige malt
+  // das Zuruecknehmen nur, wo `kioskTickProof()` es auch erlauben wuerde.
+  const undoable = kioskUndoableTicks(db.get(), rows.map((/** @type {any} */ row) => row.id), displayUserId);
+  for (const row of rows) row.done_undoable = undoable.get(Number(row.id)) === true;
   // Unteraufgaben sind Aufgaben und können Tags tragen - über den CalDAV-Spiegel
   // bekommen sie welche, ohne dass jemand sie hier vergibt. Ohne das Anhängen
   // wären sie in der Antwort einfach nicht da, und ein PUT auf Basis dieser
@@ -1125,8 +1143,11 @@ router.get('/', (req, res) => {
            'id', s.id, 'title', s.title, 'status', s.status,
            -- WER DIE ZEILE ABGEHAKT HAT (sola lettura, 2026-12-09): der
            -- Kiosk bietet «Rimuovi la spunta» nur dieser Person an. Die Zeile
-           -- in task_completions ist der Beweis, den auch der Gate liest.
-           'done_by_user_id', (SELECT COALESCE(tc.done_by_user_id, tc.user_id)
+           -- in task_completions ist der Beweis, den auch der Gate liest -
+           -- user_id daneben ist der SCHREIBER und wird nicht als Person
+           -- ausgegeben. done_undoable setzt die Route darunter, mit
+           -- derselben Funktion wie der Gate.
+           'done_by_user_id', (SELECT tc.done_by_user_id
                                  FROM task_completions tc WHERE tc.task_id = s.id
                                 ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1),
            'done_completion_id', (SELECT tc.id FROM task_completions tc
@@ -1244,6 +1265,15 @@ router.get('/', (req, res) => {
     `;
 
     const rows = db.get().prepare(sql).all(...params).map(task => ({ ...task, subtasks: JSON.parse(task.subtasks || '[]') })).map(addAssignedUsers);
+    // `done_undoable` fuer jede Zeile, aus DERSELBEN Funktion, die der Gate der
+    // Ruecknahme liest. Ein Mensch bekommt ueberall `false`: zuruecknehmen kann
+    // nur ein gekoppeltes Geraet.
+    const displayUserId = isDisplayRequest(req) ? me : null;
+    {
+      const subs = /** @type {any[]} */ (rows.flatMap((/** @type {any} */ task) => (Array.isArray(task.subtasks) ? task.subtasks : [])));
+      const undoable = kioskUndoableTicks(db.get(), subs.map((/** @type {any} */ sub) => sub.id), displayUserId);
+      for (const sub of subs) sub.done_undoable = undoable.get(Number(sub.id)) === true;
+    }
     // Ein Proposito haengt an der Wurzel der Wiederholungskette, also traegt
     // auch die naechste Instanz denselben Hinweis. Nur wenn es welche gibt,
     // kostet die Zuordnung eine zusaetzliche Abfrage.
@@ -1276,7 +1306,7 @@ router.get('/:id', (req, res) => {
     if (!task) return res.status(404).json({ error: 'Task not found.', code: 404, reason: 'tasks_task_not_found' });
 
     addAssignedUsers(task);
-    task.subtasks = loadSubtasks(task.id, me);
+    task.subtasks = loadSubtasks(task.id, me, isDisplayRequest(req) ? me : null);
     const viewer = documentViewer(req);
     attachDocumentCounts([task], viewer);
     // Die verknüpften Dokumente beim Namen, nicht nur gezählt (#733). Die
@@ -1743,7 +1773,11 @@ router.put('/:id', (req, res) => {
     })();
 
     addAssignedUsers(updated);
-    updated.subtasks = loadSubtasks(updated.id, req.authUserId || req.session.userId);
+    updated.subtasks = loadSubtasks(
+      updated.id,
+      req.authUserId || req.session.userId,
+      isDisplayRequest(req) ? (req.authUserId || req.session.userId) : null,
+    );
     updated.next_due_date = nextDueDate;
 
     res.json({ data: updated });
@@ -2194,37 +2228,44 @@ function spawnRecurrenceFollowup(task) {
 
 /**
  * Was ein gekoppeltes Display auf dieser Route tun darf - EINE Stelle fuer
- * Abhaken und Zuruecknehmen (2026-12-09).
+ * Abhaken und Zuruecknehmen (2026-12-09, verschaerft 2026-12-11).
  *
  * Reihenfolge wie im Handler: Sichtbarkeit (404 wie eine Aufgabe, die es nicht
  * gibt) -> erlaubtes Ziel (403 `display_action`) -> benannte Person und ihre
- * Modulrechte (`displayActingPerson`) -> Zustaendigkeit (`displayAssigneeGate`).
- * Gibt entweder `{ deny }` (fertige Antwort) oder `{ doneBy, reversal }`.
+ * Modulrechte (`displayActingPerson`) -> Zustaendigkeit (`displayAssigneeGate`)
+ * -> BEWEIS -> KREDIT. Eine Absage laesst den Zustand unveraendert; jede
+ * Pruefung ist eine Verweigerung, kein Teil-Ja.
  *
- * ZURUECKNEHMEN ist NUR auf einer Unteraufgabe erlaubt und NUR mit dem
- * ausdruecklich genannten Vorher-Stand (`previous_status`, `open` oder
- * `in_progress`): am Kiosk wird ein Fehltipp korrigiert, keine Aufgabe und
- * keine Serie zurueckgedreht. Eine neue Spalte braucht das nicht - der Server
- * kennt den IST-Zustand `done` und prueft das Ziel.
+ * ZURUECKNEHMEN ist nur auf einer Unteraufgabe erlaubt, nur nach `open`, und
+ * nur mit der RECHNUNG der Spunta (`previous_completion_id`). Der Vorher-Stand
+ * `open` wird NICHT behauptet: eine Zeile, die `kioskTickProof()` besteht, ist
+ * ein Haken DIESES Geraets, und dieses Geraet legt die Zeile nur fuer
+ * `open` -> `done` an (`displayTickKeepsProof`). Ein Haken aus `in_progress`
+ * hat keine Zeile und ist damit nicht ruecknehmbar - er bleibt `done`.
+ * `previous_status: 'in_progress'` ist deshalb keine gueltige Ruecknahme,
+ * sondern eine Behauptung ohne Beweis (400).
  *
  * @param {any} req
  * @param {any} prev die Zeile vor diesem Wechsel (ganze Zeile)
  * @param {string} status das Ziel aus dem Rumpf
  * @param {any} db
- * @returns {{ deny?: { status: number, body: any }, doneBy?: number, reversal?: boolean }}
+ * @returns {{ deny?: { status: number, body: any }, doneBy?: number, reversal?: boolean, recordsProof?: boolean }}
  */
 function displayStatusGate(req, prev, status, db) {
   if (prev.visibility !== 'all') {
     return { deny: { status: 404, body: { error: 'Task not found.', code: 404, reason: 'tasks_task_not_found' } } };
   }
-  const reversal = status === 'open' || status === 'in_progress';
-  const previous = req.body.previous_status;
-  const undoAllowed = reversal && prev.parent_task_id != null && ['open', 'in_progress'].includes(previous);
+  const reversal = status === 'open';
+  const undoAllowed = reversal && prev.parent_task_id != null;
   if (status !== 'done' && !undoAllowed) {
     return { deny: { status: 403, body: { error: 'A paired display can only tick a task off.', code: 403, reason: 'display_action' } } };
   }
-  if (reversal && status !== previous) {
-    return { deny: { status: 400, body: { error: 'Undo status must match previous_status (open or in_progress).', code: 400, reason: 'display_undo_status' } } };
+  // DER VORHER-STAND IST KEINE WAHL (2026-12-11): der einzige Stand, den eine
+  // Kiosk-Spunta beweisen kann, ist `open`. Fehlt die Angabe oder nennt sie
+  // etwas anderes, gibt es keine Ruecknahme - statt still `open` zu setzen
+  // oder `in_progress` zu raten.
+  if (reversal && req.body.previous_status !== 'open') {
+    return { deny: { status: 400, body: { error: 'An undo restores the state the tick removed, and a tick made here is always a tick from open.', code: 400, reason: 'display_undo_status' } } };
   }
   const actor = displayActingPerson(req, req.body.done_by_user_id, 'tasks', { db });
   if (!actor.ok) {
@@ -2234,61 +2275,137 @@ function displayStatusGate(req, prev, status, db) {
   if (!gate.ok) {
     return { deny: { status: gate.status, body: { error: gate.error, code: gate.status, reason: gate.reason } } };
   }
-  // NUR WER GESPUNTET HAT, NIMMT ZURUECK (Review 2026-12-09). Die PROOF ist die
-  // Zeile in `task_completions`, die die Spunta seit heute auch fuer eine
-  // Unteraufgabe schreibt (sie steht in keinem Verlauf, sie ist der Beweis).
-  // `previous_status` ist nur die Absicht; die Zeile sagt, wer es war.
   if (reversal) {
-    // DIE RECHNUNG IST PFLICHT (Review 2026-12-09): ohne die Kennung der Spunta,
-    // die der Client gesehen hat, gibt es keine Ruecknahme «a memoria» - 400.
+    // DIE RECHNUNG IST PFLICHT: ohne die Kennung der Spunta, die der Client
+    // gesehen hat, gibt es keine Ruecknahme «a memoria» - 400.
     const namedRaw = req.body.previous_completion_id;
     const named = Number(namedRaw);
     if (namedRaw == null || namedRaw === '' || !Number.isInteger(named)) {
       return { deny: { status: 400, body: { error: 'An undo must name the completion it is undoing.', code: 400, reason: 'display_undo_receipt' } } };
     }
-    const last = /** @type {any} */ (db.prepare(`
-      SELECT id, done_by_user_id, completed_at, COALESCE(done_by_user_id, user_id) AS actor_id
-      FROM task_completions WHERE task_id = ?
-      ORDER BY completed_at DESC, id DESC LIMIT 1
-    `).get(prev.id));
     if (prev.status === 'done') {
-      if (!last) {
-        // Kein Beweis (nie eine Zeile geschrieben, z. B. eine alte Spunta vor
-        // dieser Aenderung): keine Ruecknahme auf Verdacht.
+      // DER BEWEIS: die Zeile, ihre Kennung, der Schreiber (dieses Geraet) und
+      // die benannte Person. `done_by_user_id` allein waere zu wenig - es steht
+      // genauso in einem Rumpf, den ein Mensch geschickt hat.
+      const proof = kioskTickProof(db, {
+        taskId: prev.id,
+        displayUserId: req.authUserId || req.session.userId,
+        personId: actor.userId,
+        receiptId: named,
+      });
+      if (!proof.ok && proof.reason === 'owner') {
+        return { deny: { status: 403, body: { error: 'Only the person this tick was made for can undo it here.', code: 403, reason: 'display_undo_owner' } } };
+      }
+      if (!proof.ok && proof.reason === 'not_kiosk') {
+        // Ein Haken eines Menschen oder des Syncs: hier ist NICHTS, was dieses
+        // Geraet beweisen koennte.
+        return { deny: { status: 409, body: { error: 'Only a tick made at this display for a named person can be undone here.', code: 409, reason: 'display_undo_not_kiosk' } } };
+      }
+      if (!proof.ok) {
+        // fehlende Zeile, veraltete Kennung, jemand hat neu abgehakt
         return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
       }
-      // Passt die genannte Kennung nicht zur letzten Spunta, ist die Ruecknahme
-      // VERALTET (jemand hat neu abgehakt) - 409, ohne Wirkung.
-      if (named !== Number(last.id)) {
-        return { deny: { status: 409, body: { error: 'The subtask changed before it could be restored.', code: 409, reason: 'display_undo_stale' } } };
-      }
-      // NUR EINE KIOSK-SPUNTA MIT BENANNTER PERSON (Review 2026-12-09): eine
-      // Spunta ohne `done_by` (Mensch, CalDAV-Sync) kann MEHRERE Zustaendige
-      // gutgeschrieben haben, und `reverseTaskEarnings` storniert je Aufgabe
-      // alle. Hier ist der Empfaenger genau die genannte Person - ein anderer
-      // Kredit kann nicht getroffen werden.
-      if (last.done_by_user_id == null) {
-        return { deny: { status: 409, body: { error: 'Only a tick made here for a named person can be undone here.', code: 409, reason: 'display_undo_not_kiosk' } } };
-      }
-      if (last.actor_id !== actor.userId) {
-        return { deny: { status: 403, body: { error: 'Only the person who ticked this subtask off can undo it here.', code: 403, reason: 'display_undo_owner' } } };
-      }
-      // DIE POSTEN GEOHEREN DER SPUNTA, NICHT DER ZEILE (Entscheidung C,
-      // 2026-12-09, ohne Migration). `reverseTaskEarnings` storniert je
-      // AUFGABE alle offenen Netto-Staende; auf dieser Zeile darf aber nur
-      // die eine Poste stehen, die DIESE Spunta erzeugt hat. Steht dort
-      // irgendetwas anderes - eine menschliche Spunta, die mehrere bezahlt
-      // hat, ein Rest aus einer CalDAV-Riapertura, eine alte Zeile ohne
-      // Attribution, ein Bonus -, wird verweigert: keine Schreibung, kein
-      // Storno. FAIL-CLOSED: laesst sich die Lage nicht sicher lesen, gilt
-      // dasselbe.
-      const credit = undividedKioskCredit(db, prev.id, actor.userId, last.completed_at ?? null);
+      // DAS KREDIT GEHOERT DER POSTE, NICHT DER ZEILE (Entscheidung C). Genau
+      // die eine offene Poste, die DIESES Geraet fuer DIESE Person gebucht hat,
+      // darf zurueckgenommen werden. Alles andere wird verweigert, ohne zu
+      // schreiben und ohne globales Storno (reverseKioskCredit bucht auf die
+      // Kennung der Zeile, nie ueber die Aufgabe).
+      const credit = kioskUndoCredit(db, prev.id, actor.userId, req.authUserId || req.session.userId);
       if (!credit.ok) {
-        return { deny: { status: 409, body: { error: 'This row carries credit that this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
+        return { deny: { status: 409, body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' } } };
       }
     }
   }
-  return { doneBy: actor.userId, reversal };
+  // EIN BEWEIS NUR FUER DEN DIREKTEN HAKEN AUS `open` (2026-12-11): die Zeile
+  // ist die Probe der Ruecknahme, und ihr Vorher-Stand ist nirgends sonst
+  // festgehalten. Fuer die AUFGABE (Verlauf) aendert sich nichts.
+  const recordsProof = displayTickKeepsProof({ parentTaskId: prev.parent_task_id, previousStatus: prev.status });
+  return { doneBy: actor.userId, reversal, recordsProof };
+}
+
+/**
+ * DER STATUSWECHSEL UND ALLES, WAS AN IHM HAENGT - EINE TRANSAKTION
+ * (2026-12-11 aus dem Handler gezogen: der Handler war zu lang geworden).
+ *
+ * Scheitert das Nachlegen oder das Zuruecknehmen der Folgeinstanz, darf die
+ * Aufgabe nicht trotzdem umgeschaltet zurueckbleiben. Der Outbound-Marker
+ * gehoert mit hinein: ohne Statuswechsel gibt es auch nichts zu pushen. Und
+ * fuer die Kiosk-Ruecknahme gilt dasselbe fuer den LEDGER: die eine Poste wird
+ * ueber ihre Kennung storniert, in DERSELBEN Transaktion wie Status und
+ * Beweiszeile - entweder alles oder nichts.
+ *
+ * @param {any} req
+ * @param {any} prev
+ * @param {string} status
+ * @param {{ displayReversal: boolean, displayDoneBy: number|null, displayRecordsProof: boolean, doneByUserId: any }} ctx
+ * @returns {{ refusal: { status: number, body: any } } | { refusal?: undefined, pending: boolean, undone: number, spawned: boolean, nextDueDate: string|null }}
+ */
+function writeStatusTransition(req, prev, status, { displayReversal, displayDoneBy, displayRecordsProof, doneByUserId }) {
+  let pending = false;
+  let undone = 0;
+  let spawned = false;
+  /** @type {string|null} */
+  let nextDueDate = null;
+  /** @type {{ status: number, body: any } | null} */
+  let refusal = null;
+  const actorId = req.authUserId || req.session.userId;
+  try {
+    db.get().transaction(() => {
+      db.get().prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, req.params.id);
+      pending = markTodoOutbound('tasks', prev, { ...prev, status });
+
+      syncHousekeepingPaymentStatus(db.get(), req.params.id, status);
+      // Punkte-Gutschrift/Storno an den Aufgaben-Statuswechsel koppeln.
+      //
+      // DIE KIOSK-RUECKNAHME BUCHT NICHT GLOBAL GEGEN. Der Haushaltsweg nimmt
+      // beim Verlassen von `done` ALLE offenen Netto-Staende der Aufgabe
+      // zurueck - richtig fuer den Haushalt, falsch fuer eine Spunta, die genau
+      // EINE Poste erzeugt hat (reverseKioskCredit bucht auf ihre Kennung).
+      if (displayReversal) {
+        const credit = reverseKioskCredit(db.get(), {
+          taskId: Number(req.params.id),
+          userId: Number(displayDoneBy),
+          displayUserId: actorId,
+          actingUserId: actorId,
+        });
+        if (!credit.ok) {
+          refusal = {
+            status: 409,
+            body: { error: 'This row carries credit this tick did not create; it cannot be undone here.', code: 409, reason: 'display_undo_mixed' },
+          };
+          throw TRANSACTION_DENIED;
+        }
+      } else {
+        syncTaskRewards(db.get(), Number(req.params.id), prev.status, status, actorId, /** @type {any} */ (doneByUserId));
+      }
+      // Der Verlauf hängt am selben Übergang (#791). Dieser Weg trägt ihn
+      // dreifach: Checkbox, Swipe und die Sammelaktion gehen alle hier durch.
+      // `record` ist fuer ein Geraet die Beweisregel (nur aus `open`), fuer
+      // Menschen unveraendert.
+      syncTaskCompletion(db.get(), Number(req.params.id), prev.status, status, actorId, /** @type {any} */ (doneByUserId), { record: displayRecordsProof });
+
+      // Zurückgenommenes Abhaken macht auch die Folgeinstanz rückgängig (#650).
+      // Sonst stünde die beim Erledigen erzeugte nächste Instanz neben der wieder
+      // geöffneten Aufgabe - die Serie sähe doppelt aus.
+      if (prev.status === 'done' && status !== 'done') {
+        undone = discardRecurrenceFollowup(Number(req.params.id));
+      }
+
+      // Wiederkehrende Aufgabe: nächste Instanz erstellen wenn erledigt
+      if (status === 'done' && prev.status !== 'done') {
+        spawned = spawnRecurrenceFollowup(db.get().prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id));
+      }
+      // Nach dem Spawn, in derselben Transaktion; die Regel steht im Helfer.
+      nextDueDate = nextDueDateAfter(req, prev.id, prev.status, status);
+    })();
+  } catch (err) {
+    if (err !== TRANSACTION_DENIED) throw err;
+    // Der Sentinelle folgt immer eine gesetzte Absage (sie wird unmittelbar
+    // davor zugewiesen); die Kontrolle ist fuer den Typ, nicht fuer den Fall.
+    const denied = /** @type {any} */ (refusal);
+    return { refusal: denied };
+  }
+  return { pending, undone, spawned, nextDueDate };
 }
 
 // --------------------------------------------------------
@@ -2377,15 +2494,17 @@ router.patch('/:id/status', (req, res) => {
     // blosse Kennung nachweisen, ohne sie je zu sehen. Jetzt beantwortet die
     // Route jede Nutzlast auf eine unsichtbare Aufgabe gleich, und zwar mit
     // derselben 404 wie fuer eine, die es nie gab.
-    let displayDoneBy = null;
+    let displayDoneBy = /** @type {number|null} */ (null);
     let displayReversal = false;
+    let displayRecordsProof = true;
     if (isDisplayRequest(req)) {
       const decision = displayStatusGate(req, prev, status, db.get());
       if (decision.deny) {
         return res.status(decision.deny.status).json(decision.deny.body);
       }
-      displayDoneBy = decision.doneBy;
+      displayDoneBy = decision.doneBy ?? null;
       displayReversal = decision.reversal === true;
+      displayRecordsProof = decision.recordsProof !== false;
     }
 
     // SCHON ZURUECKGENOMMEN IST KEIN ZWEITER VORGANG: ein zweiter Tipp auf eine
@@ -2395,9 +2514,27 @@ router.patch('/:id/status', (req, res) => {
     // inzwischen ein ANDERER als der genannte, ist die Antwort 409 statt einer
     // stillen Korrektur.
     if (displayReversal && prev.status !== 'done') {
-      if (prev.status === req.body.previous_status) {
+      // DER STAND IST ERREICHT - ABER NUR, WENN NICHTS MEHR ZU STORNEN IST
+      // (2026-12-11). Eine CalDAV-Riapertura sieht von hier aus genauso aus wie
+      // eine schon erfolgte Ruecknahme (offen, keine Beweiszeile) - nur liegt
+      // bei ihr die Gutschrift noch offen. Ein "schon erledigt" waere dort die
+      // falsche Auskunft: die Rechnung ist veraltet, und der Kredit bleibt.
+      const rest = prev.status === req.body.previous_status
+        ? kioskUndoCredit(db.get(), Number(prev.id), Number(displayDoneBy), req.authUserId || req.session.userId)
+        : null;
+      if (rest?.ok && rest.earnId == null) {
         return res.json({
           data: { id: Number(req.params.id), status: prev.status, archived_at: prev.archived_at, next_due_date: null },
+        });
+      }
+      // ZWEI GRUENDE, ZWEI SAETZE (die Stelle reicht keinen `reason` durch
+      // eine Variable - test:api haelt das): ein unlesbares Kreditbild ist
+      // etwas anderes als eine veraltete Rechnung.
+      if (rest && !rest.ok) {
+        return res.status(409).json({
+          error: 'This row carries credit this tick did not create; it cannot be undone here.',
+          code: 409,
+          reason: 'display_undo_mixed',
         });
       }
       return res.status(409).json({
@@ -2456,47 +2593,23 @@ router.patch('/:id/status', (req, res) => {
       });
     }
 
-    // Statuswechsel und die Serien-Bewegung, die daraus folgt, sind eine Einheit:
-    // scheitert das Nachlegen oder das Zurücknehmen der Folgeinstanz, darf die
-    // Aufgabe nicht trotzdem umgeschaltet zurückbleiben. Sonst endete die Serie
-    // still (kein Nachfolger) oder stünde doppelt da - genau die beiden Fehler,
-    // gegen die dieser Block gebaut ist. Der Outbound-Marker gehört mit hinein:
-    // ohne Statuswechsel gibt es auch nichts zu pushen.
-    let pending = false;
-    let undone  = 0;
-    let spawned = false;
-    let nextDueDate = null;
-    db.get().transaction(() => {
-      db.get().prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, req.params.id);
-      pending = markTodoOutbound('tasks', prev, { ...prev, status });
-
-      syncHousekeepingPaymentStatus(db.get(), req.params.id, status);
-      // Punkte-Gutschrift/Storno an den Aufgaben-Statuswechsel koppeln.
-      syncTaskRewards(db.get(), Number(req.params.id), prev.status, status, req.authUserId || req.session.userId, doneByUserId);
-      // Der Verlauf hängt am selben Übergang (#791). Dieser Weg trägt ihn
-      // dreifach: Checkbox, Swipe und die Sammelaktion gehen alle hier durch.
-      syncTaskCompletion(db.get(), Number(req.params.id), prev.status, status, req.authUserId || req.session.userId, doneByUserId);
-
-      // Zurückgenommenes Abhaken macht auch die Folgeinstanz rückgängig (#650).
-      // Sonst stünde die beim Erledigen erzeugte nächste Instanz neben der wieder
-      // geöffneten Aufgabe - die Serie sähe doppelt aus.
-      if (prev.status === 'done' && status !== 'done') {
-        undone = discardRecurrenceFollowup(Number(req.params.id));
-      }
-
-      // Wiederkehrende Aufgabe: nächste Instanz erstellen wenn erledigt
-      if (status === 'done' && prev.status !== 'done') {
-        spawned = spawnRecurrenceFollowup(db.get().prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id));
-      }
-      // Nach dem Spawn, in derselben Transaktion; die Regel steht im Helfer.
-      nextDueDate = nextDueDateAfter(req, prev.id, prev.status, status);
-    })();
+    // Statuswechsel und die Serien-Bewegung, die daraus folgt, sind eine Einheit
+    // (siehe writeStatusTransition).
+    const transition = writeStatusTransition(req, prev, status, {
+      displayReversal, displayDoneBy, displayRecordsProof, doneByUserId,
+    });
+    if (transition.refusal) {
+      return res.status(transition.refusal.status).json(transition.refusal.body);
+    }
+    const { pending, undone, spawned, nextDueDate } = transition;
 
     // DIE RECHNUNG DER SPUNTA (Review 2026-12-09): der Client haelt die Kennung
     // der Zeile, die dieser Wechsel geschrieben hat, und schickt sie beim
     // Zuruecknehmen zurueck - damit kann keine alte Ruecknahme eine neue Spunta
-    // treffen. Nur beim Uebergang nach `done` gibt es eine.
-    const receipt = status === 'done' && prev.status !== 'done'
+    // treffen. Nur beim Uebergang nach `done` gibt es eine - und nur, wenn
+    // dieser Uebergang einen Beweis hinterlaesst (aus `in_progress` nicht,
+    // siehe displayTickKeepsProof).
+    const receipt = status === 'done' && prev.status !== 'done' && displayRecordsProof
       ? /** @type {any} */ (db.get().prepare(`
           SELECT id FROM task_completions WHERE task_id = ?
           ORDER BY completed_at DESC, id DESC LIMIT 1

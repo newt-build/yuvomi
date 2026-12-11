@@ -399,6 +399,9 @@ function wireSubtaskUndoMenu(row, subtask, doers, ctx, ui = {}) {
  * @param {{setDone?: (done: boolean, restoreStatus?: string) => void}} [ui]
  */
 async function undoSingleSubtask(subtask, person, ctx, ui = {}) {
+  // `open` ist der Stand, den der Server fuer diese Zeile belegt: ein Haken
+  // eines Wandtabletts kommt aus `open` und nur dann hinterlaesst er einen
+  // Beweis (`done_undoable`). Eine andere Angabe weist der Gate mit 400 ab.
   ui.setDone?.(false, 'open');
   try {
     await api.patch(`/tasks/${subtask.id}/status`, {

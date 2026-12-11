@@ -40,7 +40,7 @@ const dbmod = await import('../server/db.js');
 const db = dbmod.get();
 const { upsertTask } = await import('../server/services/caldav-reminders-sync.js');
 const { parseVTODO } = await import('../server/services/ics-parser.js');
-const { completionFeed, syncTaskCompletion } = await import('../server/services/task-completions.js');
+const { completionFeed, syncTaskCompletion, kioskTickProof, kioskUndoableTicks } = await import('../server/services/task-completions.js');
 
 const ADMIN = Number(db.prepare(
   "INSERT INTO users (username, display_name, password_hash, role) VALUES ('admin','Admin','x','admin')",
@@ -48,6 +48,13 @@ const ADMIN = Number(db.prepare(
 const ACCOUNT = Number(db.prepare(
   "INSERT INTO caldav_accounts (name, caldav_url, username, password) VALUES ('Fake', 'https://dav.example/', 'u', 'p')",
 ).run().lastInsertRowid);
+// EIN GEKUPPELTES WANDTABLETT (2026-12-11): die Ruecknahme am Kiosk verlangt
+// einen SCHREIBER, der ein Display ist - ein Mensch mit derselben benannten
+// Person ist kein Beweis.
+const DAV_DISPLAY = Number(db.prepare(
+  "INSERT INTO users (username, display_name, password_hash, role) VALUES ('kueche','Kueche','x','member')",
+).run().lastInsertRowid);
+db.prepare('INSERT INTO display_accounts (user_id, created_by) VALUES (?, ?)').run(DAV_DISPLAY, ADMIN);
 
 function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = {}) {
   return [
@@ -302,7 +309,7 @@ test('voller Lauf: herausgeloest, aber in Yuvomi bearbeitet -> der Sync traegt n
   upsertTask(parseVTODO(davTodo('r-busy', { done: true }))[0], ACCOUNT, ADMIN, null, { completions: queued });
   db.prepare('UPDATE tasks SET parent_task_id = NULL WHERE id = ?').run(id);
   db.prepare("UPDATE tasks SET status = 'open', outbound_dirty = 1 WHERE id = ?").run(id);
-  remindersSync.applySyncedCompletions(db, queued, new Set([id]));
+  remindersSync.applySyncedCompletions(db, queued, new Map([[id, true]]));
   assert.equal(completionOf(id), undefined, 'die lokale Aenderung gewinnt bis zu ihrem Push');
   db.prepare("UPDATE tasks SET status = 'done', outbound_dirty = 0 WHERE id = ?").run(id);
 });
@@ -521,20 +528,58 @@ test('herausgeloest: genau EINE Zeile, mit dem COMPLETED der Erinnerung - auch n
 test('Kind zu Kind: die Zeile bleibt EIN Beweis und taucht in keinem Verlauf auf', async () => {
   // Zwei Eltern, das Kind wandert in einem Lauf von A nach B. Es bleibt eine
   // Unteraufgabe - also genau eine Zeile, und die gehoert keinem Verlauf.
+  // DER BEWEIS BLEIBT DABEI GUELTIG (2026-12-11): der Haken gehoert zu DIESER
+  // Zeile, und ein neuer Vater aendert daran nichts.
   davAny.putObject(LIST, 'a.ics', TODO('h-a'));
   davAny.putObject(LIST, 'b.ics', TODO('h-b'));
   davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-a' }));
   await remindersSync.sync();
   const id = mirroredId('h-m');
   assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-a'));
-  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', null, ADMIN);
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', DAV_DISPLAY, ADMIN);
   assert.equal(completionRows(id).length, 1);
+  const receipt = completionRows(id)[0].id;
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, true,
+    'Vorbedingung: der Kiosk-Beweis steht');
 
   davAny.putObject(LIST, 'm.ics', TODO('h-m', { parent: 'h-b', done: true, completed: '20261016T070000Z' }));
   await remindersSync.sync();
   assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-b'), 'jetzt unter dem anderen Vater');
   assert.equal(completionRows(id).length, 1, 'weiterhin genau eine Zeile');
   assert.equal(historyOf(id), undefined, 'und kein Verlaufseintrag');
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, true,
+    'Kind zu Kind: der Beweis ueberlebt den Umzug');
+});
+
+test('ein heruntergeordneter Haken wird KEIN Kiosk-Beweis (Absender entwertet)', async () => {
+  // DIE UMKEHRUNG IST DIE GEFAHR (2026-12-11): wurde die Zeile als AUFGABE
+  // abgehakt, kann dieser Haken aus `in_progress` gekommen sein - nirgends
+  // festgehalten. Als Unteraufgabe wuerde die Zeile aber wie ein Beweis
+  // aussehen. Deshalb entwertet die Normalisierung den Absender; die
+  // Ruecknahme am Kiosk findet danach nichts mehr.
+  davAny.putObject(LIST, 'w.ics', TODO('h-w'));
+  await remindersSync.sync();
+  const id = mirroredId('h-w');
+  /** @type {any} */ (syncTaskCompletion)(db, id, 'open', 'done', DAV_DISPLAY, ADMIN);
+  const receipt = completionRows(id)[0].id;
+  // Als AUFGABE traegt die Zeile den Absender (Verlauf) - zuruecknehmbar ist sie
+  // trotzdem nicht: der Kiosk korrigiert Schritte, keine Aufgaben.
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN }).ok, false,
+    'eine Aufgabe ist kein Kiosk-Beweis');
+  assert.equal(kioskUndoableTicks(db, [id], DAV_DISPLAY).get(Number(id)), false,
+    'und die Anzeige bietet es nicht an');
+
+  davAny.putObject(LIST, 'w.ics', TODO('h-w', { done: true, parent: 'h-parent', completed: '20261017T081500Z' }));
+  await remindersSync.sync();
+  assert.equal(/** @type {any} */ (taskOf(id)).parent_task_id, mirroredId('h-parent'), 'jetzt ein Schritt');
+  const row = completionRows(id)[0];
+  assert.equal(row.user_id, null, 'kein Absender aus der Aufgaben-Zeit');
+  assert.equal(row.done_by_user_id, null, 'und keine Person');
+  assert.equal(row.source, 'caldav');
+  assert.equal(kioskTickProof(db, { taskId: id, displayUserId: DAV_DISPLAY, personId: ADMIN, receiptId: receipt }).ok, false,
+    'der Beweis ist entwertet');
+  assert.equal(kioskUndoableTicks(db, [id], DAV_DISPLAY).get(Number(id)), false,
+    'und die Anzeige bietet nichts an');
 });
 
 test('zurueck zum Schritt: die erledigte Zeile bleibt als Beweis stehen (nicht geloescht)', async () => {

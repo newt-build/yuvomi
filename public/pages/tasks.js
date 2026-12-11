@@ -6193,13 +6193,15 @@ async function completeTaskFor(container, taskId, userId) {
  * die Person wie beim grossen Haken.
  */
 /**
- * Die Spunta einer Unteraufgabe am Tablet zuruecknehmen (2026-12-09).
+ * Die Spunta einer Unteraufgabe am Tablet zuruecknehmen (2026-12-09,
+ * verschaerft 2026-12-11).
  *
- * Der Stand, auf den die Zeile zurueckgeht, ist `open`: der Client weiss nicht
- * mehr, ob sie vor dem Haken `open` oder `in_progress` war (das steht in keiner
- * Spalte, und eine neue Spalte waere eine Migration). `open` ist die Wahrheit,
- * die die Liste danach zeigt - und der Server nimmt genau `open`/`in_progress`
- * an, alles andere weist er ab.
+ * Der Stand, auf den die Zeile zurueckgeht, ist `open` - und diesmal ist das
+ * keine Annahme der Anzeige: der Server legt die Beweiszeile nur fuer einen
+ * Haken aus `open` an, und er nimmt genau diesen Stand an. Der Ring bietet die
+ * Handlung ohnehin nur an, wenn er `done_undoable` traegt (dieselbe Entscheidung,
+ * die der Gate liest); `previous_status` ist deshalb die Wiederholung des
+ * belegten Ziels, keine Behauptung ueber die Vergangenheit.
  *
  * Sonst dieselbe Bauart wie completeSubtaskFor(): sofort malen, Trigger
  * disarmieren, per ID deduplizieren, bei einer Absage zuruecknehmen.
@@ -6226,12 +6228,12 @@ async function undoSubtaskDone(container, subtaskId, userId, clicked = null) {
     trigger.removeAttribute('popovertarget');
   }
   try {
-    // DER VORHER-STAND GEHT MIT (2026-12-09): der Server hat keine Spalte
-    // dafuer und prueft, dass der Wert einer der beiden erlaubten ist. Der
-    // Client kennt ihn nicht mehr und nennt darum `open` - die Wahrheit, die
-    // die Liste danach ohnehin zeigt. DIE KENNUNG DER SPUNTA ebenfalls: sie
-    // ist die Probe, dass die Ruecknahme nicht veraltet ist (jemand hat neu
-    // abgehakt) - der Server antwortet sonst 409 statt still zu schreiben.
+    // DER VORHER-STAND GEHT MIT (2026-12-09): `open` ist der Stand, den der
+    // Beweis dieser Zeile belegt (ein Haken dieses Geraets kam aus `open`), und
+    // der Server weist jede andere Angabe mit 400 ab. DIE KENNUNG DER SPUNTA
+    // ebenfalls: sie ist die Probe, dass die Ruecknahme nicht veraltet ist
+    // (jemand hat neu abgehakt) - der Server antwortet sonst 409 statt still
+    // zu schreiben.
     const getickt = subtaskEntry(subtaskId);
     await api.patch(`/tasks/${subtaskId}/status`, {
       status: 'open',

@@ -78,21 +78,25 @@ export function eligibleDisplayDoers(people, entry, parent = null) {
 }
 
 /**
- * Wen das Geraet fuer das ZURUECKNEHMEN anbieten darf (2026-12-09): nur die
- * Person, die die Zeile abgehakt hat. Sie steht als `done_by_user_id` an der
- * Zeile (gelesen aus der Spunta-Zeile), und der Server prueft dieselbe Zeile
- * im Gate (`display_undo_owner`) - die Anzeige ist die Abschrift davon, keine
- * zweite Regel. Leer heisst: kein Zuruecknehmen anbieten (unbekannter oder am
- * Geraet nicht waehlbarer Absender).
+ * Wen das Geraet fuer das ZURUECKNEHMEN anbieten darf (2026-12-09, verschaerft
+ * 2026-12-11): nur die Person, fuer die die Zeile abgehakt wurde, und nur wenn
+ * der SERVER die Zeile fuer ruecknehmbar erklaert.
+ *
+ * `done_undoable` ist die Abschrift des Gates, nicht eine zweite Regel: der
+ * Server setzt es mit `kioskTickProof()` (die Zeile hat DIESES Geraet
+ * geschrieben, benannte Person, Haken aus `open`). Ohne diese Angabe bleibt der
+ * Ring ein Zustandszeichen - der Knopf boete sonst eine Handlung an, die die
+ * Route mit 409 `display_undo_not_kiosk` abweist. `done_by_user_id` sagt
+ * zusaetzlich, WEM angeboten wird (der Server prueft dieselbe Person).
  * @param {any[]} people
  * @param {any} entry
  * @returns {any[]}
  */
 export function eligibleDisplayUndoers(people, entry) {
   const actor = tickedBy(entry);
-  // OHNE RECHNUNG KEINE RUECKNAHME (Review 2026-12-09): die Kennung der Spunta
-  // ist Pflicht, sonst antwortet der Server 400. Was der Knopf nicht belegen
-  // kann, bietet er nicht an.
+  // OHNE RECHNUNG KEINE RUECKNAHME: die Kennung der Spunta ist Pflicht, sonst
+  // antwortet der Server 400. Was der Knopf nicht belegen kann, bietet er nicht an.
   if (actor == null || entry?.done_completion_id == null) return [];
+  if (entry?.done_undoable !== true) return [];
   return (people ?? []).filter((/** @type {any} */ person) => person && Number(person.id) === actor);
 }

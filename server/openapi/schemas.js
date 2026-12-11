@@ -942,6 +942,13 @@ export const schemas = {
             // Ruecknahme. Beide leer, solange die Zeile offen ist.
             done_by_user_id: { type: ['integer', 'null'] },
             done_completion_id: { type: ['integer', 'null'] },
+            // DIE ENTSCHEIDUNG DES SERVERS (2026-12-11), nicht eine zweite
+            // Regel in der Anzeige: genau dann true, wenn DIESE Anfrage die
+            // Spunta zuruecknehmen darf - die Zeile wurde von DIESEM Geraet
+            // fuer eine benannte Person geschrieben, und ihr Haken kam aus
+            // `open`. Ein Kredit, der inzwischen dazukam, kann die Ruecknahme
+            // trotzdem ablehnen (409 `display_undo_mixed`).
+            done_undoable: { type: 'boolean' },
           },
         },
         // Die Zeile im DETAIL (`GET /tasks/{id}`) ist ein eigener Vertrag: sie
@@ -956,6 +963,7 @@ export const schemas = {
               properties: {
                 done_by_user_id: { type: ['integer', 'null'] },
                 done_completion_id: { type: ['integer', 'null'] },
+                done_undoable: { type: 'boolean' },
               },
             },
           ],

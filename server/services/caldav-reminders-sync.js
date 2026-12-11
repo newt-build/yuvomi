@@ -494,7 +494,7 @@ function upsertTask(todo, accountId, createdBy, objectUrl = null, { completions 
  * wartenden Push.
  *
  * @param {Map|Array} pending       je Aufgabe der gesehene Stand aus upsertTask
- * @param {Set<number>} [reparented] Aufgaben, deren parent_task_id der Lauf geändert hat
+ * @param {Map<number, boolean>} [reparented] je Aufgabe, ob sie vorher eine Unteraufgabe war
  */
 function applySyncedCompletions(d, pending, reparented = null) {
   // Der Lauf führt eine Map je Aufgabe, der Einzelaufruf eine Liste.
@@ -520,6 +520,7 @@ function applySyncedCompletions(d, pending, reparented = null) {
         // der Erinnerung) bei einer Aufgabe, hoechstens eine Zeile.
         normalizeCompletionForHierarchy(d, taskId, {
           parentTaskId: row.parent_task_id,
+          wasSubtask: reparented?.get(taskId) ?? (row.parent_task_id != null),
           done: newStatus === 'done',
           completedAt,
         });
@@ -535,6 +536,7 @@ function applySyncedCompletions(d, pending, reparented = null) {
         if (row) {
           normalizeCompletionForHierarchy(d, taskId, {
             parentTaskId: row.parent_task_id,
+            wasSubtask: reparented?.get(taskId) ?? (row.parent_task_id != null),
             done: newStatus === 'done',
             completedAt,
           });
@@ -567,14 +569,16 @@ function pastOrNull(iso) {
  * gehängt statt fallen gelassen - flach unter dem falschen Kopf ist immer noch
  * eine Hierarchie, gar keine wäre der gemeldete Zustand.
  *
- * Liefert die Aufgaben, deren `parent_task_id` sich dabei geändert hat: für
- * sie stimmt der Erledigungseintrag womöglich nicht mehr (#2078,
- * applySyncedCompletions). Der Lauf ruft das in einer eigenen Transaktion,
- * damit ein Fehler mitten in der Schleife keine halbe Hierarchie hinterlässt,
- * zu der die gemeldete Menge nicht passt.
+ * Liefert je Aufgabe, deren `parent_task_id` sich dabei geändert hat, ob sie
+ * VORHER eine Unteraufgabe war (Map<number, boolean>): für sie stimmt der
+ * Erledigungseintrag womöglich nicht mehr (#2078, applySyncedCompletions), und
+ * `normalizeCompletionForHierarchy` braucht die Richtung des Wechsels. Der Lauf
+ * ruft das in einer eigenen Transaktion, damit ein Fehler mitten in der
+ * Schleife keine halbe Hierarchie hinterlässt, zu der die gemeldete Menge
+ * nicht passt.
  *
  * @param {Map<string, {taskId: number, parentUid: string|null, childUids: string[]}>} seen
- * @returns {Set<number>}
+ * @returns {Map<number, boolean>} je geaenderter Aufgabe, ob sie vorher eine Unteraufgabe war
  */
 function applyTaskRelations(seen) {
   const idByUid = new Map([...seen].map(([uid, entry]) => [uid, entry.taskId]));
@@ -613,15 +617,23 @@ function applyTaskRelations(seen) {
     UPDATE tasks SET parent_task_id = ?
      WHERE id = ? AND parent_task_id IS NOT ? AND COALESCE(outbound_dirty, 0) = 0
   `);
-  const changed = new Set();
+  const readParent = db.get().prepare('SELECT parent_task_id FROM tasks WHERE id = ?');
+  // JE AUFGABE, WAS SIE VORHER WAR (2026-12-11): `normalizeCompletionForHierarchy`
+  // muss wissen, ob die Zeile ein VERLAUFSEINTRAG (Aufgabe) oder ein BEWEIS
+  // (Unteraufgabe) war. Eine untergeordnete AUFGABE wird entwertet, ein
+  // verschobenes KIND behaelt seinen Beweis - beides ueber das neue
+  // `parent_task_id` allein nicht entscheidbar.
+  /** @type {Map<number, boolean>} */
+  const changed = new Map();
   for (const [uid, entry] of seen) {
     // Eine Aufgabe eines anderen Kontos (#1906) ist hier nur Elternteil.
     if (entry.foreign) continue;
     const rootUid = parentUidOf.has(uid) ? rootOf(uid) : null;
     const parentId = rootUid ? idByUid.get(rootUid) ?? null : null;
+    const wasSubtask = readParent.get(entry.taskId)?.parent_task_id != null;
     // Auch der NULL-Fall muss geschrieben werden: wer auf dem Server aus der
     // Unterliste gezogen wurde, ist sonst in Yuvomi für immer ein Kind.
-    if (update.run(parentId, entry.taskId, parentId).changes > 0) changed.add(Number(entry.taskId));
+    if (update.run(parentId, entry.taskId, parentId).changes > 0) changed.set(Number(entry.taskId), wasSubtask);
   }
   return changed;
 }
@@ -1114,7 +1126,7 @@ async function runSync({ createClient: makeClient } = {}) {
       // eine Nebenwirkung auf einem zurueckgerollten Stand gibt es nicht.
       try {
         withDeferredObservers(() => db.get().transaction(() => {
-          const reparented = taskRelations.size > 0 ? applyTaskRelations(taskRelations) : new Set();
+          const reparented = taskRelations.size > 0 ? applyTaskRelations(taskRelations) : new Map();
           applySyncedCompletions(db.get(), completionTransitions, reparented);
         })());
       } catch (err) {

@@ -129,6 +129,13 @@ function notifyObserver(d, taskId, userIds) {
   catch { /* a streak bookkeeping failure must not undo the task itself */ }
 }
 
+/**
+ * @param {any} d
+ * @param {any} taskId
+ * @param {any} actingUserId
+ * @param {any} [doneByUserId]
+ * @param {{ source?: string|null, completedAt?: string|null }} [opts]
+ */
 export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, { source = null, completedAt = null } = {}) {
   const task = d.prepare('SELECT id, parent_task_id, recurrence_origin_id FROM tasks WHERE id = ?').get(taskId);
   if (!task) return;
@@ -167,6 +174,122 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
 }
 
 /**
+ * SCHREIBT EIN KIOSK-HAKEN AN DIESER ZEILE EINEN BEWEIS? (2026-12-11)
+ *
+ * DIE ZEILE IST NUR DANN EINE RUECKNAHME WERT, wenn der Haken direkt aus `open`
+ * kam. Fuer eine UNTERAUFGABE laesst sich das spaeter nicht mehr feststellen:
+ * `tasks` kennt keine Statusgeschichte, und `task_completions` hat keine Spalte
+ * fuer den Vorher-Stand (eine Migration ist ausgeschlossen). Der Haken selbst
+ * weiss es aber - er hat die Zeile eben gelesen. Deshalb schreibt ein Geraet
+ * den Beweis NUR fuer `open` -> `done`; aus `in_progress` bleibt die Zeile
+ * ohne Beweis, und die Ruecknahme findet dort nichts, was sie behaupten
+ * koennte. Der Haken selbst funktioniert unveraendert.
+ *
+ * EINE REGEL FUER SCHREIBER UND LESER: `kioskTickProof()` liest genau diese
+ * Zeile, und `normalizeCompletionForHierarchy()` entwertet sie, sobald die
+ * Zeile die Bedeutung wechselt.
+ *
+ * @param {{ parentTaskId: number|null, previousStatus: string }} ctx
+ * @returns {boolean}
+ */
+export function displayTickKeepsProof({ parentTaskId, previousStatus }) {
+  return parentTaskId == null || previousStatus === 'open';
+}
+
+/**
+ * DIE LETZTE ZEILE EINER AUFGABE - der Beweis, auf den sich alles stuetzt.
+ * @param {any} d
+ * @param {number|string} taskId
+ */
+function lastCompletionRow(d, taskId) {
+  return d.prepare(`
+    SELECT tc.id, tc.user_id, tc.done_by_user_id, tc.completed_at, tc.source,
+           t.parent_task_id
+      FROM task_completions tc JOIN tasks t ON t.id = tc.task_id
+     WHERE tc.task_id = ?
+     ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1
+  `).get(taskId);
+}
+
+/**
+ * DER BEWEIS EINER SPUNTA, DIE DIESES GERAET GESETZT HAT (2026-12-11).
+ *
+ * EIN KRITERIUM, STAERKER ALS `done_by_user_id IS NOT NULL`. Die benannte
+ * Person sagt nur, FUER WEN gehandelt wurde - sie kann genauso gut in einem
+ * Rumpf stehen, den ein Mensch geschickt hat. Wer die Zeile GESCHRIEBEN hat,
+ * steht in `task_completions.user_id`: bei einem gekoppelten Geraet ist das
+ * das Geraetekonto, bei einem Menschen dessen eigenes. Verlangt werden
+ * deshalb BEIDE: die Zeile nennt eine Person, und geschrieben hat sie DIESES
+ * Geraet (und das Konto ist wirklich ein Display). Der Vorher-Stand ist damit
+ * `open` - nicht weil er irgendwo steht, sondern weil der Schreiber die Zeile
+ * nur fuer diesen Uebergang angelegt hat (`displayTickKeepsProof`).
+ *
+ * Die Ruecknahme ist der EINZIGE Leser, der hier `ok` braucht; die Listen
+ * fragen dieselbe Funktion fuer `done_undoable`, damit Anzeige und Route nicht
+ * auseinanderlaufen.
+ *
+ * @param {any} d
+ * @param {{ taskId: number|string, displayUserId: number|null, isDisplay?: boolean|null, personId?: number|null, receiptId?: number|null }} ctx
+ * @returns {{ ok: true, id: number, personId: number, completedAt: string|null } | { ok: false, reason: string }}
+ */
+export function kioskTickProof(d, { taskId, displayUserId, isDisplay = null, personId = null, receiptId = null }) {
+  const row = lastCompletionRow(d, taskId);
+  const account = isDisplay == null
+    ? (displayUserId == null ? null : d.prepare('SELECT 1 FROM display_accounts WHERE user_id = ?').get(displayUserId))
+    : (isDisplay ? 1 : null);
+  return tickProofVerdict(row, { displayUserId, isDisplay: !!account, personId, receiptId });
+}
+
+/**
+ * Die Auswertung selbst - eine Stelle, zwei Aufrufer (Einzelbeweis und Liste).
+ * @param {any} row
+ * @param {{ displayUserId: number|null, isDisplay: boolean, personId?: number|null, receiptId?: number|null }} ctx
+ * @returns {{ ok: true, id: number, personId: number, completedAt: string|null } | { ok: false, reason: 'missing'|'stale'|'not_kiosk'|'not_step'|'owner' }}
+ */
+function tickProofVerdict(row, { displayUserId, isDisplay, personId = null, receiptId = null }) {
+  if (!row) return { ok: false, reason: 'missing' };
+  // NUR EIN SCHRITT ist zuruecknehmbar: bei einer AUFGABE ist der Haken ein
+  // Verlaufseintrag, und ihr Vorher-Stand ist nirgends festgehalten.
+  if (row.parent_task_id == null) return { ok: false, reason: 'not_step' };
+  if (receiptId != null && Number(receiptId) !== Number(row.id)) return { ok: false, reason: 'stale' };
+  // Ein Eintrag des Syncs traegt seine Herkunft und keinen Absender; er ist
+  // kein Haken dieses Geraets.
+  if (row.source != null) return { ok: false, reason: 'not_kiosk' };
+  if (displayUserId == null || row.user_id == null || Number(row.user_id) !== Number(displayUserId)) {
+    return { ok: false, reason: 'not_kiosk' };
+  }
+  if (!isDisplay) return { ok: false, reason: 'not_kiosk' };
+  if (row.done_by_user_id == null) return { ok: false, reason: 'not_kiosk' };
+  if (personId != null && Number(row.done_by_user_id) !== Number(personId)) return { ok: false, reason: 'owner' };
+  return { ok: true, id: Number(row.id), personId: Number(row.done_by_user_id), completedAt: row.completed_at ?? null };
+}
+
+/**
+ * DASSELBE FUER EINE LISTE: welche erledigten Zeilen dieses Geraet zuruecknehmen
+ * darf (`done_undoable` in GET /tasks und GET /tasks/{id}).
+ *
+ * EINE Abfrage fuer das Geraetekonto, eine je Zeile. Die Antwort ist genau
+ * das, was der Gate der Ruecknahme prueft - die Anzeige ist die Abschrift, keine
+ * zweite Regel.
+ *
+ * @param {any} d
+ * @param {Array<number|string>} taskIds
+ * @param {number|null} displayUserId
+ * @returns {Map<number, boolean>}
+ */
+export function kioskUndoableTicks(d, taskIds, displayUserId) {
+  /** @type {Map<number, boolean>} */
+  const out = new Map();
+  const ids = [...new Set((taskIds || []).map(Number).filter(Number.isSafeInteger))];
+  if (!ids.length || displayUserId == null) return out;
+  const isDisplay = !!d.prepare('SELECT 1 FROM display_accounts WHERE user_id = ?').get(displayUserId);
+  for (const id of ids) {
+    out.set(id, tickProofVerdict(lastCompletionRow(d, id), { displayUserId, isDisplay }).ok);
+  }
+  return out;
+}
+
+/**
  * DIE ZEILE NACH EINEM HIERARCHIE-WECHSEL (2026-12-09).
  *
  * Wird eine Aufgabe CalDAV-bedingt verschoben, aendert sich, WAS ihre Zeile
@@ -179,11 +302,20 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
  *
  * Der Aufrufer haelt die Transaktion (applySyncedCompletions).
  *
+ * `wasSubtask` sagt, was die Zeile VOR dem Wechsel bedeutete. Es ist nicht
+ * dieselbe Frage wie "ist sie jetzt eine Unteraufgabe": eine AUFGABE, die
+ * untergeordnet wird, traegt einen VERLAUFSEINTRAG mit Absender, der als
+ * Beweis einer Unteraufgabe gelesen wuerde - und ihr Haken kann aus einem
+ * `in_progress` gekommen sein, das keine Spur hat. Ein solcher Eintrag wird
+ * beim Unterordnen deshalb ENTWERTET (Absender weg), statt ihn umzudeuten.
+ * Kind -> anderes Kind behaelt seinen Beweis: der Haken gehoerte zu dieser
+ * Zeile und bleibt derselbe.
+ *
  * @param {object} d
  * @param {number|string} taskId
- * @param {{ parentTaskId: number|null, done: boolean, completedAt?: string|null, source?: string }} ctx
+ * @param {{ parentTaskId: number|null, done: boolean, wasSubtask?: boolean, completedAt?: string|null, source?: string }} ctx
  */
-export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done, completedAt = null, source = 'caldav' }) {
+export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done, wasSubtask = true, completedAt = null, source = 'caldav' }) {
   const db = /** @type {any} */ (d);
   if (!done) {
     // Wer nicht mehr erledigt ist, hat weder Beweis noch Verlauf.
@@ -201,7 +333,15 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
     // sie angelegt (2026-12-09): eine erledigte Zeile ohne Beweis waere am
     // Kiosk nicht zuruecknehmbar, und "erledigt ohne Beweis" ist genau der
     // Zustand, den die Ruecknahme nicht mehr aufloesen koennte.
-    if (!keep) recordCompletion(d, taskId, null, null, /** @type {any} */ ({ source, completedAt }));
+    if (!keep) { recordCompletion(d, taskId, null, null, /** @type {any} */ ({ source, completedAt })); return; }
+    if (!wasSubtask) {
+      // HERUNTERGEORDNET: der Verlaufseintrag der AUFGABE wird nicht zum
+      // Beweis einer Unteraufgabe. Sein Absender wird entwertet - die Ruecknahme
+      // verlangt einen Haken, der nachweislich aus `open` kam, und das ist bei
+      // einem Aufgaben-Haken nirgends festgehalten.
+      db.prepare('UPDATE task_completions SET user_id = NULL, done_by_user_id = NULL, source = ?, completed_at = COALESCE(?, completed_at) WHERE id = ?')
+        .run(source, completedAt, keep.id);
+    }
     return;
   }
   if (!completedAt) {
@@ -267,11 +407,23 @@ export function revokeCompletion(d, taskId) {
  * die er geht, und die Zuständigen als Empfänger wären eine eigene
  * Entscheidung. Der Ledger (syncTaskRewards) bleibt deshalb bei den beiden
  * Routen, an denen jemand abhakt.
+ *
+ * `opts.record === false` schreibt KEINEN Beweis (siehe displayTickKeepsProof);
+ * `source`/`completedAt` reicht der CalDAV-Sync durch.
+ *
+ * @param {{ record?: boolean, source?: string|null, completedAt?: string|null }} [opts]
  */
 export function syncTaskCompletion(d, taskId, oldStatus, newStatus, actingUserId, doneByUserId = null, opts = {}) {
   const wasDone = oldStatus === 'done';
   const isDone = newStatus === 'done';
-  if (isDone && !wasDone) recordCompletion(d, taskId, actingUserId, doneByUserId, opts);
+  // `record: false` schreibt KEINEN Beweis, nimmt aber weiterhin einen zurueck:
+  // ein Geraet, das aus `in_progress` abhakt, hinterlaesst keine Zeile, aus der
+  // eine Ruecknahme den Vorher-Stand ableiten koennte (`displayTickKeepsProof`).
+  if (isDone && !wasDone) {
+    if (opts.record !== false) {
+      recordCompletion(d, taskId, actingUserId, doneByUserId, { source: opts.source ?? null, completedAt: opts.completedAt ?? null });
+    }
+  }
   else if (wasDone && !isDone) revokeCompletion(d, taskId);
 }
 

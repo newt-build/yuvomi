@@ -8,7 +8,9 @@
  *          - ohne benannte Person geht nichts;
  *          - benannt werden koennen nur Haushaltsmitglieder (#1207);
  *          - die GEWAEHLTE Person muss das Modul selbst schreiben duerfen;
- *          - nur der Uebergang nach 'done', kein Zuruecknehmen, kein Ablegen;
+ *          - nur der Uebergang nach 'done' (und, seit 2026-12-11, die Ruecknahme
+ *            eines Hakens, den DIESES Geraet aus `open` gesetzt hat - mit
+ *            Rechnung, mit genau einer Poste, sonst fail-closed), kein Ablegen;
  *          - nur haushaltssichtbare Aufgaben, und die Absage darauf ist 404;
  *          - jede andere Schreibroute der beiden Module bleibt zu.
  *
@@ -490,7 +492,7 @@ test('das Tablett hakt eine Unteraufgabe fuer die zugewiesene Person ab, die Pun
   const done = await display('PATCH', `/tasks/${parent}/status`, { status: 'done', done_by_user_id: LEA });
   assert.equal(done.status, 200);
   const ledger = db.prepare('SELECT user_id, delta FROM reward_ledger WHERE task_id = ?').all(parent);
-  assert.deepEqual(ledger.map((row) => [row.user_id, row.delta]), [[LEA, 10]]);
+  assert.deepEqual(ledger.map((/** @type {any} */ row) => [row.user_id, row.delta]), [[LEA, 10]]);
 });
 
 test('das Tablett hakt eine zugewiesene Aufgabe NICHT fuer eine andere Person ab', async () => {
@@ -562,14 +564,17 @@ test('das Tablet nimmt eine Unteraufgabe zurueck - mit dem genannten Vorher-Stan
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(parent).status, 'open',
     'der Vater bleibt offen');
 
-  // (b) zurueck nach `in_progress`
+  // (b) `in_progress` ist KEIN belegbarer Vorher-Stand: der Haken eines
+  // Geraets aus `in_progress` hinterlaesst keinen Beweis, und eine Ruecknahme,
+  // die ihn behauptet, wird abgewiesen statt geraten.
   db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(sub);
-  const back2 = await tickSub(sub, LEA);
-  const back = await display('PATCH', `/tasks/${sub}/status`, {
-    status: 'in_progress', previous_status: 'in_progress', done_by_user_id: LEA, previous_completion_id: back2,
-  });
-  assert.equal(back.status, 200);
-  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'in_progress');
+  const fromProgress = await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(fromProgress.status, 200, 'abhaken aus `in_progress` bleibt erlaubt');
+  assert.equal(fromProgress.body.data.completion_id, null, 'aber ohne Rechnung');
+  const noProof = await undoSub(sub, LEA, receipt);
+  assert.equal(noProof.status, 409);
+  assert.equal(noProof.body.reason, 'display_undo_stale', 'keine Zeile, also keine Rechnung');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done', 'Zustand bleibt');
 
   // (c) eine Fremde: 403, Zustand unveraendert
   db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(sub);
@@ -586,6 +591,125 @@ test('das Tablet nimmt eine Unteraufgabe zurueck - mit dem genannten Vorher-Stan
   assert.equal((await undoSub(sub, LEA, receipt3)).status, 200);
   assert.equal((await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA })).status, 200,
     'abhaken bleibt unveraendert');
+});
+
+test('ein Haken aus `in_progress` ist nicht ruecknehmbar - und behauptet keinen Vorher-Stand', async () => {
+  // DIE REGEL, DIE DEN VORHER-STAND BELEGT (2026-12-11): ein Geraet legt die
+  // Beweiszeile nur fuer `open` -> `done` an. Aus `in_progress` gibt es keine
+  // Zeile, also auch keine Rechnung - und der Client bietet nichts an
+  // (`done_undoable: false`).
+  const parent = addTask('Aus in_progress');
+  const sub = addSubtask(parent, 'Schritt');
+  assign(sub, LEA);
+  db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(sub);
+
+  const tick = await display('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(tick.status, 200);
+  assert.equal(tick.body.data.completion_id, null, 'keine Rechnung, also kein Zuruecknehmen');
+  assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(sub).n), 0,
+    'und keine Beweiszeile');
+
+  // Selbst mit einer geratenen Kennung: keine Zeile -> 409, nichts geschrieben.
+  const guessed = await undoSub(sub, LEA, 12345);
+  assert.equal(guessed.status, 409);
+  assert.equal(guessed.body.reason, 'display_undo_stale');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
+
+  // Und die Liste sagt dasselbe: `done_undoable` ist false.
+  const listed = await display('GET', '/tasks');
+  const row = listed.body.data.flatMap((/** @type {any} */ task) => task.subtasks ?? []).find((/** @type {any} */ entry) => entry.id === sub);
+  assert.equal(row.done_undoable, false, 'die Anzeige bietet nichts an, was die Route verweigert');
+});
+
+test('ein `previous_status`, das der Beweis nicht deckt, wird abgewiesen (400)', async () => {
+  // `open` ist der einzige Stand, den eine Kiosk-Spunta belegt. Eine
+  // Ruecknahme, die `in_progress` behauptet, ist keine Korrektur, sondern eine
+  // Erfindung der Vergangenheit - der Server setzt sie nicht.
+  const parent = addTask('Vorher-Stand erfunden');
+  const sub = addSubtask(parent, 'Schritt');
+  assign(sub, LEA);
+  const receipt = await tickSub(sub, LEA);
+
+  for (const previous of [undefined, 'in_progress', 'done', 'offen']) {
+    const res = await display('PATCH', `/tasks/${sub}/status`, {
+      status: 'open', previous_status: previous, done_by_user_id: LEA, previous_completion_id: receipt,
+    });
+    assert.equal(res.status, 400, `abgewiesen: ${String(previous)}`);
+    assert.equal(res.body.reason, 'display_undo_status');
+    assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done', 'nichts geschrieben');
+  }
+  assert.equal((await undoSub(sub, LEA, receipt)).status, 200, 'mit `open` geht es');
+});
+
+test('eine MENSCHLICHE Spunta mit benannter Person ist kein Kiosk-Beweis', async () => {
+  // DIE MANDATSZEILE: `done_by_user_id IS NOT NULL` beweist NICHT, dass das
+  // Kiosk geschrieben hat. Ein Mensch darf dieselbe Person benennen - die Zeile
+  // traegt dann einen Absender, aber der Schreiber ist ein Mensch, nicht das
+  // Geraet. Der Kiosk nimmt sie nicht zurueck.
+  const parent = addTask('Mensch mit Namen', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 5 });
+  assign(sub, LEA);
+  const before = pointsOf(LEA);
+  const human = await admin('PATCH', `/tasks/${sub}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(human.status, 200, 'der Mensch darf fuer Lea abhaken');
+  const receipt = Number(db.prepare('SELECT id FROM task_completions WHERE task_id = ?').get(sub).id);
+  assert.equal(pointsOf(LEA) - before, 5, 'und Gutschrift bucht');
+
+  const kiosk = await undoSub(sub, LEA, receipt);
+  assert.equal(kiosk.status, 409);
+  assert.equal(kiosk.body.reason, 'display_undo_not_kiosk');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
+  assert.equal(pointsOf(LEA) - before, 5, 'Leas Kredit bleibt unangetastet');
+
+  // Dieselbe Zeile von der Anzeige: `done_undoable` ist false.
+  const listed = await display('GET', '/tasks');
+  const row = listed.body.data.flatMap((/** @type {any} */ task) => task.subtasks ?? []).find((/** @type {any} */ entry) => entry.id === sub);
+  assert.equal(row.done_undoable, false, 'und die Anzeige bietet es nicht an');
+});
+
+test('ein Haken, dessen Poste ein ANDERES Konto gebucht hat, wird nicht storniert', async () => {
+  // DIE ZUORDNUNG IST DER SCHREIBER (`reward_ledger.created_by`), nicht der
+  // Zeitpunkt und nicht der Betrag. Dieselbe Person, dieselbe Aufgabe, aber
+  // die offene Poste stammt nicht von diesem Geraet - also keine Ruecknahme.
+  const parent = addTask('Fremde Buchung', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 6 });
+  assign(sub, LEA);
+  const receipt = await tickSub(sub, LEA);
+  // Die Poste dieses Hakens entwerten (Buchung "von jemand anderem") und durch
+  // eine neue ersetzen, die dieselbe Person und denselben Betrag traegt.
+  const earn = db.prepare("SELECT id FROM reward_ledger WHERE task_id = ? AND type = 'earn'").get(sub);
+  db.prepare('UPDATE reward_ledger SET created_by = 1 WHERE id = ?').run(earn.id);
+
+  const before = pointsOf(LEA);
+  const mixed = await undoSub(sub, LEA, receipt);
+  assert.equal(mixed.status, 409);
+  assert.equal(mixed.body.reason, 'display_undo_mixed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
+  assert.equal(pointsOf(LEA), before, 'der Kredit bleibt stehen');
+});
+
+test('CalDAV-Riapertura in derselben Sekunde: keine Ruecknahme auf Verdacht', async () => {
+  // ZWEI EREIGNISSE KOENNEN DIESELBE SEKUNDE TREFFEN. Der alte Entwurf verglich
+  // Sekundentakte; hier zaehlt die Zeile. Oeffnet der Sync die Aufgabe, ist die
+  // Spunta GeSCHICHTE - die alte Rechnung ist veraltet, und die liegen
+  // gebliebene Poste wird NICHT angefasst.
+  const parent = addTask('Gleiche Sekunde', 'all', 0);
+  const sub = addSubtask(parent, 'Schritt', { points: 5 });
+  assign(sub, LEA);
+  const receipt = await tickSub(sub, LEA);
+  const at = db.prepare('SELECT completed_at FROM task_completions WHERE task_id = ?').get(sub).completed_at;
+  // CalDAV-Riapertura: Status zurueck, Beweiszeile weg, Kredit bleibt (der
+  // Sync bucht keine Punkte gegen) - beides in derselben Sekunde.
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(sub);
+  db.prepare('DELETE FROM task_completions WHERE task_id = ?').run(sub);
+  db.prepare("UPDATE reward_ledger SET created_at = ? WHERE task_id = ? AND type = 'earn'").run(at, sub);
+
+  const before = pointsOf(LEA);
+  const stale = await undoSub(sub, LEA, receipt);
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.reason, 'display_undo_stale');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'open', 'nichts geschrieben');
+  assert.equal(pointsOf(LEA), before, 'die Poste bleibt, wie sie war');
 });
 
 test('ohne Rechnung gibt es keine Ruecknahme (400)', async () => {
