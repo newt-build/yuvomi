@@ -18,7 +18,7 @@ import { createdHere } from './calendar-prune.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 import { setItemTags, setTags } from '../utils/task-tags.js';
 import { syncTaskCompletion, normalizeCompletionForHierarchy, withDeferredObservers } from './task-completions.js';
-import { dailyOccurrenceHead, recalculateDailyParentStatus } from './task-occurrences.js';
+import { dailyParentHead, recalculateDailyParentStatus } from './task-occurrences.js';
 import * as todoOutbound from './caldav-todo-outbound.js';
 import { isOwnUidOfRow } from '../utils/own-uid.js';
 import { createRefusalStop } from './calendar-outbound.js';
@@ -564,7 +564,7 @@ function applySyncedCompletions(d, pending, reparented = null) {
     for (const parentId of touchedParents) {
       const parent = d.prepare('SELECT * FROM tasks WHERE id = ?').get(parentId);
       if (!parent) continue;
-      const head = dailyOccurrenceHead(d, parent);
+      const head = dailyParentHead(d, parent);
       if (!head || Number(head.id) !== Number(parent.id)) continue;
       recalculateDailyParentStatus(d, parent, { source: 'caldav' });
     }

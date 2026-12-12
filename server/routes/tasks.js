@@ -27,7 +27,7 @@ import {
   activeCompletion, setCompletionFollowup,
 } from '../services/task-completions.js';
 import {
-  closedOccurrence, dailyOccurrenceHead, isDailyRule, materializeDailyOccurrences,
+  closedOccurrence, dailyParentHead, isDailyRule, materializeDailyOccurrences,
   occurrenceExists, occurrenceRolloverEnabled, occurrenceState, setOccurrenceSpawner,
   subtaskProgress,
 } from '../services/task-occurrences.js';
@@ -2561,7 +2561,7 @@ function dailyWriteRefusal(d, prev, status) {
     };
   }
   if (status === 'done' && prev.status !== 'done' && prev.parent_task_id == null) {
-    const head = dailyOccurrenceHead(d, prev);
+    const head = dailyParentHead(d, prev);
     if (head) {
       const progress = subtaskProgress(d, prev.id);
       if (progress.total > 0 && !progress.allDone) {
@@ -2777,7 +2777,7 @@ function dailyParentOf(d, task) {
   // Die Grenze (taeglich, faelligkeitsverankert, keine fremde Serie) steht in
   // services/task-occurrences.js - eine Fassung fuer Tageswechsel, Gate und
   // Abrechnung.
-  return dailyOccurrenceHead(d, task);
+  return dailyParentHead(d, task);
 }
 
 /**
@@ -2805,7 +2805,7 @@ function settleDailyParent(d, parent, { complete, actingUserId, doneByUserId = n
   // NUR taegliche, faelligkeitsverankerte Vorkommen: eine einmalige oder
   // woechentliche Aufgabe mit Schritten behaelt ihr bisheriges Verhalten
   // (ein neuer Schritt oeffnet dort keinen abgeschlossenen Vater).
-  const head = dailyOccurrenceHead(d, parent);
+  const head = dailyParentHead(d, parent);
   if (!head || Number(head.id) !== Number(parent.id)) return null;
   // Die Messung "0/n, teilweise, n/n" steht in services/task-occurrences.js -
   // derselbe Wert wie im Sync-Nachrechner, keine zweite Fassung.

@@ -256,7 +256,15 @@ export function occurrenceState(row, today) {
  * @param {any} task
  * @returns {any|null}
  */
-export function dailyOccurrenceHead(d, task) {
+/**
+ * Die Kopfzeile einer TAEGLICHEN Aufgabe (auch `recurrence_from_completion`),
+ * mit denselben Grenzen wie der Tageswechsel: keine fremde Serie (#2506), keine
+ * einmalige Aufgabe. `task` darf die Kopfzeile selbst oder ein Schritt sein.
+ * @param {any} d
+ * @param {any} task
+ * @returns {any|null}
+ */
+export function dailyParentHead(d, task) {
   if (!task) return null;
   const head = task.parent_task_id != null
     ? d.prepare('SELECT * FROM tasks WHERE id = ?').get(task.parent_task_id)
@@ -265,6 +273,23 @@ export function dailyOccurrenceHead(d, task) {
   if (!head.is_recurring || !head.recurrence_rule) return null;
   if (head.external_rrule) return null;
   if (!isDailyRule(head.recurrence_rule)) return null;
+  return head;
+}
+
+/**
+ * Wie `dailyParentHead`, aber NUR fuer Vorkommen mit einem festen Kalendertag:
+ * eine `recurrence_from_completion`-Serie rechnet ab der Handlung, ihr Tag ist
+ * die Handlung - sie kennt keinen "geschlossenen Tag" (und keinen Tageswechsel).
+ * Fuer die n/n-Regel des Vaters gilt weiterhin `dailyParentHead`.
+ *
+ * @param {any} d
+ * @param {any} task
+ * @returns {any|null}
+ */
+function dailyOccurrenceHead(d, task) {
+  const head = dailyParentHead(d, task);
+  if (!head) return null;
+  if (Number(head.recurrence_from_completion) === 1) return null;
   return head;
 }
 

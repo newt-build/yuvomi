@@ -922,3 +922,38 @@ test('POST: eine taegliche Aufgabe laesst sich nicht rueckwirkend erledigt anleg
   assert.equal(todayDone.status, 201);
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(todayDone.body.data.id).status, 'done');
 });
+
+test('recurrence_from_completion: kein geschlossener Tag - aber dieselbe n/n-Regel', async () => {
+  // Serie AB ERLEDIGUNG: ihr Tag ist die Handlung, ein "gestern" gibt es nicht.
+  // Ein Haken bleibt deshalb erlaubt (auch mit altem Faelligkeitsdatum), und
+  // ein Vater mit Schritten wird trotzdem von n/n geschlossen.
+  const solo = Number(db.prepare(`
+    INSERT INTO tasks (title, status, is_recurring, recurrence_rule, recurrence_from_completion,
+                       due_date, points, visibility, created_by)
+    VALUES ('Ab Erledigung', 'open', 1, 'FREQ=DAILY;INTERVAL=90', 1, ?, 4, 'all', 1)
+  `).run(shiftDateKey(today, -10)).lastInsertRowid);
+  const before = points(LEA);
+  const ticked = await api('PATCH', `/tasks/${solo}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(ticked.status, 200, 'kein geschlossener Tag');
+  assert.equal(points(LEA) - before, 4);
+
+  const parent = Number(db.prepare(`
+    INSERT INTO tasks (title, status, is_recurring, recurrence_rule, recurrence_from_completion,
+                       due_date, points, visibility, created_by)
+    VALUES ('Ab Erledigung mit Schritt', 'open', 1, 'FREQ=DAILY', 1, ?, 5, 'all', 1)
+  `).run(yesterday).lastInsertRowid);
+  const step = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by, parent_task_id)
+    VALUES ('Schritt', 'open', ?, 9, 'all', 1, ?)
+  `).run(yesterday, parent).lastInsertRowid);
+  db.prepare('INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)').run(parent, LEA);
+
+  const direct = await api('PATCH', `/tasks/${parent}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(direct.status, 409, 'auch hier schliesst n/n den Vater');
+  assert.equal(direct.body.reason, 'daily_parent_incomplete');
+  const stepTick = await api('PATCH', `/tasks/${step}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(stepTick.status, 200, 'der Schritt ist erlaubt');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(parent).status, 'done');
+  assert.equal(ledgerRows(parent).filter((/** @type {any} */ row) => row.type === 'earn').length, 1, 'der Vater zahlt');
+  assert.equal(ledgerRows(step).length, 0, 'der Schritt nicht');
+});
