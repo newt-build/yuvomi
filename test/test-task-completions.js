@@ -92,7 +92,7 @@ test('Schema: eine Aufgabe kann nur einen Eintrag tragen', () => {
 // --------------------------------------------------------
 // Aufzeichnen und Zuruecknehmen
 // --------------------------------------------------------
-// FAM-11 (Migration 298): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
+// FAM-11 (Migration 297): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
 // Die Zeile ist die QUITTUNG, auf die eine Ledger-Poste zeigt
 // (`reward_ledger.completion_id`); ein DELETE risse den Bezug ab. `revoked_at`
 // ist die Spur der Revocation, der partielle UNIQUE-Index deckt nur die aktive

@@ -31,16 +31,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zone and not as a fixed 24-hour interval, so a reboot, a skipped day or a daylight-saving
   change still show the right day. Yesterday stays as history: an occurrence that was not
   completed becomes "not done" for that closed day, with zero points and its ticked steps kept,
-  and today starts clean at 0/n even if yesterday was complete. Ticking a daily task without
-  steps keeps working as before.
+  and today starts clean at 0/n even if yesterday was complete. A closed day is closed for
+  writing too: a late tick or undo on it (also from a page that was left open over midnight)
+  is refused with 409 and writes no receipt and no posting, while filing it away still works.
+  Ticking a daily task without steps keeps working as before.
 - **A daily task with steps pays the parent once, not every step.** The steps are a checklist:
   none of them books points, the parent is completed by the server at n/n and credits once, and
-  undoing a step reopens the parent and reverses exactly that one credit. The series cap (one
-  credit per series, person and household day) still applies, now to the parent.
+  undoing a step reopens the parent and reverses exactly that one credit. n/n is enforced on
+  every writing path - a direct tick of the parent while steps are open is refused, with or
+  without points, and adding or deleting a step recalculates the parent (the incoming CalDAV
+  sync included, which still books no points). The series cap (one credit per series, person
+  and household day) still applies, now to the parent.
 - **A tick can be undone even when it earned points.** Every new tick and its credit now carry
   a stable receipt id, so the wall can reverse exactly the posting that tick produced, once,
   in one transaction with the status and the progress. Legacy postings without that link keep
-  the old refusal, a negative balance is allowed and redeemed rewards stay untouched.
+  the old refusal, a negative balance is allowed and redeemed rewards stay untouched. The
+  switch `tasks_daily_occurrence_rollover=0` stops the day rollover and the closed-day handling
+  only: schema, receipts, rewards and the causal reversal keep working, and no row is deleted.
 - **Unexpected errors are answered and logged in one place.** The central error handler now
   keeps the status of a client error that is marked as safe to show; until now every error
   that reached it was a 500. Its sentence and `reason` reach the client only from a

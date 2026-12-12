@@ -68,7 +68,7 @@ function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = 
 }
 
 const todoOf = (uid, opts) => parseVTODO(vtodo(uid, opts))[0];
-// FAM-11 (Migration 298): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
+// FAM-11 (Migration 297): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
 // Diese Leser fragen deshalb die AKTIVE Zeile - die entwertete bleibt als Spur
 // stehen (`revoked_at`), ist aber kein Eintrag mehr.
 const completionOf = (taskId) => db.prepare(

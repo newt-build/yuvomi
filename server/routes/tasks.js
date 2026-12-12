@@ -27,8 +27,9 @@ import {
   activeCompletion, setCompletionFollowup,
 } from '../services/task-completions.js';
 import {
-  isDailyRule, materializeDailyOccurrences, occurrenceExists, occurrenceState,
-  setOccurrenceSpawner,
+  closedOccurrence, dailyOccurrenceHead, isDailyRule, materializeDailyOccurrences,
+  occurrenceExists, occurrenceRolloverEnabled, occurrenceState, setOccurrenceSpawner,
+  subtaskProgress,
 } from '../services/task-occurrences.js';
 import {
   normalizeCategoryFilter, taskCategoryWhere, taskScopeTodayBinds, taskScopeWhere,
@@ -560,6 +561,10 @@ function undoableSubtasks(d, taskIds, displayUserId) {
     // sondern «liegt eine FREMDES Poste offen?». Was aus GENAU dieser Quittung
     // stammt (`completion_id`), ist kausal belegt und darf zurueckgenommen
     // werden; alles andere bleibt die #14-Absage.
+    // FAM-11: ein geschlossener Tag ist keine Grundlage mehr - die Route
+    // verweigert die Ruecknahme dort, die Anzeige darf sie nicht anbieten.
+    const row = d.prepare('SELECT id, parent_task_id FROM tasks WHERE id = ?').get(key);
+    if (!row || (occurrenceRolloverEnabled(d) && closedOccurrence(d, row))) { out.set(key, false); continue; }
     const receipt = activeCompletion(d, key);
     const postings = postingsBlockingReversal(d, key, receipt?.id ?? null);
     out.set(key, postings.ok && postings.blocking === 0);
@@ -1498,7 +1503,12 @@ router.post('/', (req, res) => {
       if (!mayEditTaskDefinition(parent, req)) return res.status(403).json(LOCKED_ERROR);
     }
 
-    const taskId = db.get().transaction(() => {
+    /** @type {{ status: number, body: any }|null} */
+    let createRefusal = null;
+    /** @type {any} */
+    let taskId;
+    try {
+    taskId = db.get().transaction(() => {
       const result = db.get().prepare(`
         INSERT INTO tasks
           (title, description, category, priority, status, start_date, due_date, due_time,
@@ -1539,12 +1549,32 @@ router.post('/', (req, res) => {
         applyStatusSideEffects(db.get(), {
           id: newId, status: 'open', parent_task_id, title: title.trim(), points,
           due_date: req.body.due_date ?? null, is_recurring: is_recurring ? 1 : 0,
-          recurrence_rule, occurrence_date: null, occurrence_series_id: null,
+          recurrence_rule, recurrence_from_completion: recurrence_from_completion ? 1 : 0,
+          external_rrule: null, occurrence_date: null, occurrence_series_id: null,
           visibility, created_by: req.authUserId || req.session.userId,
-        }, status, { actorId: actingUserId, markOutbound: false });
+        }, status, {
+          actorId: actingUserId,
+          markOutbound: false,
+          onRefusal: (denied) => { createRefusal = denied; },
+        });
       }
-      return result.lastInsertRowid;
+      // FAM-11: Ein neuer SCHRITT haengt an einem Tag - geschlossener Tag und
+      // Kind-Wechsel werden in EINER Stelle entschieden, in dieser Transaktion.
+      if (parent_task_id) {
+        applySubtaskCreated(db.get(), parent_task_id, status, {
+          actorId: req.authUserId || req.session.userId,
+          onRefusal: (denied) => { createRefusal = denied; },
+        });
+      }
+      return Number(result.lastInsertRowid);
     })();
+    } catch (err) {
+      if (err === TRANSACTION_DENIED) {
+        const denied = /** @type {any} */ (createRefusal);
+        if (denied) return res.status(denied.status).json(denied.body);
+      }
+      throw err;
+    }
 
     const task = db.get().prepare(`
       SELECT t.*, u.display_name AS assigned_name, u.avatar_color AS assigned_color,
@@ -1739,8 +1769,29 @@ router.put('/:id', (req, res) => {
     let nextDueDate = null;
     /** @type {ReturnType<typeof applyStatusSideEffects>|null} */
     let sideEffects = null;
+    /** @type {{ status: number, body: any }|null} */
+    let dailyRefusal = null;
     let updated;
+    try {
     db.get().transaction(() => {
+      // FAM-11: Ein GESCHLOSSENER Tag laesst sich nicht verschieben. Das Datum
+      // entscheidet, zu welchem Tag die Zeile gehoert; es nach heute zu ziehen
+      // machte aus "non fatta" wieder eine abschliessbare Aufgabe und damit
+      // Punkte fuer gestern. Dieselbe Absage wie beim Statuswechsel.
+      const closedHead = occurrenceRolloverEnabled(db.get()) ? closedOccurrence(db.get(), task) : null;
+      if (closedHead
+        && (String(due_date ?? '') !== String(task.due_date ?? '')
+          || String(start_date ?? '') !== String(task.start_date ?? ''))) {
+        dailyRefusal = {
+          status: 409,
+          body: {
+            error: 'This daily occurrence belongs to a day that is closed, so its day can no longer be moved.',
+            code: 409,
+            reason: 'daily_occurrence_closed',
+          },
+        };
+        throw TRANSACTION_DENIED;
+      }
       db.get().prepare(`
         UPDATE tasks SET
           title = ?, description = ?, category = ?, priority = ?,
@@ -1793,6 +1844,7 @@ router.put('/:id', (req, res) => {
       sideEffects = applyStatusSideEffects(db.get(), task, status, {
         actorId: req.authUserId || req.session.userId,
         markOutbound: false,
+        onRefusal: (denied) => { dailyRefusal = denied; },
       });
 
       // Nur was die Schreibarbeit unten braucht, liegt in der Transaktion: die
@@ -1828,6 +1880,13 @@ router.put('/:id', (req, res) => {
       // PATCH /:id/status, ueber denselben Helfer.
       nextDueDate = nextDueDateAfter(req, task.id, task.status, status);
     })();
+    } catch (err) {
+      if (err === TRANSACTION_DENIED) {
+        const denied = /** @type {any} */ (dailyRefusal);
+        if (denied) return res.status(denied.status).json(denied.body);
+      }
+      throw err;
+    }
 
     addAssignedUsers(updated);
     updated.subtasks = loadSubtasks(
@@ -2173,7 +2232,7 @@ function spawnRecurrenceFollowup(task, dateKey = null, { completionId = null } =
   // (Serie, Kalendertag) und nicht „die nächste freie Zeile": der Tageswechsel
   // kann das Vorkommen von heute bereits angelegt haben, und eine verspaetete
   // Spunta auf gestern darf es dann nicht ein zweites Mal geben. Der partielle
-  // UNIQUE-Index (Migration 298) ist das Netz unter dieser Abfrage.
+  // UNIQUE-Index (Migration 297) ist das Netz unter dieser Abfrage.
   // NUR die FAELLIGKEITSVERANKERTE taegliche Serie traegt eine Tagesidentitaet.
   // `recurrence_from_completion` rechnet ab dem Tag der Handlung - dort ist
   // "der Tag des Vorkommens" die Handlung selbst, und zwei Haken am selben Tag
@@ -2274,7 +2333,7 @@ function spawnRecurrenceFollowup(task, dateKey = null, { completionId = null } =
       // gesetzt hat, bei jedem Abhaken ans Ende. Gerade die wiederkehrenden
       // Aufgaben sind die, die man ordnet.
       task.sort_order ?? null,
-      // Die Identitaet des Tages (Migration 298) - NUR bei taeglichen Serien;
+      // Die Identitaet des Tages (Migration 297) - NUR bei taeglichen Serien;
       // bei allen anderen bleibt beides NULL, ihr Verhalten ist unveraendert.
       daily ? seriesId : null,
       daily ? nextDate : null
@@ -2437,7 +2496,7 @@ function displayStatusGate(req, prev, status, db) {
       // Die #14-Guardia bleibt fuer alles, was sich NICHT kausal zuordnen laesst
       // - Altbestand ohne `completion_id`, eine CalDAV-Riapertura, die keine
       // Punkte gegenbucht, ein Bonus, eine Korrektur. Was AUS GENAU DIESER
-      // Quittung gebucht wurde, ist belegt (Migration 298) und wird beim Undo
+      // Quittung gebucht wurde, ist belegt (Migration 297) und wird beim Undo
       // einmalig storniert. Zeit, Betrag, Name, Display und "ist die einzige"
       // entscheiden weiterhin nichts.
       const postings = postingsBlockingReversal(db, prev.id, named);
@@ -2451,6 +2510,73 @@ function displayStatusGate(req, prev, status, db) {
   // festgehalten. Fuer die AUFGABE (Verlauf) aendert sich nichts.
   const recordsProof = displayTickKeepsProof({ parentTaskId: prev.parent_task_id, previousStatus: prev.status });
   return { doneBy: actor.userId, reversal, recordsProof };
+}
+
+/**
+ * DARF DIESER STATUSWECHSEL AUF EINEM TAEGLICHEN VORKOMMEN PASSIEREN? (FAM-11)
+ *
+ * EINE ENTSCHEIDUNG, DIE VOR JEDEM SCHREIBER GILT - PATCH, PUT und POST gehen
+ * durch `applyStatusSideEffects`, und die Frage steht dort IN der Transaktion.
+ * Zwei Absagen:
+ *
+ * 1. GESCHLOSSENER TAG. Ein taegliches Vorkommen, dessen Tag vorbei ist
+ *    (`closedOccurrence`: Identitaet UND Faelligkeit vor heute), ist
+ *    Geschichte: es laesst sich nicht mehr abschliessen, oeffnen oder
+ *    zuruecknehmen - sonst wuerde eine liegen gebliebene Seite oder eine
+ *    verspaetete Anfrage "non fatta" in "erledigt" verwandeln und Punkte fuer
+ *    gestern buchen. Ausgenommen sind derselbe Stand (idempotente Wiederholung,
+ *    die nichts schreibt) und das Ablegen (eigene Achse `archived_at`, kein
+ *    Abschluss und keine Ruecknahme).
+ *
+ * 2. n/n STATT EINES KLICKS. Der Vater einer taeglichen Aufgabe MIT Schritten
+ *    wird von seinen Schritten geschlossen (e1508): ein direkter Wechsel nach
+ *    `done` bei 0/n oder teilweise wuerde die Quittung und den Punkt des Vaters
+ *    buchen, ohne dass die Checkliste steht.
+ *
+ * Beide Absagen sind 409 mit eigenem Grund - der Client kann den Tag neu lesen
+ * (die Liste holt heute nach) und die Seite sagt den Satz der App. KEINE
+ * stillen Korrekturen: es wird nichts geschrieben, keine Quittung, keine Poste.
+ *
+ * @param {any} d
+ * @param {any} prev die Zeile VOR dem Wechsel
+ * @param {string} status
+ * @returns {{ status: number, body: any }|null}
+ */
+function dailyWriteRefusal(d, prev, status) {
+  if (!prev) return null;
+  // DER SCHALTER HAELT AUCH DIESE ABSAGE AN (Rueckkehr ohne Restore): mit
+  // `tasks_daily_occurrence_rollover = '0'` gibt es keine Tagesvorkommen und
+  // keine «non fatta»-Ausblendung mehr - dann darf eine liegen gebliebene Zeile
+  // wieder normal abgehakt werden, wie vor FAM-11. Die n/n-Regel darunter
+  // bleibt: sie schuetzt die Punkte, nicht den Tag.
+  const closed = occurrenceRolloverEnabled(d) ? closedOccurrence(d, prev) : null;
+  if (closed && status !== prev.status && status !== ARCHIVE_STATUS) {
+    return {
+      status: 409,
+      body: {
+        error: 'This daily occurrence belongs to a day that is closed, so it can no longer be completed or reopened.',
+        code: 409,
+        reason: 'daily_occurrence_closed',
+      },
+    };
+  }
+  if (status === 'done' && prev.status !== 'done' && prev.parent_task_id == null) {
+    const head = dailyOccurrenceHead(d, prev);
+    if (head) {
+      const progress = subtaskProgress(d, prev.id);
+      if (progress.total > 0 && !progress.allDone) {
+        return {
+          status: 409,
+          body: {
+            error: 'This daily task is completed by its steps: tick the remaining steps off instead.',
+            code: 409,
+            reason: 'daily_parent_incomplete',
+          },
+        };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -2504,6 +2630,42 @@ function writeStatusTransition(req, prev, status, { displayReversal, displayReco
 }
 
 /**
+ * DIE FAM-11-SEITE EINES NEUEN SCHRITTS (POST /tasks mit `parent_task_id`).
+ *
+ * Zwei Entscheidungen, die zusammen in die Transaktion des INSERT gehoeren:
+ *   1. Der Tag des Vaters ist GESCHLOSSEN -> Absage, bevor irgendetwas
+ *      geschrieben wird (kein Nachtrag in die Geschichte).
+ *   2. Der Kind-Wechsel wird nachgerechnet: ein neuer offener Schritt macht aus
+ *      n/n wieder "teilweise", der Vater oeffnet sich und seine Gutschrift wird
+ *      storniert. Nicht-taegliche Vaeter bleiben unveraendert
+ *      (`settleDailyParent` prueft die Grenze selbst).
+ *
+ * @param {any} d
+ * @param {any} parentId
+ * @param {string} status des neuen Schritts
+ * @param {{ actorId: any, onRefusal?: ((denied: { status: number, body: any }) => void)|null }} ctx
+ */
+function applySubtaskCreated(d, parentId, status, { actorId, onRefusal = null }) {
+  const parent = d.prepare('SELECT * FROM tasks WHERE id = ?').get(parentId);
+  if (!parent) return;
+  if (occurrenceRolloverEnabled(d) && closedOccurrence(d, parent)) {
+    const denied = {
+      status: 409,
+      body: {
+        error: 'This daily occurrence belongs to a day that is closed, so no steps can be added any more.',
+        code: 409,
+        reason: 'daily_occurrence_closed',
+      },
+    };
+    if (onRefusal) onRefusal(denied);
+    throw TRANSACTION_DENIED;
+  }
+  if (status !== 'done') {
+    settleDailyParent(d, parent, { complete: false, actingUserId: actorId });
+  }
+}
+
+/**
  * WAS AN EINEM STATUSWECHSEL HAENGT - EINE STELLE, ZWEI SCHREIBWEGE (FAM-11).
  *
  * Quittung, Ledger, Vater-Abrechnung, Serie und Tagesvorkommen gehoeren
@@ -2512,7 +2674,7 @@ function writeStatusTransition(req, prev, status, { displayReversal, displayReco
  * Transaktion - hier steht keine eigene, nur ein Savepoint des Treibers.
  *
  * REIHENFOLGE, UND SIE IST FACHlich: ERST die Quittung, DANN der Ledger. Seit
- * Migration 298 traegt eine Gutschrift die Kennung der Spunta, die sie erzeugt
+ * Migration 297 traegt eine Gutschrift die Kennung der Spunta, die sie erzeugt
  * hat; die Reihenfolge liefert diesen Bezug. Eine Kiosk-Ruecknahme storniert
  * ausschliesslich die Posten GENAU DIESER Quittung.
  *
@@ -2529,6 +2691,15 @@ function applyStatusSideEffects(d, prev, status, {
   let pending = false;
   let undone = 0;
   let spawned = false;
+
+  // FAM-11: die Absage steht VOR jeder Schreibung (auch vor dem Outbound-
+  // Marker) und IN der Transaktion des Aufrufers - Status, Quittung, Ledger
+  // und Serie gehen nur gemeinsam oder gar nicht.
+  const dailyRefusal = dailyWriteRefusal(d, prev, status);
+  if (dailyRefusal) {
+    if (onRefusal) onRefusal(dailyRefusal);
+    throw TRANSACTION_DENIED;
+  }
 
   if (markOutbound) pending = !!markTodoOutbound('tasks', prev, { ...prev, status }) || pending;
   syncHousekeepingPaymentStatus(d, prev.id, status);
@@ -2603,14 +2774,10 @@ function applyStatusSideEffects(d, prev, status, {
  */
 function dailyParentOf(d, task) {
   if (task?.parent_task_id == null) return null;
-  const parent = d.prepare('SELECT * FROM tasks WHERE id = ?').get(task.parent_task_id);
-  if (!parent || parent.parent_task_id != null) return null;
-  if (!parent.is_recurring || !parent.recurrence_rule) return null;
-  // Eine Serie, deren Regel eine ANDERE App fuehrt (#2506), bleibt beim
-  // bisherigen Verhalten: Yuvomi schreibt dort keine Vater-Abrechnung.
-  if (parent.external_rrule) return null;
-  if (!isDailyRule(parent.recurrence_rule)) return null;
-  return parent;
+  // Die Grenze (taeglich, faelligkeitsverankert, keine fremde Serie) steht in
+  // services/task-occurrences.js - eine Fassung fuer Tageswechsel, Gate und
+  // Abrechnung.
+  return dailyOccurrenceHead(d, task);
 }
 
 /**
@@ -2635,14 +2802,14 @@ function dailyParentOf(d, task) {
  * @returns {{ pending: boolean, spawned: boolean, receiptId: number|null }|null}
  */
 function settleDailyParent(d, parent, { complete, actingUserId, doneByUserId = null }) {
-  const counts = d.prepare(`
-    SELECT COUNT(*) AS total,
-           COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS done
-      FROM tasks WHERE parent_task_id = ?
-  `).get(parent.id);
-  const total = Number(counts?.total ?? 0);
-  const done = Number(counts?.done ?? 0);
-  const allDone = total > 0 && done === total;
+  // NUR taegliche, faelligkeitsverankerte Vorkommen: eine einmalige oder
+  // woechentliche Aufgabe mit Schritten behaelt ihr bisheriges Verhalten
+  // (ein neuer Schritt oeffnet dort keinen abgeschlossenen Vater).
+  const head = dailyOccurrenceHead(d, parent);
+  if (!head || Number(head.id) !== Number(parent.id)) return null;
+  // Die Messung "0/n, teilweise, n/n" steht in services/task-occurrences.js -
+  // derselbe Wert wie im Sync-Nachrechner, keine zweite Fassung.
+  const { allDone } = subtaskProgress(d, parent.id);
 
   if (complete && allDone && parent.status !== 'done') {
     d.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(parent.id);
@@ -3031,17 +3198,46 @@ router.delete('/:id', (req, res) => {
     // Loeschen ist der endgueltigste Eingriff in die Definition (#830).
     if (!mayEditTaskDefinition(victim, req)) return res.status(403).json(LOCKED_ERROR);
 
+    // FAM-11: Ein SCHRITT eines geschlossenen Tages ist Geschichte. Ihn zu
+    // entfernen aendert den Fortschritt eines Tages, der abgeschlossen ist -
+    // und koennte den Vater nachtraeglich auf n/n und damit zum Abschluss
+    // bringen. Absage, bevor irgendetwas vorgemerkt oder geloescht wird.
+    const victimParent = victim.parent_task_id != null
+      ? db.get().prepare('SELECT * FROM tasks WHERE id = ?').get(victim.parent_task_id)
+      : null;
+    if (victimParent && closedOccurrence(db.get(), victimParent)) {
+      return res.status(409).json({
+        error: 'This daily occurrence belongs to a day that is closed, so its steps can no longer be changed.',
+        code: 409,
+        reason: 'daily_occurrence_closed',
+      });
+    }
+
     const doomed = db.get().prepare(
       `SELECT * FROM tasks WHERE (id = ? OR parent_task_id = ?) AND external_source = 'caldav'`
     ).all(req.params.id, req.params.id);
     const queued = doomed.reduce((n, row) => n + (queueTodoDeletion('tasks', row) ? 1 : 0), 0);
 
-    const result = db.get().prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
-    if (result.changes === 0)
+    let dailyPending = false;
+    let changes = 0;
+    const actingUserId = req.authUserId || req.session.userId;
+    db.get().transaction(() => {
+      changes = db.get().prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id).changes;
+      // FAM-11: Der Kind-Wechsel wird nachgerechnet - fehlt danach kein Schritt
+      // mehr, schliesst der Server den Vater (n/n) und bucht IHN einmal.
+      if (changes > 0 && victimParent) {
+        const parentNow = db.get().prepare('SELECT * FROM tasks WHERE id = ?').get(victimParent.id);
+        if (parentNow) {
+          const settled = settleDailyParent(db.get(), parentNow, { complete: true, actingUserId });
+          dailyPending = !!(settled?.pending || settled?.spawned);
+        }
+      }
+    })();
+    if (changes === 0)
       return res.status(404).json({ error: 'Task not found.', code: 404, reason: 'tasks_task_not_found' });
     res.json({ ok: true });
 
-    if (queued) pushToCalDAV('Löschung');
+    if (queued || dailyPending) pushToCalDAV('Löschung');
   } catch (err) {
     log.error('DELETE /:id error:', err);
     res.status(500).json({ error: 'Internal server error.', code: 500 });

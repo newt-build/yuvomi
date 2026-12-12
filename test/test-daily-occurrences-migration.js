@@ -1,5 +1,5 @@
 /**
- * Test: Migration 298 - Tagesidentitaet, kausale Quittung, Rueckkehr ohne Verlust
+ * Test: Migration 297 - Tagesidentitaet, kausale Quittung, Rueckkehr ohne Verlust
  *
  * Zweck: Die additiven Spalten und der partielle UNIQUE-Index aus FAM-11 werden
  *        gegen einen BESTAND geprueft, nicht gegen eine leere Datenbank:
@@ -26,15 +26,15 @@ import { tempDir } from './tmp-dir.js';
 import { buildMigratedDatabase } from './helpers/migrated-database.js';
 
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-secret';
-process.env.DB_PATH = join(tempDir('yuvomi-occ298-'), 'unused.db');
+process.env.DB_PATH = join(tempDir('yuvomi-occ297-'), 'unused.db');
 const { MIGRATIONS, get } = await import('../server/db.js');
 const { materializeDailyOccurrences } = await import('../server/services/task-occurrences.js');
 test.after(() => get().close());
 
 const M296 = MIGRATIONS.filter((m) => m.version <= 296);
 /** @type {any} */
-const M298 = MIGRATIONS.find((m) => m.version === 298);
-if (!M298) throw new Error('Migration 298 fehlt in db.js');
+const M297 = MIGRATIONS.find((m) => m.version === 297);
+if (!M297) throw new Error('Migration 297 fehlt in db.js');
 
 /** @param {any} db @param {string} table @param {string} column */
 const has = (db, table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some((/** @type {any} */ c) => c.name === column);
@@ -87,15 +87,15 @@ function seedLegacy(db) {
   return { user, daily, weekly, fromCompletion, undated, foreign, dupOld, dupNew };
 }
 
-test('Migration 298 auf einem 296-Bestand: Identitaet nur fuer taegliche, faelligkeitsverankerte Kopfzeilen', () => {
+test('Migration 297 auf einem 296-Bestand: Identitaet nur fuer taegliche, faelligkeitsverankerte Kopfzeilen', () => {
   const db = buildMigratedDatabase(Database, M296);
   const ids = seedLegacy(db);
   assert.equal(has(db, 'tasks', 'occurrence_series_id'), false, 'Vorbedingung: 296 kennt die Spalte nicht');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 7);
 
-  M298.up(db);
+  M297.up(db);
   db.prepare('INSERT INTO schema_migrations (version, description) VALUES (?, ?)')
-    .run(M298.version, M298.description);
+    .run(M297.version, M297.description);
 
   /** @param {any} id */
   const identity = (id) => db.prepare(
@@ -122,10 +122,10 @@ test('Migration 298 auf einem 296-Bestand: Identitaet nur fuer taegliche, faelli
   `).run(ids.user, ids.daily), /UNIQUE|constraint/i);
 });
 
-test('Migration 298: Quittung bleibt stabil, Bestandsbuchungen bleiben unberuehrt', () => {
+test('Migration 297: Quittung bleibt stabil, Bestandsbuchungen bleiben unberuehrt', () => {
   const db = buildMigratedDatabase(Database, M296);
   const ids = seedLegacy(db);
-  M298.up(db);
+  M297.up(db);
 
   // Bestand: keine erfundene Zuordnung, keine Punkte-Neubewertung.
   const legacy = db.prepare('SELECT * FROM reward_ledger WHERE task_id = ?').get(ids.daily);
@@ -148,14 +148,14 @@ test('Migration 298: Quittung bleibt stabil, Bestandsbuchungen bleiben unberuehr
 
   // Idempotenz der Migration selbst: ein zweiter Lauf aendert nichts und wirft nicht.
   const before = db.prepare('SELECT id, occurrence_series_id, occurrence_date FROM tasks ORDER BY id').all();
-  M298.up(db);
+  M297.up(db);
   assert.deepEqual(db.prepare('SELECT id, occurrence_series_id, occurrence_date FROM tasks ORDER BY id').all(), before);
 });
 
 test('der Schalter haelt den Tageswechsel an, ohne etwas zu verlieren', async () => {
   const db = buildMigratedDatabase(Database, M296);
   const ids = seedLegacy(db);
-  M298.up(db);
+  M297.up(db);
   // Der Tageswechsel braucht einen registrierten Spawner; fuer diese Probe
   // genuegt ein Zaehler, der die Zeile selbst anlegt.
   const { setOccurrenceSpawner } = await import('../server/services/task-occurrences.js');

@@ -12570,7 +12570,7 @@ const MIGRATIONS = [
       `,
   },
   {
-    version: 298,
+    version: 297,
     description: 'Family tasks: daily occurrence identity and causal completion receipts',
     // FAM-11 / Orca #85 — DREI ADDITIVE SPALTEN, KEIN REBUILD UND KEIN BACKFILL
     // VON PUNKTEN.
@@ -12601,8 +12601,11 @@ const MIGRATIONS = [
     //    wird durch einen partiellen auf den aktiven Zeilen ersetzt; eine neue
     //    Spunta nach der Revocation ist damit ein NEUES, eigenes Ereignis.
     //
-    // NUMMER: 296 ist der Stand von main; 297 ist fuer #2/AG-52 reserviert und
-    // wird hier bewusst nicht benutzt. Diese Migration aendert keine bestehende.
+    // NUMMER: 296 ist der letzte Stand von main; diese Migration ist 297 und
+    // haelt die Sequenz damit lueckenlos (Entscheidung des Koordinators:
+    // FAM-11 wird zuerst qualifiziert, #2/AG-52 bleibt unangetastet und nimmt
+    // bei seinem kuenftigen Rebase die naechste freie Nummer). Diese Migration
+    // aendert keine bestehende.
     /** @param {any} db */
     up(db) {
       /** @param {string} table @param {string} column */
@@ -12659,7 +12662,7 @@ const MIGRATIONS = [
         setIdentity.run(row.series, row.day, row.id);
       }
       if (ambiguous > 0) {
-        log.warn(`Migration 298: ${ambiguous} doppelte (Serie, Tag)-Zeilen behalten ihre Identitaet nicht (Bestand bleibt stehen).`);
+        log.warn(`Migration 297: ${ambiguous} doppelte (Serie, Tag)-Zeilen behalten ihre Identitaet nicht (Bestand bleibt stehen).`);
       }
 
       db.exec(`

@@ -38,6 +38,8 @@ const db = dbmod.get();
 const { todayKey, shiftDateKey } = await import('../server/utils/timezone.js');
 const { materializeDailyOccurrences } = await import('../server/services/task-occurrences.js');
 const { postingsBlockingReversal, reverseCompletionEarnings } = await import('../server/services/rewards.js');
+const { syncTaskCompletion } = await import('../server/services/task-completions.js');
+const { applySyncedCompletions } = await import('../server/services/caldav-reminders-sync.js');
 
 await fetch(`${BASE}/api/v1/auth/setup`, {
   method: 'POST',
@@ -85,7 +87,7 @@ const LEA = addMember('lea', 'Lea');
 
 /**
  * Eine taegliche Aufgabe, die GESTERN faellig war - ohne Identitaet, wie eine
- * Zeile vor Migration 298. Der Rollover holt sie beim ersten Lesen nach.
+ * Zeile vor Migration 297. Der Rollover holt sie beim ersten Lesen nach.
  */
 /**
  * @param {string} title
@@ -283,7 +285,7 @@ test('idempotent: zweiter Zugriff, gleichzeitige Zugriffe und ein "Neustart" leg
   }, /UNIQUE|constraint/i);
 });
 
-test('verspaetete Spunta und uebersprungene Tage: kein zweites Vorkommen fuer heute', async () => {
+test('verspaetete Spunta und uebersprungene Tage: gestern wird abgewiesen, heute bleibt die Arbeitsflaeche', async () => {
   const fixture = addDaily('Spaet abgehakt', { dueDate: yesterday, points: 4 });
   await firstRead();
   const todayRow = db.prepare(
@@ -291,15 +293,23 @@ test('verspaetete Spunta und uebersprungene Tage: kein zweites Vorkommen fuer he
   ).get(fixture.id, today);
   assert.ok(todayRow, 'der Tageswechsel hat heute angelegt');
 
-  // JETZT wird GESTERN abgehakt (nach Mitternacht): die Spunta rechnet ihren
-  // Nachfolger und findet das Vorkommen von heute - sie legt es nicht noch einmal an.
+  // JETZT wird GESTERN abgehakt (nach Mitternacht, z. B. aus einer seitenalten
+  // Liste): der Server weist das ab - der Tag ist geschlossen, es entsteht keine
+  // Quittung, keine Poste, und heute bleibt unberuehrt (Revision zu #23).
+  const before = points(LEA);
   const late = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done', done_by_user_id: LEA });
-  assert.equal(late.status, 200, 'die verspaetete Spunta selbst ist erlaubt');
+  assert.equal(late.status, 409, 'die verspaetete Spunta wird abgewiesen');
+  assert.equal(late.body.reason, 'daily_occurrence_closed');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE occurrence_series_id = ?').get(fixture.id).n, 2,
     'genau zwei Zeilen: gestern und heute');
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(todayRow.id).status, 'open',
     'und heute bleibt offen, nicht abgehakt');
-  assert.equal(late.body.data.next_due_date, today, 'die Antwort nennt das bereits stehende Vorkommen');
+  assert.equal(points(LEA), before, 'keine Punkte fuer gestern');
+
+  // HEUTE abhaken geht (ohne Schritte ist der direkte Haken der normale Weg).
+  const tickToday = await api('PATCH', `/tasks/${todayRow.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(tickToday.status, 200, 'heute ist die Arbeitsflaeche');
+  assert.equal(tickToday.body.data.next_due_date != null, true, 'die Serie laeuft weiter');
 
   // UEBERSPRUNGENE TAGE: eine Serie, die seit drei Tagen offen stand, legt nur
   // HEUTE an - keine zwei Nachtraege, kein Berg ueberfaelliger Zeilen.
@@ -498,4 +508,417 @@ test('eine Reservierung ohne eigene Zeile bleibt beim Sync- und Altbestand: die 
   assert.equal(verdict.ok, true);
   assert.equal(verdict.blocking, 1, 'ohne Quittung ist die Poste nicht zuzuordnen');
   assert.equal(verdict.linked, 0);
+});
+
+/**
+ * ============================================================
+ * Revision PR #23: der GESCHLOSSENE TAG und n/n sind Serverregeln
+ * ============================================================
+ */
+
+test('eine geschlossene taegliche Aufgabe nimmt keine spaete Spunta an - und aendert heute nicht', async () => {
+  const fixture = addDaily('Giorno chiuso', { dueDate: yesterday, points: 6, steps: 2, stepPoints: 3 });
+  await firstRead();
+  const yesterdayRow = db.prepare(
+    'SELECT * FROM tasks WHERE occurrence_series_id = ? AND occurrence_date = ? AND parent_task_id IS NULL',
+  ).get(fixture.id, yesterday);
+  const todayRow = db.prepare(
+    'SELECT * FROM tasks WHERE occurrence_series_id = ? AND occurrence_date = ? AND parent_task_id IS NULL',
+  ).get(fixture.id, today);
+  const yesterdaySteps = stepsOf(yesterdayRow.id);
+  const before = points(LEA);
+
+  // (a) Vater nachtraeglich erledigen
+  const lateParent = await api('PATCH', `/tasks/${yesterdayRow.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(lateParent.status, 409, 'gestern ist geschlossen');
+  assert.equal(lateParent.body.reason, 'daily_occurrence_closed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(yesterdayRow.id).status, 'open');
+
+  // (b) Schritt von gestern
+  const lateStep = await api('PATCH', `/tasks/${yesterdaySteps[0].id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(lateStep.status, 409, 'auch ein Schritt von gestern');
+  assert.equal(lateStep.body.reason, 'daily_occurrence_closed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(yesterdaySteps[0].id).status, 'open');
+
+  // (c) kein Abschluss, keine Quittung, keine Poste - weder fuer Vater noch Schritt
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id IN (?, ?)').get(
+    yesterdayRow.id, yesterdaySteps[0].id,
+  ).n, 0, 'keine neue Quittung');
+  assert.equal(ledgerRows(yesterdayRow.id).length, 0, 'keine Poste am Vater');
+  assert.equal(ledgerRows(yesterdaySteps[0].id).length, 0, 'keine Poste am Schritt');
+  assert.equal(points(LEA), before, 'keine Punkte');
+
+  // (d) PUT mit Status done und PUT, das den Tag verschiebt
+  const putDone = await api('PUT', `/tasks/${yesterdayRow.id}`, { title: 'Giorno chiuso', status: 'done' });
+  assert.equal(putDone.status, 409, 'PUT kann den Tag nicht abschliessen');
+  assert.equal(putDone.body.reason, 'daily_occurrence_closed');
+  const putMove = await api('PUT', `/tasks/${yesterdayRow.id}`, { title: 'Giorno chiuso', due_date: today });
+  assert.equal(putMove.status, 409, 'ein geschlossener Tag laesst sich nicht nach heute ziehen');
+  assert.equal(putMove.body.reason, 'daily_occurrence_closed');
+
+  // (e) neuer Schritt an gestern / Schritt von gestern loeschen
+  const addStep = await api('POST', '/tasks', { title: 'Nachtrag', parent_task_id: yesterdayRow.id });
+  assert.equal(addStep.status, 409, 'kein Nachtrag in die Geschichte');
+  assert.equal(addStep.body.reason, 'daily_occurrence_closed');
+  const delStep = await api('DELETE', `/tasks/${yesterdaySteps[1].id}`);
+  assert.equal(delStep.status, 409, 'kein Loeschen im geschlossenen Tag');
+  assert.equal(delStep.body.reason, 'daily_occurrence_closed');
+  assert.ok(db.prepare('SELECT id FROM tasks WHERE id = ?').get(yesterdaySteps[1].id), 'die Zeile steht noch');
+
+  // (f) HEUTE ist unveraendert und bleibt die Arbeitsflaeche
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(todayRow.id).status, 'open');
+  assert.equal(stepsOf(todayRow.id).every((/** @type {any} */ step) => step.status === 'open'), true, 'heute weiterhin 0/2');
+  const todayTick = await api('PATCH', `/tasks/${stepsOf(todayRow.id)[0].id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(todayTick.status, 200, 'heute darf man abhaken');
+
+  // (g) ABLEGEN bleibt erlaubt: die eigene Achse, kein Abschluss und keine Ruecknahme.
+  const archived = await api('PATCH', `/tasks/${yesterdayRow.id}/status`, { status: 'archived' });
+  assert.equal(archived.status, 200, 'Ablegen ist kein Statuswechsel');
+  assert.ok(archived.body.data.archived_at);
+});
+
+test('vor dem ersten GET: auch ohne heutiges Vorkommen ist gestern geschlossen', async () => {
+  const fixture = addDaily('Noch kein Tageswechsel', { dueDate: yesterday, points: 3 });
+  // Kein firstRead(): der Server hat heute noch nichts materialisiert.
+  assert.ok(db.prepare('SELECT id FROM tasks WHERE id = ?').get(fixture.id), 'die Zeile steht');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE occurrence_series_id = ?').get(fixture.id).n, 0,
+    'noch keine Tagesidentitaet - genau der Zustand vor dem ersten GET');
+  const late = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(late.status, 409, 'die Absage haengt nicht am Tageswechsel');
+  assert.equal(late.body.reason, 'daily_occurrence_closed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open');
+  // Und der naechste LESENDE Zugriff holt heute nach - ohne die gestrige Spunta.
+  const list = await firstRead();
+  const rows = rowsFor(fixture.id);
+  assert.equal(rows.length, 2, 'gestern + heute');
+  assert.equal(rows.at(-1).status, 'open');
+  assert.equal(list.some((/** @type {any} */ task) => Number(task.id) === Number(rows.at(-1).id)), true);
+});
+
+test('eine geschlossene, erledigte Zeile laesst sich nicht zuruecknehmen (kein Undo der Vergangenheit)', async () => {
+  // Synthetischer Bestand: gestern erledigt, Quittung und Poste stehen.
+  const owner = addMember('undo_closed', 'Undo Closed');
+  const head = Number(db.prepare(`
+    INSERT INTO tasks (title, status, is_recurring, recurrence_rule, due_date, points, visibility,
+                       created_by, occurrence_series_id, occurrence_date)
+    VALUES ('Gestern erledigt', 'done', 1, 'FREQ=DAILY;INTERVAL=1', ?, 4, 'all', 1, 0, ?)
+  `).run(yesterday, yesterday).lastInsertRowid);
+  db.prepare('UPDATE tasks SET occurrence_series_id = ? WHERE id = ?').run(head, head);
+  const receipt = Number(db.prepare('INSERT INTO task_completions (task_id, series_id, user_id) VALUES (?, ?, ?)')
+    .run(head, head, owner).lastInsertRowid);
+  db.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, completion_id, unit)
+    VALUES (?, 4, 'earn', 'Gestern', ?, ?, 'points')`).run(owner, head, receipt);
+
+  const undo = await api('PATCH', `/tasks/${head}/status`, { status: 'open' });
+  assert.equal(undo.status, 409, 'kein Undo einer vergangenen Journalie');
+  assert.equal(undo.body.reason, 'daily_occurrence_closed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(head).status, 'done', 'nichts geschrieben');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE id = ? AND revoked_at IS NULL').get(receipt).n, 1,
+    'die Quittung bleibt aktiv');
+  assert.equal(points(owner), 4, 'die Poste bleibt');
+});
+
+test('der Vater einer taeglichen Aufgabe wird von n/n geschlossen, nicht von einem Klick', async () => {
+  const fixture = addDaily('Vater direkt', { dueDate: today, points: 9, steps: 2, stepPoints: 0 });
+  await firstRead();
+  const before = points(LEA);
+
+  const atZero = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(atZero.status, 409, '0/2 schliesst den Vater nicht');
+  assert.equal(atZero.body.reason, 'daily_parent_incomplete');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open');
+  assert.equal(ledgerRows(fixture.id).length, 0, 'keine Gutschrift');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(fixture.id).n, 0,
+    'keine Quittung');
+
+  await api('PATCH', `/tasks/${fixture.stepIds[0]}/status`, { status: 'done', done_by_user_id: LEA });
+  const atPartial = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(atPartial.status, 409, '1/2 schliesst den Vater nicht');
+  assert.equal(atPartial.body.reason, 'daily_parent_incomplete');
+  assert.equal(ledgerRows(fixture.id).length, 0);
+
+  // Auch PUT kann den Vater nicht am Fortschritt vorbei abschliessen.
+  const putPartial = await api('PUT', `/tasks/${fixture.id}`, { title: 'Vater direkt', status: 'done' });
+  assert.equal(putPartial.status, 409, 'PUT trifft dieselbe Entscheidung');
+  assert.equal(putPartial.body.reason, 'daily_parent_incomplete');
+
+  await api('PATCH', `/tasks/${fixture.stepIds[1]}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'done', '2/2 schliesst');
+  assert.equal(points(LEA) - before, 9, 'und zahlt den Vater einmal');
+
+  // Ein direkter Abschluss bei n/n bleibt erlaubt (kein neuer Vorgang).
+  const again = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done' });
+  assert.equal(again.status, 200);
+  assert.equal(points(LEA) - before, 9, 'keine zweite Gutschrift');
+
+  // EINMALIGE und WOCHENTLICHE Vaeter mit Schritten bleiben unveraendert:
+  const once = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by)
+    VALUES ('Einmalig mit Schritt', 'open', ?, 5, 'all', 1)
+  `).run(today).lastInsertRowid);
+  db.prepare(`INSERT INTO tasks (title, status, due_date, visibility, created_by, parent_task_id)
+    VALUES ('Schritt', 'open', ?, 'all', 1, ?)`).run(today, once);
+  const onceDone = await api('PATCH', `/tasks/${once}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(onceDone.status, 200, 'eine einmalige Aufgabe mit Checkliste bleibt direkt abschliessbar');
+});
+
+test('ein Kind-Wechsel rechnet den Vater nach: neuer Schritt oeffnet, Loeschen schliesst', async () => {
+  const fixture = addDaily('Ricalcolo', { dueDate: today, points: 5, steps: 2, stepPoints: 0 });
+  // Der Vater ist LEA zugewiesen: die bestehende Regel (Zustaendige, sonst die
+  // handelnde Person) entscheidet die Gutschrift - auch wenn das Loeschen eines
+  // Schritts die letzte Aenderung war.
+  db.prepare('INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)').run(fixture.id, LEA);
+  await firstRead();
+  const before = points(LEA);
+
+  for (const stepId of fixture.stepIds) {
+    await api('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  }
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'done');
+  assert.equal(points(LEA) - before, 5);
+  const parentReceipt = db.prepare('SELECT id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(fixture.id);
+  assert.ok(parentReceipt);
+
+  // EIN NEUER SCHRITT macht aus n/n wieder 2/3: der Vater oeffnet sich, die
+  // Vater-Gutschrift wird storniert - genau einmal.
+  const added = await api('POST', '/tasks', { title: 'Dritter Schritt', parent_task_id: fixture.id });
+  assert.equal(added.status, 201);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open', 'der Vater ist wieder offen');
+  assert.equal(points(LEA), before, 'die Vater-Gutschrift ist storniert');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(fixture.id).n, 1);
+
+  // UND DAS LOESCHEN des offenen Schritts stellt n/n wieder her: der Server
+  // schliesst den Vater erneut und bucht ihn wieder (neue Quittung).
+  const del = await api('DELETE', `/tasks/${added.body.data.id}`);
+  assert.equal(del.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'done', 'wieder n/n');
+  assert.equal(points(LEA) - before, 5, 'eine zweite Gutschrift, kein Doppel');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'earn'").get(fixture.id).n, 2);
+});
+
+test('CalDAV als dritter Schreiber: Kind-Wechsel rechnet den Vater nach, ohne Punkte zu erfinden', async () => {
+  const fixture = addDaily('Sync-Vater', { dueDate: today, points: 7, steps: 2, stepPoints: 0 });
+  await firstRead();
+  const before = points(LEA);
+
+  applySyncedCompletions(db, [
+    { taskId: fixture.stepIds[0], oldStatus: 'open', newStatus: 'done', completedAt: null },
+  ]);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open', '1/2 oeffnet nichts');
+  assert.equal(ledgerRows(fixture.id).length, 0, 'der Sync bucht keine Punkte');
+
+  applySyncedCompletions(db, [
+    { taskId: fixture.stepIds[1], oldStatus: 'open', newStatus: 'done', completedAt: null },
+  ]);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'done',
+    '2/2 schliesst den Vater auch aus dem Sync');
+  assert.equal(ledgerRows(fixture.id).length, 0, 'und der Sync erfindet keine Gutschrift');
+  assert.equal(points(LEA), before);
+  assert.ok(db.prepare('SELECT id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(fixture.id),
+    'die Quittung des Vaters steht (Verlauf), nur ohne Kredit');
+
+  // Rueckwaerts: der Sync oeffnet einen Schritt -> der Vater ist wieder offen.
+  applySyncedCompletions(db, [
+    { taskId: fixture.stepIds[1], oldStatus: 'done', newStatus: 'open', completedAt: null },
+  ]);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open');
+});
+
+test('CalDAV-Riapertura + neue Spunta am selben Geraet: die ALTE Poste bleibt unangetastet', async () => {
+  // Schritt einer EINMALIGEN Aufgabe: dort gilt die bestehende Regel, dass der
+  // Schritt selbst zahlt. Genau dieser Fall ist der Review-Fall (#14): die
+  // Riapertur bucht keine Punkte gegen, die neue Spunta erzeugt keine neue
+  // Gutschrift, und die alte Poste gehoert NICHT zur neuen Quittung.
+  // EINE EINMALIGE Aufgabe: bei ihr zahlt der Schritt selbst (bestehende
+  // Regel); bei einer taeglichen zahlt der Vater, und dieser Fall ist oben
+  // schon gemessen. Der Review-Fall ist die liegen gebliebene Poste.
+  const parentId = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by)
+    VALUES ('Riapertura', 'open', ?, 0, 'all', 1)
+  `).run(today).lastInsertRowid);
+  const stepId = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by, parent_task_id)
+    VALUES ('Schritt', 'open', ?, 8, 'all', 1, ?)
+  `).run(today, parentId).lastInsertRowid);
+  db.prepare('INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)').run(stepId, LEA);
+  const board = await pairedDisplay();
+  const before = points(LEA);
+
+  const first = await board('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(first.status, 200);
+  const firstReceipt = Number(first.body.data.completion_id);
+  assert.equal(points(LEA) - before, 8, 'die erste Spunta zahlt');
+  const earn = ledgerRows(stepId).find((/** @type {any} */ row) => row.type === 'earn');
+  assert.equal(Number(earn.completion_id), firstReceipt);
+
+  // DIE ECHTE RIAIPERTURA des Syncs: Status zurueck + Quittung entwerten, KEINE
+  // Gegenbuchung (dieselben zwei Schritte wie caldav-reminders-sync).
+  db.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(stepId);
+  syncTaskCompletion(db, stepId, 'done', 'open', null, null, { source: 'caldav', completedAt: null });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(stepId).n, 0);
+  assert.equal(points(LEA) - before, 8, 'der Sync bucht nichts gegen');
+
+  const second = await board('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(second.status, 200, 'die neue Spunta geht');
+  const secondReceipt = Number(second.body.data.completion_id);
+  assert.notEqual(secondReceipt, firstReceipt, 'neue Quittung');
+  assert.equal(points(LEA) - before, 8, 'keine neue Gutschrift (Netto > 0)');
+  assert.equal(Number(ledgerRows(stepId).find((/** @type {any} */ row) => row.type === 'earn').id), Number(earn.id), 'es ist dieselbe Poste');
+
+  const undo = await board('PATCH', `/tasks/${stepId}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA, previous_completion_id: secondReceipt,
+  });
+  assert.equal(undo.status, 409, 'die alte Poste haengt nicht an der neuen Quittung');
+  assert.equal(undo.body.reason, 'display_undo_mixed');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(stepId).status, 'done', 'nichts geschrieben');
+  assert.equal(points(LEA) - before, 8, 'die alte Poste bleibt stehen');
+  assert.equal(Number(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(stepId).n), 0);
+
+  // Und die Anzeige bietet die Ruecknahme nicht an.
+  const listed = await board('GET', '/tasks');
+  const row = listed.body.data.flatMap((/** @type {any} */ task) => task.subtasks ?? []).find((/** @type {any} */ entry) => Number(entry.id) === Number(stepId));
+  assert.equal(row.done_undoable, false);
+});
+
+test('Atomaritaet: ein DB-Fehler in der Vater-Gutschrift laesst Schritt, Vater und Quittungen zurueck', async () => {
+  const fixture = addDaily('Atomar', { dueDate: today, points: 5, steps: 1, stepPoints: 0 });
+  await firstRead();
+  const stepId = fixture.stepIds[0];
+  db.exec(`CREATE TRIGGER fam11_block_parent_earn BEFORE INSERT ON reward_ledger
+    WHEN NEW.task_id = ${fixture.id}
+    BEGIN SELECT RAISE(ABORT, 'blocked for the test'); END`);
+
+  const failed = await api('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(failed.status, 500, 'der Fehler schlaegt durch, statt halb zu schreiben');
+  db.exec('DROP TRIGGER fam11_block_parent_earn');
+
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(stepId).status, 'open', 'der Schritt ist zurueckgerollt');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'open', 'der Vater auch');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id IN (?, ?)').get(stepId, fixture.id).n, 0,
+    'keine Quittung, auch nicht fuer den Vater');
+  assert.equal(ledgerRows(fixture.id).length, 0, 'keine Gutschrift');
+
+  // Ohne den Fehler geht derselbe Weg durch.
+  const ok = await api('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(ok.status, 200);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(fixture.id).status, 'done');
+});
+
+test('Atomaritaet der Ruecknahme: ein DB-Fehler in der Gegenbuchung laesst alles stehen - ein Replay bucht einmal', async () => {
+  const parentId = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by)
+    VALUES ('Atomar Undo', 'open', ?, 0, 'all', 1)
+  `).run(today).lastInsertRowid);
+  const stepId = Number(db.prepare(`
+    INSERT INTO tasks (title, status, due_date, points, visibility, created_by, parent_task_id)
+    VALUES ('Schritt', 'open', ?, 4, 'all', 1, ?)
+  `).run(today, parentId).lastInsertRowid);
+  db.prepare('INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)').run(stepId, LEA);
+  const board = await pairedDisplay();
+  const before = points(LEA);
+
+  // Ein bereits EINGELOESTER Punkt bleibt von jeder Gegenbuchung unberuehrt.
+  db.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, unit)
+    VALUES (?, -3, 'redeem', 'Praemie', 'points')`).run(LEA);
+  const withRedemption = before - 3;
+  const tick = await board('PATCH', `/tasks/${stepId}/status`, { status: 'done', done_by_user_id: LEA });
+  const receipt = Number(tick.body.data.completion_id);
+  assert.equal(points(LEA) - withRedemption, 4);
+
+  db.exec(`CREATE TRIGGER fam11_block_reversal BEFORE INSERT ON reward_ledger
+    WHEN NEW.task_id = ${stepId} AND NEW.type = 'reversal'
+    BEGIN SELECT RAISE(ABORT, 'blocked for the test'); END`);
+  const failed = await board('PATCH', `/tasks/${stepId}/status`, {
+    status: 'open', previous_status: 'open', done_by_user_id: LEA, previous_completion_id: receipt,
+  });
+  assert.equal(failed.status, 500, 'der Storno scheitert sichtbar');
+  db.exec('DROP TRIGGER fam11_block_reversal');
+
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(stepId).status, 'done', 'Status zurueckgerollt');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE id = ? AND revoked_at IS NULL').get(receipt).n, 1,
+    'Quittung bleibt aktiv');
+  assert.equal(points(LEA) - withRedemption, 4, 'die Gutschrift steht');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(stepId).n, 0);
+
+  // REPLAY: zwei Ruecknahmen derselben Quittung gleichzeitig - genau eine
+  // Gegenbuchung, Status danach offen.
+  const [a, b] = await Promise.all([
+    board('PATCH', `/tasks/${stepId}/status`, { status: 'open', previous_status: 'open', done_by_user_id: LEA, previous_completion_id: receipt }),
+    board('PATCH', `/tasks/${stepId}/status`, { status: 'open', previous_status: 'open', done_by_user_id: LEA, previous_completion_id: receipt }),
+  ]);
+  assert.ok([a.status, b.status].every((status) => status === 200), `beide Antworten sind der erreichte Stand (${a.status}/${b.status})`);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(stepId).status, 'open');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(stepId).n, 1,
+    'genau eine Gegenbuchung');
+  assert.equal(points(LEA), withRedemption);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE user_id = ? AND type = 'redeem'").get(LEA).n >= 1, true,
+    'die Einloesung bleibt unangetastet');
+});
+
+test('der Rollover-Schalter: was er anhaelt - und was NICHT', async () => {
+  const fixture = addDaily('Schalter', { dueDate: yesterday, points: 5 });
+  await firstRead();
+  const [older, current] = rowsFor(fixture.id);
+  assert.ok(current, 'der Tag steht');
+  const before = points(LEA);
+  /** @type {{ id: number, stepIds: number[] }} */
+  let pending;
+
+  db.prepare(`INSERT INTO sync_config (key, value) VALUES ('tasks_daily_occurrence_rollover', '0')
+    ON CONFLICT(key) DO UPDATE SET value = '0'`).run();
+  try {
+    // (a) KEIN neues Vorkommen: eine weitere faellige Serie bleibt bei gestern.
+    pending = addDaily('Schalter neu', { dueDate: yesterday });
+    const list = await firstRead();
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id = ?').get(pending.id).n, 1,
+      'die eine Zeile steht');
+    assert.equal(rowsFor(pending.id).length, 0, 'ohne Rollover entsteht keine Tagesidentitaet und kein Tag');
+
+    // (b) die «non fatta»-Ausblendung ist aus: gestern steht wieder in der Liste.
+    assert.equal(list.some((/** @type {any} */ task) => Number(task.id) === Number(older.id)), true,
+      'ohne Rollover wird nichts als geschlossen ausgeblendet');
+
+    // (c) die alte Freiheit der spaeten Spunta ist zurueck - und sie bucht.
+    const late = await api('PATCH', `/tasks/${older.id}/status`, { status: 'done', done_by_user_id: LEA });
+    assert.equal(late.status, 200, 'die Absage haengt am Schalter');
+    assert.equal(points(LEA) - before, 5, 'und bucht wie vor FAM-11');
+
+    // (d) NICHT angehalten: Schema, Quittungen, Storno und Punkte. Die
+    // Ruecknahme funktioniert weiter und bucht genau gegen.
+    const receipt = db.prepare('SELECT id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(older.id);
+    assert.ok(receipt, 'die Quittung steht (Schema und Tombstone bleiben)');
+    const undo = await api('PATCH', `/tasks/${older.id}/status`, { status: 'open' });
+    assert.equal(undo.status, 200);
+    assert.equal(points(LEA), before, 'die Gegenbuchung funktioniert weiter');
+  } finally {
+    db.prepare("DELETE FROM sync_config WHERE key = 'tasks_daily_occurrence_rollover'").run();
+  }
+
+  // Wieder AN: der naechste Lesezugriff holt den Tag nach, die Absage ist zurueck.
+  await firstRead();
+  assert.equal(rowsFor(pending.id).length, 2, 'der Rollover laeuft wieder und holt den Tag nach');
+  const closedAgain = await api('PATCH', `/tasks/${rowsFor(fixture.id)[0].id}/status`, { status: 'done' });
+  assert.equal(closedAgain.status, 409, 'und die Absage fuer den geschlossenen Tag auch');
+});
+
+test('POST: eine taegliche Aufgabe laesst sich nicht rueckwirkend erledigt anlegen', async () => {
+  // "Gestern schon gemacht" ist bei einer EINMALIGEN Aufgabe ein normaler
+  // Vorgang. Bei einer TAEGLICHEN waere es die nachtraegliche Erledigung eines
+  // geschlossenen Tages - dieselbe Absage wie beim spaeten Haken.
+  const before = db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
+  const past = await api('POST', '/tasks', {
+    title: 'Gestern erledigt angelegt', status: 'done', points: 5,
+    is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: yesterday,
+  });
+  assert.equal(past.status, 409, 'kein rueckwirkendes Erledigen');
+  assert.equal(past.body.reason, 'daily_occurrence_closed');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, before, 'nichts angelegt (Transaktion zurueck)');
+
+  // Heute erledigt angelegt bleibt erlaubt.
+  const todayDone = await api('POST', '/tasks', {
+    title: 'Heute erledigt angelegt', status: 'done', points: 0,
+    is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: today,
+  });
+  assert.equal(todayDone.status, 201);
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(todayDone.body.data.id).status, 'done');
 });

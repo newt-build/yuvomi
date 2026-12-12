@@ -470,6 +470,11 @@ async function completeSubtaskFor(subtask, person, ctx, ui = {}) {
     // Der vorgezogene Haken geht zurueck - auf den STAND VON VORHER.
     ui.setDone?.(false, previousStatus);
     window.yuvomi.showToast(errorSentence(err), 'danger');
+    // FAM-11: ein geschlossener Tag. Die Liste liest frisch, damit die Zeile
+    // von gestern durch das Vorkommen von heute ersetzt wird.
+    if (/** @type {any} */ (err)?.data?.reason === 'daily_occurrence_closed') {
+      try { await reloadAfterSave(() => ctx.onChanged()); } catch { /* bleibt beim alten Stand */ }
+    }
     return;
   }
   window.yuvomi.showToast(t('tasks.doneByToast', { name: person.display_name ?? '' }));
@@ -1898,7 +1903,16 @@ async function advanceTaskStatus(task, status, button, ctx, close = closeDetailV
  */
 async function sayWriteFailed(err, ctx, close) {
   window.yuvomi.showToast(errorSentence(err), 'danger');
-  if (isAlreadyDeleted(err, 'tasks_task_not_found')) await afterConfirmedWrite(ctx, close);
+  /** @type {any} */
+  const refusal = err;
+  // FAM-11: Der Tag ist geschlossen (die Seite stand ueber Mitternacht, der
+  // Server hat den verspaeteten Haken abgewiesen). Die Ansicht hat an dieser
+  // Zeile nichts mehr anzubieten - sie geht zu, und die Umgebung liest frisch,
+  // damit das Vorkommen von HEUTE erscheint. Dieselbe Behandlung wie bei einer
+  // geloeschten Aufgabe: der Grund sagt, dass der alte Stand nicht mehr gilt.
+  if (isAlreadyDeleted(err, 'tasks_task_not_found') || refusal?.data?.reason === 'daily_occurrence_closed') {
+    await afterConfirmedWrite(ctx, close);
+  }
 }
 
 /**

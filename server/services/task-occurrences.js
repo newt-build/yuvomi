@@ -17,7 +17,7 @@
  *
  * DIE IDENTITAET IST (SERIE, KALENDERTAG), NICHT DIE ZEILE. `tasks` ist die
  * Zeile des Vorkommens, `occurrence_series_id`/`occurrence_date` sind seine
- * Identitaet (Migration 298). `due_date` bleibt die Anzeige und darf sich
+ * Identitaet (Migration 297). `due_date` bleibt die Anzeige und darf sich
  * bewegen; `occurrence_date` sagt, fuer welchen Tag die Zeile angelegt wurde,
  * und wird nicht umgeschrieben. Der partielle UNIQUE-Index
  * `ux_tasks_occurrence` ist das Netz: hoechstens eine Kopfzeile je Serie und
@@ -47,6 +47,7 @@
 
 import { parseRRule, nextOccurrenceAfter } from './recurrence.js';
 import { todayKey } from '../utils/timezone.js';
+import { syncTaskCompletion } from './task-completions.js';
 
 /** Die eine Aussage „das ist eine taegliche Serie" - an einer Stelle.
  * @param {any} rule
@@ -61,7 +62,7 @@ export function isDailyRule(rule) {
  * bleiben unangetastet.
  * @param {any} d
  */
-function occurrenceRolloverEnabled(d) {
+export function occurrenceRolloverEnabled(d) {
   try {
     const row = d.prepare("SELECT value FROM sync_config WHERE key = 'tasks_daily_occurrence_rollover'").get();
     return row == null || String(row.value) !== '0';
@@ -201,7 +202,7 @@ export function materializeDailyOccurrences(d, { now = new Date() } = {}) {
  * NUR DIE TAGESREGEL, NICHT JEDE VERGANGENHEIT: ein taegliches Vorkommen, das
  * vor heute faellig war und nicht erledigt ist, ist «non fatta» - der Tag ist
  * geschlossen, Punkte gab es dafuer nie. `occurrence_date IS NOT NULL` ist die
- * Marke der taeglichen Serie (Migration 298); eine woechentliche offene Zeile
+ * Marke der taeglichen Serie (Migration 297); eine woechentliche offene Zeile
  * bleibt unveraendert ueberfaellig und sichtbar.
  *
  * Bewusst eine HERGELEITETE Aussage: es gibt keine Statuszeile «verpasst» und
@@ -237,4 +238,116 @@ export function occurrenceState(row, today) {
   const done = Number(row.subtask_done ?? steps?.filter((/** @type {any} */ step) => step.status === 'done').length ?? 0);
   if (total > 0 && done > 0) return 'partial';
   return 'open';
+}
+
+/**
+ * DIE KOPFZEILE, ZU DER EINE ZEILE GEHOERT - wenn sie ein TAEGLICHES,
+ * faelligkeitsverankertes Vorkommen ist (FAM-11). Sonst null.
+ *
+ * `task` darf die Kopfzeile selbst sein oder einer ihrer Schritte. Dieselbe
+ * Grenze wie der Tageswechsel: keine fremde Serie (#2506), keine an die
+ * Erledigung verankerte Serie (deren Tag ist die Handlung), keine einmalige
+ * Aufgabe. Eine Zeile ohne `occurrence_date` (noch nie identifiziert) ist
+ * KEIN geschlossener Tag - sie kann erst gar nicht als "gestern" erkannt
+ * werden, und eine neu angelegte Aufgabe mit altem Datum bleibt damit ein
+ * normaler Vorgang.
+ *
+ * @param {any} d
+ * @param {any} task
+ * @returns {any|null}
+ */
+export function dailyOccurrenceHead(d, task) {
+  if (!task) return null;
+  const head = task.parent_task_id != null
+    ? d.prepare('SELECT * FROM tasks WHERE id = ?').get(task.parent_task_id)
+    : task;
+  if (!head || head.parent_task_id != null) return null;
+  if (!head.is_recurring || !head.recurrence_rule) return null;
+  if (head.external_rrule) return null;
+  if (!isDailyRule(head.recurrence_rule)) return null;
+  return head;
+}
+
+/**
+ * DER GESCHLOSSENE TAG EINES VORKOMMENS - oder null (FAM-11).
+ *
+ * Geschlossen heisst: die Kopfzeile ist eine taegliche Serie, ihre Faelligkeit
+ * steht VOR heute (`due_date`), und ihre Identitaet widerspricht dem nicht
+ * (`occurrence_date` ist NULL - vor dem ersten lesenden Zugriff - oder liegt
+ * ebenfalls vor heute). Eine auf morgen verschobene Zeile ist damit NICHT
+ * geschlossen - sie ist das Vorkommen von morgen.
+ *
+ * Dieselbe Grenze liest der Tageswechsel (`missedDailyWhere`) und der Zustand
+ * (`occurrenceState`): was die Liste als «non fatta» ausblendet, kann hier
+ * nicht mehr abgehakt werden.
+ *
+ * @param {any} d
+ * @param {any} task
+ * @param {{ now?: Date }} [opts]
+ * @returns {any|null} die Kopfzeile, wenn der Tag geschlossen ist
+ */
+export function closedOccurrence(d, task, { now = new Date() } = {}) {
+  const head = dailyOccurrenceHead(d, task);
+  if (!head || head.due_date == null) return null;
+  const today = todayKey(d, now);
+  const day = String(head.due_date).slice(0, 10);
+  if (day >= today) return null;
+  // VOR DEM ERSTEN LESENDEN ZUGRIFF hat der Rollover die Identitaet noch nicht
+  // nachgetragen (`occurrence_date` ist NULL): die Zeile gehoert trotzdem zu
+  // einem vergangenen Tag, denn `due_date` steht davor. Erst wenn die
+  // Identitaet ausdruecklich HEUTE oder spaeter nennt (eine rueckwaerts
+  // verschobene Zeile, die der Tageswechsel als heutige liest), ist sie nicht
+  // geschlossen.
+  if (head.occurrence_date != null && String(head.occurrence_date).slice(0, 10) >= today) return null;
+  return head;
+}
+
+/**
+ * Wie weit die Schritte eines Vaters stehen (FAM-11: die eine Messung, an der
+ * "0/n, teilweise, n/n" haengt - Serverentscheidung, nicht Anzeige).
+ * @param {any} d
+ * @param {any} parentId
+ * @returns {{ total: number, done: number, allDone: boolean }}
+ */
+export function subtaskProgress(d, parentId) {
+  const row = d.prepare(`
+    SELECT COUNT(*) AS total,
+           COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS done
+      FROM tasks WHERE parent_task_id = ?
+  `).get(parentId);
+  const total = Number(row?.total ?? 0);
+  const done = Number(row?.done ?? 0);
+  return { total, done, allDone: total > 0 && done === total };
+}
+
+/**
+ * DER STATUS DES VATERS NACH EINEM KIND-WECHSEL - OHNE PUNKTE (FAM-11).
+ *
+ * Der einkommende CalDAV-Sync ist ein Schreiber von Kind-Status (und von
+ * Hierarchie): aendert sich ein Schritt dort, muss der Vater genauso
+ * nachrechnen wie nach einer Spunta am Kiosk. Er vergibt aber KEINE Punkte
+ * (dieselbe Grenze wie ueberall im Sync) - deshalb setzt diese Fassung nur
+ * Status und Quittung, ohne Ledger, ohne Spawn und ohne Outbound-Vormerkung.
+ * Der Mensch/Kiosk-Weg (`settleDailyParent` in routes/tasks.js) nimmt fuer
+ * dieselbe Entscheidung `subtaskProgress()` und bucht zusaetzlich.
+ *
+ * @param {any} d
+ * @param {any} parent die Kopfzeile
+ * @param {{ source?: string|null, completedAt?: string|null }} [opts]
+ * @returns {{ status: 'done'|'open', receiptId: number|null }|null}
+ */
+export function recalculateDailyParentStatus(d, parent, { source = null, completedAt = null } = {}) {
+  const progress = subtaskProgress(d, parent.id);
+  if (progress.total === 0) return null;
+  if (progress.allDone && parent.status !== 'done') {
+    d.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(parent.id);
+    const receipt = syncTaskCompletion(d, parent.id, parent.status, 'done', null, null, { source, completedAt });
+    return { status: 'done', receiptId: receipt.completionId };
+  }
+  if (!progress.allDone && parent.status === 'done') {
+    d.prepare("UPDATE tasks SET status = 'open' WHERE id = ?").run(parent.id);
+    syncTaskCompletion(d, parent.id, 'done', 'open', null, null);
+    return { status: 'open', receiptId: null };
+  }
+  return null;
 }

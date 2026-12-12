@@ -832,7 +832,7 @@ test('ein Haken MIT Gutschrift ist ruecknehmbar - storniert wird NUR die kausal 
   // FAM-11 / e1508: Die #14-Guardia bleibt fuer alles, was sich NICHT kausal
   // zuordnen laesst (Altbestand ohne `completion_id`, Bonuskorrekturen, eine
   // CalDAV-Riapertura ohne Gegenbuchung). Was AUS GENAU DIESER Spunta stammt,
-  // ist seit Migration 298 belegt und wird beim Undo GENAU EINMAL storniert -
+  // ist seit Migration 297 belegt und wird beim Undo GENAU EINMAL storniert -
   // nicht irgendeine Poste "die einzige", sondern die mit dieser Kennung.
   const parent = addTask('Ruecknahme Punkte', 'all', 0);
   const sub = addSubtask(parent, 'Punkte-Schritt', { points: 10 });

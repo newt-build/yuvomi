@@ -191,13 +191,21 @@ const CAT_DELETE = '`category_in_use` (409, tasks still use the category; `count
 const TAG_GONE = '`tasks_tag_not_found` (404, renamed or removed in the meantime)';
 const FOREIGN_SERIES = '`task_foreign_series` (409, the task repeats in another app with a rule Yuvomi cannot follow - it is in `external_rrule` - and is ticked off there, #2506)';
 
+/** FAM-11: ein geschlossener Tag und der Vater, der von n/n lebt. */
+const CLOSED = '`daily_occurrence_closed` (409, the task is a daily occurrence whose day is over: it can no longer be completed, reopened, moved to another day, or edited as a checklist - the day is closed, keeps zero points and stays as history; the same status on the same row is idempotent and archiving stays allowed)';
+const INCOMPLETE = '`daily_parent_incomplete` (409, a daily task that has steps is completed by its steps: a direct transition to `done` at 0/n or partial is refused, no receipt and no credit is written)';
+
 const CASE_REASONS = {
   '/api/v1/tasks/tags/{tag}': { put: TAG_GONE, delete: TAG_GONE },
-  '/api/v1/tasks': { post: PARENT_GONE },
+  '/api/v1/tasks': { post: `${PARENT_GONE}, ${CLOSED}` },
   '/api/v1/tasks/reorder': { patch: `${TASK_GONE}, ${REORDER_DENIED}` },
   '/api/v1/tasks/reorder/reset': { post: `${TASK_GONE}, ${REORDER_DENIED}` },
-  '/api/v1/tasks/{id}': { get: TASK_GONE, put: `${TASK_GONE}, ${FOREIGN_SERIES}`, delete: TASK_GONE },
-  '/api/v1/tasks/{id}/status': { patch: `${TASK_GONE}, \`display_action\` (403, a paired display can only tick a task off, or undo the tick of a subtask), \`display_not_assignee\` (403, the chosen person is not assigned to this task, so a paired display may not tick it off), \`display_undo_status\` (400, an undo restores the state the tick removed and a tick made at the wall is always a tick from \`open\`; \`status\` must be that state, and \`previous_status\` must repeat it), \`display_undo_receipt\` (400, an undo must name the completion it undoes in \`previous_completion_id\`, the id returned by the tick), \`display_undo_stale\` (409, the subtask changed between reading and undoing: there is no current tick, or the named completion is not it), \`display_undo_not_kiosk\` (409, only a tick this display wrote for a named person can be undone here - a human tick or a CalDAV entry has no proof this device could stand on, and a tick from \`in_progress\` leaves no proof at all), \`display_undo_mixed\` (409, the task carries an open ledger posting that does NOT belong to the named completion - a bonus, a correction, a leftover from a CalDAV reopen without a reversal, legacy credit without a completion id, or a posting that cannot be read - so the removal refuses without writing anything; a posting booked by exactly this tick since migration 298 is reversed once, together with the status, in one transaction, a negative balance is allowed and redeemed rewards stay untouched), ${FOREIGN_SERIES}` },
+  '/api/v1/tasks/{id}': {
+    get: TASK_GONE,
+    put: `${TASK_GONE}, ${FOREIGN_SERIES}, ${CLOSED}, ${INCOMPLETE}`,
+    delete: `${TASK_GONE}, ${CLOSED}`,
+  },
+  '/api/v1/tasks/{id}/status': { patch: `${TASK_GONE}, \`display_action\` (403, a paired display can only tick a task off, or undo the tick of a subtask), \`display_not_assignee\` (403, the chosen person is not assigned to this task, so a paired display may not tick it off), \`display_undo_status\` (400, an undo restores the state the tick removed and a tick made at the wall is always a tick from \`open\`; \`status\` must be that state, and \`previous_status\` must repeat it), \`display_undo_receipt\` (400, an undo must name the completion it undoes in \`previous_completion_id\`, the id returned by the tick), \`display_undo_stale\` (409, the subtask changed between reading and undoing: there is no current tick, or the named completion is not it), \`display_undo_not_kiosk\` (409, only a tick this display wrote for a named person can be undone here - a human tick or a CalDAV entry has no proof this device could stand on, and a tick from \`in_progress\` leaves no proof at all), \`display_undo_mixed\` (409, the task carries an open ledger posting that does NOT belong to the named completion - a bonus, a correction, a leftover from a CalDAV reopen without a reversal, legacy credit without a completion id, or a posting that cannot be read - so the removal refuses without writing anything; a posting booked by exactly this tick since migration 297 is reversed once, together with the status, in one transaction, a negative balance is allowed and redeemed rewards stay untouched), ${CLOSED}, ${INCOMPLETE}, ${FOREIGN_SERIES}` },
   '/api/v1/tasks/{id}/archive': { patch: TASK_GONE },
   '/api/v1/tasks/{id}/check': { patch: TASK_GONE },
   '/api/v1/tasks/{id}/documents': {

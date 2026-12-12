@@ -315,7 +315,7 @@ export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null,
   d.transaction(() => {
     const net = d.prepare(TASK_NET);
     const seriesEarns = d.prepare(SERIES_EARNS_SINCE);
-    // DIE KENNUNG DER SPUNTA REIST MIT (Migration 298, FAM-11). Sie ist der
+    // DIE KENNUNG DER SPUNTA REIST MIT (Migration 297, FAM-11). Sie ist der
     // EINZIGE kausale Bezug zwischen einer Gutschrift und dem Haken, der sie
     // ausgeloest hat - Aufgabe, Zeitpunkt, Betrag, Display und Empfaenger sind
     // es nachweislich nicht (#14). Ohne Quittung (Altbestand, Sync) bleibt sie
@@ -364,7 +364,7 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null, { completion
     // menschlichen Korrektur und der Bestandsdaten. Eine Poste ohne
     // `completion_id` wird dabei NICHT einer Spunta zugeschlagen.
     //
-    // HAT DIE QUITTUNG GAR KEINE POSTE (Bestand von vor 298), faellt der
+    // HAT DIE QUITTUNG GAR KEINE POSTE (Bestand von vor 297), faellt der
     // menschliche Weg auf das alte, aufgabenweite Storno zurueck: er nimmt eine
     // AUFGABE zurueck, nicht eine Spunta, und hat dafuer nie einen Nachweis
     // gebraucht. Der Kiosk geht diesen Weg nicht - er storniert nur ueber
@@ -394,7 +394,7 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null, { completion
  * Zentrale Kopplung an den Aufgaben-Statuswechsel. Vergibt beim Übergang nach
  * 'done' und bucht beim Verlassen von 'done' gegen. Alles andere ist ein No-op.
  *
- * `opts.completionId` nennt die Quittung dieses Uebergangs (Migration 298):
+ * `opts.completionId` nennt die Quittung dieses Uebergangs (Migration 297):
  * die Gutschrift traegt sie, die Gegenbuchung storniert danach NUR ihre Posten.
  * @param {{ completionId?: number|null, now?: Date }} [opts]
  */
@@ -432,7 +432,7 @@ export function postLedger(d, { userId, delta, type, reason = null, taskId = nul
 }
 
 /**
- * NUR DIE POSTEN DIESER SPUNTA ZURUECKNEHMEN (FAM-11, Migration 298).
+ * NUR DIE POSTEN DIESER SPUNTA ZURUECKNEHMEN (FAM-11, Migration 297).
  *
  * DER UNTERSCHIED ZU `reverseTaskEarnings(taskId)` IST DIE FRAGE, NICHT DIE
  * TECHNIK: dort wird eine AUFGABE zurueckgenommen (alle ihre Gutschriften,

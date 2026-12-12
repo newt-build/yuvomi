@@ -274,7 +274,7 @@ const taskProperties = {
   rotation_last_position: { type: ['integer', 'null'], minimum: 0, description: 'The pointer: the pool position that received the last occurrence, null before the first hand-over.' },
   rotation_pool: { type: ['array', 'null'], items: { type: 'integer' }, description: 'Member ids in delivery order, deactivated members included, null when the task does not rotate.' },
   rotation_next_user: { type: ['integer', 'null'], description: 'The member the next occurrence goes to, by the same rule that hands it out; null when rotation is off or no member can take it.' },
-  // FAM-11 (Migration 298): die Identitaet eines TAEGLICHEN Vorkommens. Beide
+  // FAM-11 (Migration 297): die Identitaet eines TAEGLICHEN Vorkommens. Beide
   // Felder sind null fuer alles, was keine taegliche, faelligkeitsverankerte
   // Serie ist; `due_date` bleibt die (veraenderbare) Anzeige.
   occurrence_series_id: { type: ['integer', 'null'], description: 'The series a daily occurrence belongs to. Null for everything that is not a daily, due-anchored series.' },

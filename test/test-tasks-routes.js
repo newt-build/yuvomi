@@ -1431,7 +1431,7 @@ test('PATCH status: das Zuruecknehmen holt die Punkte der benannten Person zurue
   await call('PATCH', `/${id}/status`, { as: admin, body: { status: 'done', done_by_user_id: BOB } });
   await call('PATCH', `/${id}/status`, { as: admin, body: { status: 'open' } });
 
-  // FAM-11: die Quittung wird ENTWERTET, nicht geloescht (Migration 298).
+  // FAM-11: die Quittung wird ENTWERTET, nicht geloescht (Migration 297).
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(id).n, 0);
   // Seit #1607 bleibt die earn-Zeile stehen und eine Gegenbuchung hebt sie auf:
   // gemessen wird deshalb, was bei der Person ankommt, nicht die Zeilenzahl.
@@ -1701,29 +1701,27 @@ test('Serie: der SCHRITT zahlt nicht, der Vater zahlt - und je Serie/Person/Tag 
   const a = created.body.data.id;
   const sa = (await call('POST', '/', { as: admin, body: { title: 'Schritt', points: 9, parent_task_id: a, assigned_to: [kid] } })).body.data.id;
 
-  // Der Vater wird direkt abgehakt: eine Gutschrift, die Folgeinstanz entsteht.
-  await call('PATCH', `/${a}/status`, { as: admin, body: { status: 'done' } });
-  assert.equal(balanceOf(kid), 5, 'der Vater zahlt');
+  // Der Schritt traegt 9 Punkte, schliesst aber nur den 1/1-Vater; gezahlt
+  // wird der VATER mit seinen 5, und zwar genau einmal.
+  await call('PATCH', `/${sa}/status`, { as: admin, body: { status: 'done' } });
+  assert.equal(balanceOf(kid), 5, 'der Vater zahlt, nicht der Schritt');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sa).n, 0, 'der Schritt bucht nichts');
   const b = followupOf(a).id;
   const sb = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(b).id;
 
-  // Vier Tage spaeter: die liegen gebliebene Spunta der ALTEN Instanz bucht
-  // nichts, obwohl sie 9 Punkte traegt.
-  t.mock.timers.setTime(new Date('2031-04-05T09:00:00Z').getTime());
-  await call('PATCH', `/${sa}/status`, { as: admin, body: { status: 'done' } });
-  assert.equal(balanceOf(kid), 5, 'der Schritt selbst zahlt nicht - auch nicht der alte');
-
-  // Die Kopie schliesst ihren Vater (1/1) - und der zahlt an einem NEUEN Tag.
+  // Am naechsten Faelligkeitstag schliesst die Kopie ihren Vater - der zahlt an
+  // einem NEUEN Tag; die Serie bleibt dieselbe.
+  t.mock.timers.setTime(new Date('2031-04-03T09:00:00Z').getTime());
   await call('PATCH', `/${sb}/status`, { as: admin, body: { status: 'done' } });
   assert.equal(balanceOf(kid), 10, 'der Vater der neuen Instanz zahlt');
 
   // Eine dritte Instanz am selben Tag: der Deckel (#1603) haelt.
   const c = followupOf(b).id;
-  await call('PATCH', `/${c}/status`, { as: admin, body: { status: 'done' } });
+  const sc = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(c).id;
+  await call('PATCH', `/${sc}/status`, { as: admin, body: { status: 'done' } });
   assert.equal(balanceOf(kid), 10, 'je Serie, Person und Tag eine Gutschrift - auch fuer den Vater');
 
   // Die Serie der Kopie bleibt die der ersten Teilaufgabe.
-  const sc = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(c).id;
   assert.deepEqual(
     db.prepare('SELECT recurrence_series_id AS s FROM tasks WHERE id IN (?, ?) ORDER BY id').all(sb, sc).map((r) => r.s),
     [sa, sa], 'jede Kopie traegt die erste Teilaufgabe als Serie, nicht ihre direkte Vorgaengerin',

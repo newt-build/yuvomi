@@ -203,7 +203,7 @@ export function activeCompletion(d, taskId) {
 }
 
 /**
- * DIE FOLGEINSTANZ, DIE DIESE SPUNTA ANGELEGT HAT (Migration 298).
+ * DIE FOLGEINSTANZ, DIE DIESE SPUNTA ANGELEGT HAT (Migration 297).
  * Ein Undo nimmt genau sie zurueck - und nie die Zeile, die der Tageswechsel
  * erzeugt hat, denn die nennt keine Quittung.
  * @param {any} d
@@ -362,7 +362,7 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
   const db = /** @type {any} */ (d);
   if (!done) {
     // Wer nicht mehr erledigt ist, hat weder Beweis noch Verlauf - die Zeile
-    // bleibt aber als REVOCATION stehen (Migration 298): eine Poste, die auf
+    // bleibt aber als REVOCATION stehen (Migration 297): eine Poste, die auf
     // ihre Kennung zeigt, verliert damit nie ihren Bezug.
     //
     // OHNE Beobachter, wie das frueher das DELETE: ein Hierarchiewechsel ist
@@ -412,7 +412,7 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
 
 /**
  * Erledigung zurücknehmen: die Zeile wird ENTWERTET, nicht gelöscht
- * (`revoked_at`, Migration 298).
+ * (`revoked_at`, Migration 297).
  *
  * WARUM NICHT MEHR GELÖSCHT: eine Ledger-Poste trägt seit #85 die Kennung der
  * Spunta, die sie erzeugt hat (`reward_ledger.completion_id`). Löschen hieße,
@@ -497,7 +497,7 @@ export function syncTaskCompletion(d, taskId, oldStatus, newStatus, actingUserId
   // ein Geraet, das aus `in_progress` abhakt, hinterlaesst keine Zeile, aus der
   // eine Ruecknahme den Vorher-Stand ableiten koennte (`displayTickKeepsProof`).
   //
-  // RUECKGABE (Migration 298): die Kennung der Quittung, die dieser Uebergang
+  // RUECKGABE (Migration 297): die Kennung der Quittung, die dieser Uebergang
   // hinterlaesst (`completionId`) bzw. zuruecknimmt (`revokedId`). Der Aufrufer
   // bindet daran seine Ledger-Posten - ohne Kennung keine kausale Gegenbuchung.
   /** @type {{ completionId: number|null, revokedId: number|null }} */

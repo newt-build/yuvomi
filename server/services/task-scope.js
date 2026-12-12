@@ -71,7 +71,7 @@ export function taskScopeWhere(alias, { includeFuture = false, includeSubtasks =
   // erledigt wurde, ist «non fatta» - der Tag ist geschlossen. Die Zeile bleibt
   // (samt Teilaufgaben) stehen und steht in jeder Historie; sie gehoert nur
   // nicht mehr in die Liste von heute. NUR taegliche Zeilen tragen
-  // `occurrence_date` (Migration 298), eine woechentliche offene Aufgabe bleibt
+  // `occurrence_date` (Migration 297), eine woechentliche offene Aufgabe bleibt
   // darum unveraendert sichtbar.
   //
   // NICHT BEI `includeFuture`: dieser Schalter heisst „zeig mir alles Geplante“
