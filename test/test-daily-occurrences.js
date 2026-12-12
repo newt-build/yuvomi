@@ -283,6 +283,32 @@ test('idempotent: zweiter Zugriff, gleichzeitige Zugriffe und ein "Neustart" leg
   }, /UNIQUE|constraint/i);
 });
 
+test('verspaetete Spunta und uebersprungene Tage: kein zweites Vorkommen fuer heute', async () => {
+  const fixture = addDaily('Spaet abgehakt', { dueDate: yesterday, points: 4 });
+  await firstRead();
+  const todayRow = db.prepare(
+    'SELECT * FROM tasks WHERE occurrence_series_id = ? AND occurrence_date = ? AND parent_task_id IS NULL',
+  ).get(fixture.id, today);
+  assert.ok(todayRow, 'der Tageswechsel hat heute angelegt');
+
+  // JETZT wird GESTERN abgehakt (nach Mitternacht): die Spunta rechnet ihren
+  // Nachfolger und findet das Vorkommen von heute - sie legt es nicht noch einmal an.
+  const late = await api('PATCH', `/tasks/${fixture.id}/status`, { status: 'done', done_by_user_id: LEA });
+  assert.equal(late.status, 200, 'die verspaetete Spunta selbst ist erlaubt');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE occurrence_series_id = ?').get(fixture.id).n, 2,
+    'genau zwei Zeilen: gestern und heute');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(todayRow.id).status, 'open',
+    'und heute bleibt offen, nicht abgehakt');
+  assert.equal(late.body.data.next_due_date, today, 'die Antwort nennt das bereits stehende Vorkommen');
+
+  // UEBERSPRUNGENE TAGE: eine Serie, die seit drei Tagen offen stand, legt nur
+  // HEUTE an - keine zwei Nachtraege, kein Berg ueberfaelliger Zeilen.
+  const skipped = addDaily('Drei Tage liegen geblieben', { dueDate: shiftDateKey(today, -3) });
+  await firstRead();
+  const rows = rowsFor(skipped.id);
+  assert.deepEqual(rows.map((/** @type {any} */ r) => r.occurrence_date), [shiftDateKey(today, -3), today]);
+});
+
 test('DST: der Tag kommt aus der Zone des Haushalts, nicht aus einem 24-Stunden-Takt', () => {
   const spring = addDaily('Fruehling', { dueDate: '2026-03-28', steps: 1 });
   const autumn = addDaily('Herbst', { dueDate: '2026-10-24', steps: 1 });
@@ -314,6 +340,12 @@ test('nicht-taegliche Aufgaben bleiben unveraendert: einmalig und woechentlich',
     INSERT INTO tasks (title, status, is_recurring, recurrence_rule, due_date, visibility, created_by)
     VALUES ('Woechentlich', 'open', 1, 'FREQ=WEEKLY;BYDAY=MO', ?, 'all', 1)
   `).run(yesterday).lastInsertRowid);
+  // TAEGLICH, ABER NICHT HEUTE FAELLIG: INTERVAL=2 ab gestern heisst morgen.
+  const everyOtherDay = Number(db.prepare(`
+    INSERT INTO tasks (title, status, is_recurring, recurrence_rule, due_date, visibility, created_by,
+                       occurrence_series_id, occurrence_date)
+    VALUES ('Alle zwei Tage', 'open', 1, 'FREQ=DAILY;INTERVAL=2', ?, 'all', 1, NULL, NULL)
+  `).run(yesterday).lastInsertRowid);
 
   const list = await firstRead();
   const ids = new Set(list.map((/** @type {any} */ t) => Number(t.id)));
@@ -321,6 +353,9 @@ test('nicht-taegliche Aufgaben bleiben unveraendert: einmalig und woechentlich',
   assert.equal(ids.has(weekly), true, 'eine offene woechentliche bleibt sichtbar (kein «missed»)');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE title IN (?, ?)').get('Einmalig', 'Woechentlich').n, 2,
     'und es entsteht keine zweite Zeile');
+  assert.equal(ids.has(everyOtherDay), true, 'eine taegliche Serie mit INTERVAL=2 bleibt stehen');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id = ? OR recurrence_origin_id = ?').get(everyOtherDay, everyOtherDay).n, 1,
+    'und legt heute KEIN Vorkommen an (nicht in der Faelligkeit)');
   assert.equal(db.prepare('SELECT occurrence_date FROM tasks WHERE id = ?').get(weekly).occurrence_date, null,
     'nicht-taegliche Serien tragen keine Tagesidentitaet');
 });

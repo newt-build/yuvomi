@@ -230,8 +230,11 @@ export function occurrenceState(row, today) {
   if (row?.occurrence_date == null) return null;
   if (row.status === 'done') return 'done';
   if (row.due_date != null && String(row.due_date).slice(0, 10) < today) return 'missed';
-  const total = Number(row.subtask_total ?? 0);
-  const done = Number(row.subtask_done ?? 0);
+  // Zwei Formen derselben Zahl: die Liste bringt die Zaehler mit, die
+  // Detailansicht ihre `subtasks` (GET /tasks/{id} hat keine Zaehler).
+  const steps = Array.isArray(row.subtasks) ? row.subtasks : null;
+  const total = Number(row.subtask_total ?? steps?.length ?? 0);
+  const done = Number(row.subtask_done ?? steps?.filter((/** @type {any} */ step) => step.status === 'done').length ?? 0);
   if (total > 0 && done > 0) return 'partial';
   return 'open';
 }
