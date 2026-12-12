@@ -687,8 +687,8 @@ test('POST /visits/:id/unpay: Admin setzt paid_at zurueck und oeffnet die Zahlun
   assert.equal(sessionRow(PAY_SESSION_ID).paid_at, null, 'paid_at in der Zeile zurueckgesetzt');
   assert.equal(taskRow(PAYMENT_TASK_ID).status, 'open', 'die Zahlungsaufgabe ist wieder offen');
   assert.equal(
-    db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(PAYMENT_TASK_ID).n, 0,
-    'der Erledigungseintrag geht mit der Zahlung (#1836)',
+    db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(PAYMENT_TASK_ID).n, 0,
+    'der Erledigungseintrag geht mit der Zahlung (#1836) - als entwertete Spur bleibt er stehen (FAM-11)',
   );
 
   // reconcilePaymentTasks() laeuft in GET /visits und bucht jede Zeile mit einer

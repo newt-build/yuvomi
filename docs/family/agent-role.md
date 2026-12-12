@@ -131,7 +131,7 @@ es gelten die bestehenden Routen und Rechte.
   **296**.
 - Logopedia (#2) ist offen und enthaelt auf seinem alten Base ebenfalls eine
   **295** (`task_completions.reference`). Nach dem Agente-Land nimmt es die
-  naechste freie Nummer (**297**) und rebast sich auf diesen Stand.
+  naechste freie Nummer (nach FAM-11 die **298**) und rebast sich auf diesen Stand.
 - Gemeinsame Dateien mit #2: `server/db.js`, `package.json`,
   `docs/test-suites.md`, `server/services/task-completions.js`,
   `public/components/task-detail.js`, `public/pages/tasks.js` und die

@@ -28,6 +28,8 @@
  * Guards: test/test-task-scope.js
  */
 
+import { missedDailyWhere } from './task-occurrences.js';
+
 /**
  * WHERE-Fragment für die Grundauswahl einer Aufgabenliste.
  *
@@ -48,11 +50,13 @@
  * @param {boolean} [opts.includeFuture]   true = auch Aufgaben, die erst später
  *                                         beginnen (kein Bind nötig)
  * @param {boolean} [opts.includeSubtasks] true = auch Unteraufgaben als eigene Zeilen
+ * @param {boolean} [opts.missedDaily]     true = geschlossene taegliche Vorkommen
+ *                                         («non fatta») aus der heutigen Liste nehmen
  * @param {string}  [opts.bind]            Platzhalter des lokalen Tagesschlüssels:
  *                                         '?' (positional) oder benannt wie '@today'
  * @returns {string} SQL-Fragment (ohne führendes AND), nie leer
  */
-export function taskScopeWhere(alias, { includeFuture = false, includeSubtasks = false, bind = '?' } = {}) {
+export function taskScopeWhere(alias, { includeFuture = false, includeSubtasks = false, missedDaily = false, bind = '?' } = {}) {
   const parts = [];
 
   // Eine Unteraufgabe ist ein Punkt ihrer Elternaufgabe, kein eigener
@@ -62,6 +66,17 @@ export function taskScopeWhere(alias, { includeFuture = false, includeSubtasks =
   // `start_date` ist Yuvomis „ab wann taucht das auf" - eine Aufgabe ohne
   // Startdatum gilt als sofort begonnen.
   if (!includeFuture) parts.push(`(${alias}.start_date IS NULL OR ${alias}.start_date <= ${bind})`);
+
+  // FAM-11: Ein TAEGLICHES Vorkommen, dessen Tag vorbei ist und das nicht
+  // erledigt wurde, ist «non fatta» - der Tag ist geschlossen. Die Zeile bleibt
+  // (samt Teilaufgaben) stehen und steht in jeder Historie; sie gehoert nur
+  // nicht mehr in die Liste von heute. NUR taegliche Zeilen tragen
+  // `occurrence_date` (Migration 297), eine woechentliche offene Aufgabe bleibt
+  // darum unveraendert sichtbar.
+  //
+  // NICHT BEI `includeFuture`: dieser Schalter heisst „zeig mir alles Geplante“
+  // und ist der Weg, auf dem ein Mensch die geschlossenen Tage nachschlaegt.
+  if (!includeFuture && missedDaily) parts.push(missedDailyWhere(alias, bind));
 
   // Beide Schalter zugleich gesetzt: das Fragment ist dann bedingungslos wahr.
   // Ein leerer String würde beim Aufrufer zu `AND ` und damit zu einem
@@ -79,6 +94,16 @@ export function taskScopeWhere(alias, { includeFuture = false, includeSubtasks =
  */
 export function taskScopeNeedsToday({ includeFuture = false } = {}) {
   return !includeFuture;
+}
+
+/**
+ * Wie oft der Tagesschluessel an `taskScopeWhere` gebunden werden muss.
+ * Aufrufer mit positionalen Platzhaltern zaehlen ihre Parameter selbst; wer
+ * `missedDaily` einschaltet, braucht den Tag ein zweites Mal.
+ */
+export function taskScopeTodayBinds({ includeFuture = false, missedDaily = false } = {}) {
+  if (includeFuture) return 0;
+  return missedDaily ? 2 : 1;
 }
 
 /**

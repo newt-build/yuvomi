@@ -1927,6 +1927,51 @@ function taskQuery() {
   return params.toString() ? `?${params}` : '';
 }
 
+/**
+ * FAM-11: DER TAG WECHSELT AUCH BEI OFFENER SEITE.
+ *
+ * Der Server legt das taegliche Vorkommen des neuen Tages beim LESEN an; die
+ * Seite muss es also nur noch einmal lesen. Sie schreibt NICHTS - kein
+ * `PATCH`, kein „Tag erzeugen" aus dem Browser. Zwei Ausloeser genuegen: der
+ * Minutenblick (die Seite kann ueber Mitternacht offen stehen) und die
+ * Rueckkehr in den Tab (das Tablett war die Nacht ueber im Standby). Beide
+ * fragen nur `todayKey()`; solange der Tag derselbe ist, passiert nichts weiter
+ * als ein Vergleich.
+ *
+ * Nur die Liste: der Verlauf ist ein Feed und hat keinen „heute"-Begriff.
+ */
+/**
+ * @param {any} container
+ * @param {AbortSignal|null|undefined} signal
+ */
+function wireDayChangeRefresh(container, signal) {
+  /** @type {string} */
+  let paintedDay = todayKey();
+  let busy = false;
+  const refreshIfNewDay = async () => {
+    if (signal?.aborted || busy) return;
+    const day = todayKey();
+    if (day === paintedDay) return;
+    busy = true;
+    try {
+      await loadTasks(container);
+      paintedDay = day;
+    } catch {
+      // Der naechste Ausloeser versucht es erneut; ein stiller Fehlschlag darf
+      // die Seite nicht in einen dauerhaften „alten Tag" kippen.
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(refreshIfNewDay, 60_000);
+  const onVisible = () => { if (document.visibilityState === 'visible') refreshIfNewDay(); };
+  document.addEventListener('visibilitychange', onVisible);
+  signal?.addEventListener('abort', () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisible);
+  }, { once: true });
+}
+
 async function loadTasks(container, renderOpts = {}) {
   // Ohne Container steht diese Seite gar nicht - die Aufgabe wurde von der
   // Uebersicht oder aus dem Kalender geoeffnet (#918), und dort frischt der
@@ -7581,6 +7626,7 @@ export async function render(container, { user, signal } = {}) {
   // `loadHistory` faengt seinen Fehler selbst ab und wirft nie.
   if (state.viewMode === 'history') await firstPaint;
   mountTaskSplit(container, signal);
+  if (state.viewMode !== 'history') wireDayChangeRefresh(container, signal);
 }
 
 // Testfläche: nur reine Funktionen, deren Vertrag außerhalb dieser Datei zählt.

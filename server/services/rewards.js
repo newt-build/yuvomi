@@ -307,7 +307,7 @@ function lateDecay(d, task, today) {
  * @param {Date}   [opts.now]  Ersetzbar für Tests - Zeitpunkt der Buchung UND
  *                             der Tag, an dem der Serien-Deckel misst.
  */
-export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null, { now = new Date() } = {}) {
+export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null, { now = new Date(), completionId = null } = {}) {
   const task = d.prepare('SELECT id, points, title, recurrence_series_id, due_date FROM tasks WHERE id = ?').get(taskId);
   if (!task || !Number.isInteger(task.points) || task.points <= 0) return;
   const targets = rewardTargets(d, taskId, actingUserId, doneByUserId);
@@ -315,8 +315,13 @@ export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null,
   d.transaction(() => {
     const net = d.prepare(TASK_NET);
     const seriesEarns = d.prepare(SERIES_EARNS_SINCE);
-    const ins = d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, created_at, series_id, decay_days, base_points)
-      VALUES (?, ?, 'earn', ?, ?, ?, ?, ?, ?, ?)`);
+    // DIE KENNUNG DER SPUNTA REIST MIT (Migration 297, FAM-11). Sie ist der
+    // EINZIGE kausale Bezug zwischen einer Gutschrift und dem Haken, der sie
+    // ausgeloest hat - Aufgabe, Zeitpunkt, Betrag, Display und Empfaenger sind
+    // es nachweislich nicht (#14). Ohne Quittung (Altbestand, Sync) bleibt sie
+    // NULL, und die #14-Guardia gilt fuer diese Zeile weiter.
+    const ins = d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, created_at, series_id, decay_days, base_points, completion_id)
+      VALUES (?, ?, 'earn', ?, ?, ?, ?, ?, ?, ?, ?)`);
     const series = seriesOfTask(d, task);
     const zone = householdTimeZone(d);
     const today = todayKey(d, now);
@@ -327,7 +332,7 @@ export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null,
       const paidToday = seriesEarns.all({ series, user: uid, task: taskId, since })
         .some((row) => utcToWall(row.created_at, zone)?.date === today);
       if (paidToday) continue;
-      ins.run(uid, decay.awarded, task.title || null, taskId, actingUserId || null, ledgerTimestamp(now), series, decay.days, decay.base);
+      ins.run(uid, decay.awarded, task.title || null, taskId, actingUserId || null, ledgerTimestamp(now), series, decay.days, decay.base, completionId ?? null);
     }
   })();
 }
@@ -340,7 +345,7 @@ export function awardForCompletion(d, taskId, actingUserId, doneByUserId = null,
  * Idempotent: nach der Gegenbuchung ist das Netto 0, ein zweiter Aufruf findet
  * nichts mehr.
  */
-export function reverseTaskEarnings(d, taskId, actingUserId = null) {
+export function reverseTaskEarnings(d, taskId, actingUserId = null, { completionId = null } = /** @type {any} */ ({})) {
   // OHNE PERSONENFILTER, UND DAS BLEIBT SO (#1205). Seit eine benannte
   // erledigende Person die Punkte bekommen kann, ist der Empfänger einer
   // earn-Zeile nicht mehr aus der Zuweisung ableitbar - ein Filter auf
@@ -354,77 +359,51 @@ export function reverseTaskEarnings(d, taskId, actingUserId = null) {
     // dass diese Gutschrift zurückgenommen ist - weder die Liste "zuletzt
     // verdient" noch der Serien-Deckel. Offen ist je Person höchstens eine
     // Gutschrift (der Netto-Stand lässt keine zweite zu), also die jüngste.
+    // MIT Quittung wird NUR storniert, was aus DIESER Spunta stammt (FAM-11).
+    // Ohne sie bleibt es beim alten, aufgabenweiten Storno - der Weg der
+    // menschlichen Korrektur und der Bestandsdaten. Eine Poste ohne
+    // `completion_id` wird dabei NICHT einer Spunta zugeschlagen.
+    //
+    // HAT DIE QUITTUNG GAR KEINE POSTE (Bestand von vor 297), faellt der
+    // menschliche Weg auf das alte, aufgabenweite Storno zurueck: er nimmt eine
+    // AUFGABE zurueck, nicht eine Spunta, und hat dafuer nie einen Nachweis
+    // gebraucht. Der Kiosk geht diesen Weg nicht - er storniert nur ueber
+    // `reverseCompletionEarnings`, also ausschliesslich belegte Posten.
+    let onlyCausal = completionId != null;
+    if (onlyCausal) {
+      onlyCausal = !!d.prepare('SELECT 1 FROM reward_ledger WHERE completion_id = ? LIMIT 1').get(completionId);
+    }
     const open = d.prepare(`
       SELECT user_id, SUM(delta) AS net, MAX(CASE WHEN type = 'earn' THEN id END) AS earn_id
       FROM reward_ledger
       WHERE task_id = ? AND type IN ('earn', 'reversal') AND unit = 'points'
+        ${onlyCausal ? 'AND completion_id = ?' : ''}
       GROUP BY user_id
       HAVING SUM(delta) > 0
-    `).all(taskId);
+    `).all(...(onlyCausal ? [taskId, completionId] : [taskId]));
     const reason = d.prepare('SELECT reason FROM reward_ledger WHERE id = ?');
-    const ins = d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, reverses_id)
-      VALUES (?, ?, 'reversal', ?, ?, ?, ?)`);
+    const ins = d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, reverses_id, completion_id)
+      VALUES (?, ?, 'reversal', ?, ?, ?, ?, ?)`);
     for (const row of open) {
-      ins.run(row.user_id, -row.net, reason.get(row.earn_id)?.reason ?? null, taskId, actingUserId || null, row.earn_id);
+      ins.run(row.user_id, -row.net, reason.get(row.earn_id)?.reason ?? null, taskId, actingUserId || null, row.earn_id, completionId ?? null);
     }
   })();
 }
 
 /**
- * TRAEGT DIE AUFGABE OFFENE POSTEN? (2026-12-11, nach dem NO-GO der Review.)
- *
- * DIE FRAGE IST NUR NOCH JA/NEIN, UND SIE ENTSCHEIDET UEBER EINEN RIFUEGEL, NICHT
- * UEBER EINEN STORNO. Der fruehere Entwurf suchte die eine offene Poste, die
- * "zu dieser Spunta" gehoert, und buchte sie gegen. Das war nicht belegbar: es
- * gibt keine Spalte, die eine Ledger-Zeile an eine Erledigungszeile bindet, und
- * `created_by`/`user_id` sind KEIN kausaler Bezug - nach einer CalDAV-Riapertura
- * (die keine Punkte gegenbucht) und einer neuen Spunta ohne neue Gutschrift
- * traegt die offene Poste der ALTEN Spunta noch dasselbe Geraet und denselben
- * Empfaenger. Zeit, Betrag, Name, Aufgabe, Display und "ist die einzige" duerfen
- * diese Luecke nicht fuellen (Mandat), also gibt es hier keinen Storno mehr:
- *
- *   offene Poste irgendwo auf der Aufgabe  ->  der Kiosk nimmt NICHTS zurueck.
- *
- * "OFFEN" HEISST: eine Zeile mit `unit = 'points'` und dieser `task_id`, die
- * nicht durch die Gegenbuchung einer anderen Zeile (`reverses_id`) geschlossen
- * ist und selbst keine Gegenbuchung ist. Dazu zaehlen Gutschrift, Bonus,
- * Korrektur, eine Gegenbuchung ohne `reverses_id` und alles, was sich nicht
- * lesen laesst - der Aufrufer verweigert dann (`ok: false`, fail-closed). Eine
- * bereits geschlossene Poste ist GESCHICHTE und blockiert nicht; sie wird aber
- * auch nicht angefasst.
- *
- * `earnId` gibt es nicht mehr: der Kiosk bucht auf diesem Weg NICHTS.
- *
- * @param {any} d
- * @param {number|string} taskId
- * @returns {{ ok: true, open: number } | { ok: false }}
- */
-export function openTaskPostings(d, taskId) {
-  try {
-    /** @type {Array<{ id: number, reverses_id: number|null }>} */
-    const rows = d.prepare(`
-      SELECT id, reverses_id
-      FROM reward_ledger
-      WHERE task_id = ? AND unit = 'points'
-      ORDER BY id ASC
-    `).all(taskId);
-    const closed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
-    const open = rows.filter((row) => row.reverses_id == null && !closed.has(Number(row.id)));
-    return { ok: true, open: open.length };
-  } catch {
-    return { ok: false };
-  }
-}
-
-/**
  * Zentrale Kopplung an den Aufgaben-Statuswechsel. Vergibt beim Übergang nach
  * 'done' und bucht beim Verlassen von 'done' gegen. Alles andere ist ein No-op.
+ *
+ * `opts.completionId` nennt die Quittung dieses Uebergangs (Migration 297):
+ * die Gutschrift traegt sie, die Gegenbuchung storniert danach NUR ihre Posten.
+ * @param {{ completionId?: number|null, now?: Date }} [opts]
  */
-export function syncTaskRewards(d, taskId, oldStatus, newStatus, actingUserId, doneByUserId = null, opts = {}) {
+export function syncTaskRewards(d, taskId, oldStatus, newStatus, actingUserId, doneByUserId = null, opts = /** @type {any} */ ({})) {
   const wasDone = oldStatus === 'done';
   const isDone = newStatus === 'done';
-  if (isDone && !wasDone) awardForCompletion(d, taskId, actingUserId, doneByUserId, opts);
-  else if (wasDone && !isDone) reverseTaskEarnings(d, taskId, actingUserId);
+  const { completionId = null, ...rest } = /** @type {any} */ (opts);
+  if (isDone && !wasDone) awardForCompletion(d, taskId, actingUserId, doneByUserId, { ...rest, completionId });
+  else if (wasDone && !isDone) reverseTaskEarnings(d, taskId, actingUserId, { completionId });
 }
 
 /**
@@ -450,4 +429,95 @@ export function postLedger(d, { userId, delta, type, reason = null, taskId = nul
     redemption_id: redemptionId,
     created_by: createdBy,
   });
+}
+
+/**
+ * NUR DIE POSTEN DIESER SPUNTA ZURUECKNEHMEN (FAM-11, Migration 297).
+ *
+ * DER UNTERSCHIED ZU `reverseTaskEarnings(taskId)` IST DIE FRAGE, NICHT DIE
+ * TECHNIK: dort wird eine AUFGABE zurueckgenommen (alle ihre Gutschriften,
+ * weil der Mensch die Aufgabe oeffnet), hier eine SPUNTA. Gebucht wird
+ * ausschliesslich auf Zeilen mit `completion_id = @completion`, je Person
+ * hoechstens einmal und nur solange ihr Netto positiv ist. Eine zweite
+ * Gegenbuchung findet nichts mehr - der Aufruf ist idempotent, auch bei
+ * wiederholter oder paralleler Ruecknahme.
+ *
+ * Der Saldo darf dabei negativ werden: bereits eingeloeste Praemien bleiben
+ * unangetastet, weil hier keine Einloesung angefasst wird.
+ *
+ * @param {any} d
+ * @param {number|string|null} completionId
+ * @param {number|null} actingUserId
+ * @returns {number} Anzahl geschriebener Gegenbuchungen
+ */
+export function reverseCompletionEarnings(d, completionId, actingUserId = null) {
+  if (completionId == null) return 0;
+  let booked = 0;
+  d.transaction(() => {
+    const open = d.prepare(`
+      SELECT user_id, SUM(delta) AS net, MAX(CASE WHEN type = 'earn' THEN id END) AS earn_id,
+             MAX(task_id) AS task_id
+        FROM reward_ledger
+       WHERE completion_id = ? AND task_id IS NOT NULL AND unit = 'points'
+         AND type IN ('earn', 'reversal')
+       GROUP BY user_id
+      HAVING SUM(delta) > 0
+    `).all(completionId);
+    const reason = d.prepare('SELECT reason FROM reward_ledger WHERE id = ?');
+    const ins = d.prepare(`INSERT INTO reward_ledger (user_id, delta, type, reason, task_id, created_by, reverses_id, completion_id)
+      VALUES (?, ?, 'reversal', ?, ?, ?, ?, ?)`);
+    for (const row of open) {
+      ins.run(
+        row.user_id, -row.net, reason.get(row.earn_id)?.reason ?? null,
+        row.task_id, actingUserId || null, row.earn_id, completionId,
+      );
+      booked += 1;
+    }
+  })();
+  return booked;
+}
+
+/**
+ * DER KAUSALE RIEGEL DER KIOSK-RUECKNAHME.
+ *
+ * Die #14-Frage bleibt gestellt, nur praeziser: liegt auf der Aufgabe eine
+ * OFFENE Poste, die NICHT aus der genannten Spunta stammt? Dann wird nichts
+ * zurueckgenommen (`blocking > 0`, fail-closed), denn fuer sie gibt es keinen
+ * belegten Bezug. Posten MIT dieser `completion_id` sind der Fall, den #85
+ * erlaubt: sie werden genau einmal storniert.
+ *
+ * `linked` ist die Zahl der offenen, kausal gebundenen Posten (die Gegenbuchung
+ * erwartet sie), `blocking` die Zahl der fremden. Unlesbar = blockiert.
+ *
+ * @param {any} d
+ * @param {number|string} taskId
+ * @param {number|null} completionId
+ * @returns {{ ok: true, open: number, linked: number, blocking: number } | { ok: false }}
+ */
+export function postingsBlockingReversal(d, taskId, completionId) {
+  try {
+    // EINE KENNUNG ZEIGT NUR, SOLANGE IHRE QUITTUNG AKTIV IST. Nach einer
+    // Revocation (CalDAV-Riapertura, Undo) bleibt die Poste offen, aber sie
+    // gehoert zu einem VORGANG, DER VORBEI IST - sie ist damit genauso
+    // unzugeordnet wie Altbestand ohne Kennung und blockiert (genau der Fall
+    // der #14-Review, jetzt ohne Raten).
+    const live = completionId == null ? null : d.prepare(
+      'SELECT id FROM task_completions WHERE id = ? AND task_id = ? AND revoked_at IS NULL',
+    ).get(completionId, taskId);
+    /** @type {Array<{ id: number, reverses_id: number|null, completion_id: number|null }>} */
+    const rows = d.prepare(`
+      SELECT id, reverses_id, completion_id
+        FROM reward_ledger
+       WHERE task_id = ? AND unit = 'points'
+       ORDER BY id ASC
+    `).all(taskId);
+    const closed = new Set(rows.filter((row) => row.reverses_id != null).map((row) => Number(row.reverses_id)));
+    const open = rows.filter((row) => row.reverses_id == null && !closed.has(Number(row.id)));
+    const linked = live == null
+      ? 0
+      : open.filter((row) => Number(row.completion_id) === Number(live.id)).length;
+    return { ok: true, open: open.length, linked, blocking: open.length - linked };
+  } catch {
+    return { ok: false };
+  }
 }

@@ -12569,6 +12569,114 @@ const MIGRATIONS = [
           BEGIN UPDATE users SET avatar_key = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
       `,
   },
+  {
+    version: 297,
+    description: 'Family tasks: daily occurrence identity and causal completion receipts',
+    // FAM-11 / Orca #85 — DREI ADDITIVE SPALTEN, KEIN REBUILD UND KEIN BACKFILL
+    // VON PUNKTEN.
+    //
+    // 1. `tasks.occurrence_series_id` / `tasks.occurrence_date` geben einer
+    //    TAEGLICHEN Serie die Identitaet ihres Kalendertages: welche Serie, an
+    //    welchem Haushaltstag. Nur die Kopfzeile einer taeglichen Serie traegt
+    //    beides (die Migration setzt es, der Rollover schreibt es); alle anderen
+    //    Aufgaben bleiben NULL. Damit ist `occurrence_date IS NOT NULL` die eine
+    //    Aussage "das ist ein taegliches Vorkommen" - es gibt keine zweite,
+    //    abgeleitete Regel im Code. Der partielle UNIQUE-Index ist das
+    //    Idempotenz-Netz des Rollovers: hoechstens EINE Kopfzeile je Serie und
+    //    Tag, auch nach Neustart, Doppelzugriff oder verspaeteter Spunta.
+    //    `due_date` bleibt, was es war (eine veraenderbare Anzeige); die
+    //    Identitaet haengt nicht daran.
+    //
+    // 2. `reward_ledger.completion_id` bindet eine NEUE Poste kausal an genau
+    //    die Erledigungszeile, die sie ausgeloest hat. KEIN Fremdschluessel:
+    //    die Zeile bleibt als Tombstone stehen (revoked_at), und ein alter
+    //    Bestand ohne Bindung bleibt NULL - die #14-Guardia gilt fuer ihn
+    //    weiter, statt eine Zugehoerigkeit zu raten.
+    //
+    // 3. `task_completions.revoked_at` macht die Erledigungszeile zu einer
+    //    STABILEN Quittung: zuruecknehmen loescht sie nicht mehr, es markiert
+    //    sie. `followup_task_id` nennt die Folgeinstanz, die GENAU diese Spunta
+    //    angelegt hat - damit nimmt ein Undo nur diese zurueck und nie die Zeile,
+    //    die der Tageswechsel selbst erzeugt hat. Der bisherige UNIQUE-Index
+    //    wird durch einen partiellen auf den aktiven Zeilen ersetzt; eine neue
+    //    Spunta nach der Revocation ist damit ein NEUES, eigenes Ereignis.
+    //
+    // NUMMER: 296 ist der letzte Stand von main; diese Migration ist 297 und
+    // haelt die Sequenz damit lueckenlos (Entscheidung des Koordinators:
+    // FAM-11 wird zuerst qualifiziert, #2/AG-52 bleibt unangetastet und nimmt
+    // bei seinem kuenftigen Rebase die naechste freie Nummer). Diese Migration
+    // aendert keine bestehende.
+    /** @param {any} db */
+    up(db) {
+      /** @param {string} table @param {string} column */
+      const has = (table, column) => db
+        .prepare(`PRAGMA table_info(${table})`).all().some((/** @type {any} */ c) => c.name === column);
+
+      if (!has('tasks', 'occurrence_series_id')) db.exec('ALTER TABLE tasks ADD COLUMN occurrence_series_id INTEGER');
+      if (!has('tasks', 'occurrence_date')) db.exec('ALTER TABLE tasks ADD COLUMN occurrence_date TEXT');
+      if (!has('reward_ledger', 'completion_id')) db.exec('ALTER TABLE reward_ledger ADD COLUMN completion_id INTEGER');
+      if (!has('task_completions', 'followup_task_id')) db.exec('ALTER TABLE task_completions ADD COLUMN followup_task_id INTEGER');
+      if (!has('task_completions', 'revoked_at')) db.exec('ALTER TABLE task_completions ADD COLUMN revoked_at TEXT');
+
+      // DER BESTAND BEKOMMT EINE IDENTITAET, NICHT NEUE BEDEUTUNG. Nur die
+      // Kopfzeilen einer taeglichen Serie, die nicht an die Erledigung
+      // verankert ist (`recurrence_from_completion`), deren Regel Yuvomi
+      // selbst fuehrt (kein `external_rrule`) und die ein Fälligkeitsdatum
+      // traegt. Serien ohne Datum bleiben ohne Identitaet, statt einen Tag zu
+      // erfinden; der naechste Tageswechsel ueberspringt sie.
+      //
+      // JE ZEILE, NICHT IN EINEM UPDATE: liegen zwei Kopfzeilen derselben Serie
+      // am selben Tag (Altbestand), bekommt die NEUESTE die Identitaet, die
+      // aeltere bleibt sichtbar ohne. Ein einzelnes UPDATE saehe seine eigenen
+      // Aenderungen nicht und liefe in den UNIQUE-Index; keine Zeile wird
+      // geloescht, keine zusammengelegt. Die uebergangenen werden gezaehlt und
+      // im Log genannt - ein Haushalt mit Altbestand soll das sehen.
+      const identityCandidates = db.prepare(`
+        SELECT id, COALESCE(recurrence_series_id, id) AS series, substr(due_date, 1, 10) AS day
+          FROM tasks
+         WHERE occurrence_series_id IS NULL
+           AND parent_task_id IS NULL
+           AND is_recurring = 1
+           AND COALESCE(recurrence_from_completion, 0) = 0
+           AND (external_rrule IS NULL OR external_rrule = '')
+           AND due_date IS NOT NULL
+           AND length(due_date) >= 10
+           AND upper(replace(recurrence_rule, 'RRULE:', '')) LIKE 'FREQ=DAILY%'
+         ORDER BY id DESC
+      `).all();
+      /** @type {any[]} */
+      const existingIdentities = db.prepare(`
+        SELECT occurrence_series_id AS series, occurrence_date AS day
+          FROM tasks
+         WHERE occurrence_series_id IS NOT NULL AND parent_task_id IS NULL
+      `).all();
+      const takenIdentities = new Set(existingIdentities.map((/** @type {any} */ row) => `${row.series}|${row.day}`));
+      const setIdentity = db.prepare(
+        'UPDATE tasks SET occurrence_series_id = ?, occurrence_date = ? WHERE id = ?',
+      );
+      let ambiguous = 0;
+      for (const row of identityCandidates) {
+        const key = `${row.series}|${row.day}`;
+        if (takenIdentities.has(key)) { ambiguous += 1; continue; }
+        takenIdentities.add(key);
+        setIdentity.run(row.series, row.day, row.id);
+      }
+      if (ambiguous > 0) {
+        log.warn(`Migration 297: ${ambiguous} doppelte (Serie, Tag)-Zeilen behalten ihre Identitaet nicht (Bestand bleibt stehen).`);
+      }
+
+      db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_occurrence
+          ON tasks(occurrence_series_id, occurrence_date)
+          WHERE occurrence_series_id IS NOT NULL AND parent_task_id IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_reward_ledger_completion
+          ON reward_ledger(completion_id);
+        DROP INDEX IF EXISTS uniq_task_completion;
+        CREATE UNIQUE INDEX IF NOT EXISTS uniq_task_completion_active
+          ON task_completions(task_id) WHERE revoked_at IS NULL;
+      `);
+    },
+  },
 ];
 
 /**

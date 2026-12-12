@@ -12,6 +12,7 @@ import { hydrateBirthdayOccurrences } from '../services/birthdays.js';
 import { getEventsOverlappingDays, getUpcomingEvents } from '../services/calendar-event-reader.js';
 import { resolveCalendarSelection } from '../services/calendar-selection.js';
 import { taskScopeWhere, taskCategoryWhere, categoryBindings, normalizeCategoryFilter } from '../services/task-scope.js';
+import { materializeDailyOccurrences } from '../services/task-occurrences.js';
 import { completionHistoryCond } from '../services/task-completions.js';
 import { COUNTDOWN_MODULES, getCountdowns } from '../services/countdowns.js';
 import { listQuickLinksFor } from './quick-links.js';
@@ -259,7 +260,7 @@ const WALL_TASKS_PER_MEMBER = 6;
  *            open: {id: number, title: string, due_date: string}[],
  *            done: {id: number, title: string}[]}[]}
  */
-function wallTasksByMember(d, { today, zone, now, categoryAnd = '', categoryBinds = {} }) {
+function wallTasksByMember(d, { today, zone, now, categoryAnd = '', categoryBinds = {}, missedDaily = false }) {
   // Grobe Vorauswahl in SQL (48 Stunden decken jede Zone), der Tag selbst wird
   // unten in der Haushaltszone entschieden.
   const since = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString();
@@ -267,12 +268,12 @@ function wallTasksByMember(d, { today, zone, now, categoryAnd = '', categoryBind
     SELECT ta.user_id AS user_id, t.id, t.title, t.status, t.due_date, tc.completed_at
     FROM tasks t
     JOIN task_assignments ta ON ta.task_id = t.id
-    LEFT JOIN task_completions tc ON tc.task_id = t.id
+    LEFT JOIN task_completions tc ON tc.task_id = t.id AND tc.revoked_at IS NULL
     WHERE t.archived_at IS NULL
       AND ${completionHistoryCond('t')}
       AND t.visibility = 'all'
       AND t.due_date IS NOT NULL AND t.due_date <= @today
-      AND ${taskScopeWhere('t', { bind: '@today' })}${categoryAnd}
+      AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}${categoryAnd}
       AND (t.status != 'done' OR t.due_date = @today OR tc.completed_at >= @since)
     ORDER BY
       t.due_date ASC,
@@ -502,6 +503,11 @@ router.get('/', (req, res) => {
   const householdWall = utcToWall(now.toISOString(), householdTimeZone(d));
   const todayLocalKey = householdWall?.date
     ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // FAM-11: DER TAG WIRD AUCH HIER GELESEN - dieselbe Stelle wie in GET /tasks,
+  // derselbe Writer. Die Wand bleibt ueber Nacht eingeschaltet; ihr naechster
+  // Abruf legt das Vorkommen von heute an, ohne dass das Geraet schreibt.
+  const occurrenceDay = materializeDailyOccurrences(d, { now });
+  const missedDaily = occurrenceDay.enabled;
   // Wochentag aus dem Schluessel statt aus `now`: `getDay()` laese die Zone des
   // Containers und widerspraeche dem Tag darüber, sobald die beiden abweichen.
   const localWeekdayIdx = (new Date(`${todayLocalKey}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -634,7 +640,7 @@ router.get('/', (req, res) => {
         -- archivierte Aufgabe ist aus dem Lauf genommen, und wer sie von hier aus
         -- öffnete, fand sie in der Liste nicht wieder.
         AND t.archived_at IS NULL
-        AND ${taskScopeWhere('t', { bind: '@today' })}
+        AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}
         AND ${taskVisibleSql}${taskCategoryAnd}
       ORDER BY
         CASE WHEN __due_sort IS NOT NULL AND __due_sort < @now THEN 0 ELSE 1 END ASC,
@@ -662,7 +668,7 @@ router.get('/', (req, res) => {
     result.openTaskCount = d.prepare(`
       SELECT COUNT(*) AS n FROM tasks t
       WHERE t.status != 'done' AND t.archived_at IS NULL
-        AND ${taskScopeWhere('t', { bind: '@today' })}
+        AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}
         AND ${taskVisibleSql}${taskCategoryAnd}
     `).get({ me: userId, today: todayLocalKey, ...taskCategoryBinds }).n;
   } catch (err) {
@@ -677,7 +683,7 @@ router.get('/', (req, res) => {
       SELECT COUNT(*) AS n FROM tasks t
       WHERE t.status != 'done' AND t.archived_at IS NULL
         AND t.due_date IS NOT NULL AND t.due_date < @today
-        AND ${taskScopeWhere('t', { bind: '@today' })}
+        AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}
         AND ${taskVisibleSql}${taskCategoryAnd}
     `).get({ today: todayLocalKey, me: userId, ...taskCategoryBinds }).n;
   } catch (err) {
@@ -1411,7 +1417,7 @@ router.get('/', (req, res) => {
       FROM tasks t JOIN task_assignments ta ON ta.task_id = t.id
       WHERE t.status != 'done' AND t.archived_at IS NULL
         AND t.due_date IS NOT NULL AND t.due_date <= @today
-        AND ${taskScopeWhere('t', { bind: '@today' })}
+        AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}
         AND ${taskVisibleSql}${taskCategoryAnd}
       GROUP BY ta.user_id
     `).all({ today: todayLocalKey, me: userId, ...taskCategoryBinds });
@@ -1428,6 +1434,7 @@ router.get('/', (req, res) => {
       now,
       categoryAnd: taskCategoryAnd,
       categoryBinds: taskCategoryBinds,
+      missedDaily,
     });
   } catch (err) {
     log.error('wallTasks error:', err.message);
@@ -1442,7 +1449,7 @@ router.get('/', (req, res) => {
       SELECT COUNT(*) AS n FROM tasks t
       WHERE t.status = 'done' AND t.archived_at IS NULL
         AND t.due_date = @today
-        AND ${taskScopeWhere('t', { bind: '@today' })}
+        AND ${taskScopeWhere('t', { bind: '@today', missedDaily })}
         AND ${taskVisibleSql}${taskCategoryAnd}
     `).get({ today: todayLocalKey, me: userId, ...taskCategoryBinds }).n;
   } catch (err) {

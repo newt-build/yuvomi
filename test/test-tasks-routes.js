@@ -1431,7 +1431,8 @@ test('PATCH status: das Zuruecknehmen holt die Punkte der benannten Person zurue
   await call('PATCH', `/${id}/status`, { as: admin, body: { status: 'done', done_by_user_id: BOB } });
   await call('PATCH', `/${id}/status`, { as: admin, body: { status: 'open' } });
 
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(id).n, 0);
+  // FAM-11: die Quittung wird ENTWERTET, nicht geloescht (Migration 297).
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(id).n, 0);
   // Seit #1607 bleibt die earn-Zeile stehen und eine Gegenbuchung hebt sie auf:
   // gemessen wird deshalb, was bei der Person ankommt, nicht die Zeilenzahl.
   const rows = db.prepare('SELECT user_id, delta, type FROM reward_ledger WHERE task_id = ? ORDER BY id ASC').all(id);
@@ -1686,66 +1687,80 @@ test('Serie: die Gutschrift einer GELÖSCHTEN Vorgängerin sperrt die Folgeinsta
   assert.equal(balanceOf(kid), 10, 'die Gutschrift der gelöschten Instanz zählt für heute weiter');
 });
 
-test('Serie: eine Teilaufgabe zahlt am selben Tag nicht noch einmal, auch wenn die Folgeinstanz seit Tagen steht (#1603)', async (t) => {
-  // Die Hauptaufgabe wird am 1. abgehakt, ihre Teilaufgabe bleibt liegen. Die
-  // Folgeinstanz mit der KOPIE der Teilaufgabe steht dann vier Tage herum. Am
-  // 5. werden Original und Kopie abgehakt: dieselbe Teilaufgabe, derselbe Tag.
+test('Serie: der SCHRITT zahlt nicht, der Vater zahlt - und je Serie/Person/Tag einmal (#1603, FAM-11)', async (t) => {
+  // FAM-11 (e1508): Bei einer taeglichen Aufgabe mit Schritten gehoert der
+  // Kredit dem VATER und dem Stand n/n. Die einzelne Spunta bucht nichts mehr.
+  // Der Deckel aus #1603 gilt weiter - jetzt fuer die Vater-Gutschrift.
   pinClock(t, '2031-04-01T09:00:00Z');
   const admin = { id: ALICE, role: 'admin' };
   const kid = seedEarner('kid-teilaufgabe');
   const created = await call('POST', '/', {
     as: admin,
-    body: { title: `teil-${randomUUID().slice(0, 8)}`, points: 0, is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: '2031-04-02' },
+    body: { title: `teil-${randomUUID().slice(0, 8)}`, points: 5, assigned_to: [kid], is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: '2031-04-02' },
   });
   const a = created.body.data.id;
-  const sub = await call('POST', '/', { as: admin, body: { title: 'Schritt', points: 5, parent_task_id: a, assigned_to: [kid] } });
-  assert.equal(sub.status, 201);
-  const sa = sub.body.data.id;
-  await call('PATCH', `/${a}/status`, { as: admin, body: { status: 'done' } });
+  const sa = (await call('POST', '/', { as: admin, body: { title: 'Schritt', points: 9, parent_task_id: a, assigned_to: [kid] } })).body.data.id;
+
+  // Der Schritt traegt 9 Punkte, schliesst aber nur den 1/1-Vater; gezahlt
+  // wird der VATER mit seinen 5, und zwar genau einmal.
+  await call('PATCH', `/${sa}/status`, { as: admin, body: { status: 'done' } });
+  assert.equal(balanceOf(kid), 5, 'der Vater zahlt, nicht der Schritt');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sa).n, 0, 'der Schritt bucht nichts');
   const b = followupOf(a).id;
   const sb = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(b).id;
 
-  t.mock.timers.setTime(new Date('2031-04-05T09:00:00Z').getTime());
-  await call('PATCH', `/${sa}/status`, { as: admin, body: { status: 'done' } });
-  assert.equal(balanceOf(kid), 5);
+  // Am naechsten Faelligkeitstag schliesst die Kopie ihren Vater - der zahlt an
+  // einem NEUEN Tag; die Serie bleibt dieselbe.
+  t.mock.timers.setTime(new Date('2031-04-03T09:00:00Z').getTime());
   await call('PATCH', `/${sb}/status`, { as: admin, body: { status: 'done' } });
-  assert.equal(balanceOf(kid), 5, 'Original und Kopie am selben Tag: eine Gutschrift');
+  assert.equal(balanceOf(kid), 10, 'der Vater der neuen Instanz zahlt');
 
-  // Und über mehrere Generationen: die Kopie der Kopie gehört zur selben Serie.
-  await call('PATCH', `/${b}/status`, { as: admin, body: { status: 'done' } });
-  const sc = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(followupOf(b).id).id;
+  // Eine dritte Instanz am selben Tag: der Deckel (#1603) haelt.
+  const c = followupOf(b).id;
+  const sc = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(c).id;
   await call('PATCH', `/${sc}/status`, { as: admin, body: { status: 'done' } });
-  assert.equal(balanceOf(kid), 5);
+  assert.equal(balanceOf(kid), 10, 'je Serie, Person und Tag eine Gutschrift - auch fuer den Vater');
+
+  // Die Serie der Kopie bleibt die der ersten Teilaufgabe.
   assert.deepEqual(
     db.prepare('SELECT recurrence_series_id AS s FROM tasks WHERE id IN (?, ?) ORDER BY id').all(sb, sc).map((r) => r.s),
-    [sa, sa], 'jede Kopie trägt die erste Teilaufgabe als Serie, nicht ihre direkte Vorgängerin',
+    [sa, sa], 'jede Kopie traegt die erste Teilaufgabe als Serie, nicht ihre direkte Vorgaengerin',
   );
 });
 
-test('Serie: Original und Kopie einer Teilaufgabe zahlen auch in umgekehrter Reihenfolge nur einmal (#1603)', async (t) => {
-  // Der Weg aus dem Review: S1 abhaken, Elternaufgabe erledigen (S2 entsteht),
-  // S1 wieder öffnen, S2 abhaken, S1 erneut abhaken. Eine Suche, die von S1 aus
-  // nur RÜCKWÄRTS über die Vorgänger läuft, findet die Gutschrift der jüngeren
-  // Kopie S2 nie - und Teilaufgaben stehen nicht im Verlauf, über den sich die
-  // Serie sonst in beide Richtungen fände.
+test('Serie: Schritt-Undo und erneutes Abhaken rechnen den VATER ab, nicht den Schritt (#1603, FAM-11)', async (t) => {
+  // Der Weg aus dem Review, uebersetzt auf die Regel aus FAM-11: S1 abhaken
+  // schliesst den Vater (1/1) und legt die naechste Instanz an; S1 wieder
+  // oeffnen macht den Vater wieder offen und storniert GENAU SEINE Gutschrift;
+  // die Kopie S2 in der neuen Instanz schliesst ihren eigenen Vater und zahlt
+  // an einem neuen Tag; ein erneutes S1 findet den Deckel.
   pinClock(t, '2031-05-05T09:00:00Z');
   const admin = { id: ALICE, role: 'admin' };
   const kid = seedEarner('kid-rueckwaerts');
   const created = await call('POST', '/', {
     as: admin,
-    body: { title: `rueck-${randomUUID().slice(0, 8)}`, points: 0, is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: '2031-05-06' },
+    body: { title: `rueck-${randomUUID().slice(0, 8)}`, points: 5, assigned_to: [kid], is_recurring: true, recurrence_rule: 'FREQ=DAILY', due_date: '2031-05-06' },
   });
   const tId = created.body.data.id;
-  const s1 = (await call('POST', '/', { as: admin, body: { title: 'Schritt', points: 5, parent_task_id: tId, assigned_to: [kid] } })).body.data.id;
+  const s1 = (await call('POST', '/', { as: admin, body: { title: 'Schritt', points: 9, parent_task_id: tId, assigned_to: [kid] } })).body.data.id;
   const tick = (id, status) => call('PATCH', `/${id}/status`, { as: admin, body: { status } });
 
   await tick(s1, 'done');
-  await tick(tId, 'done');
+  assert.equal(balanceOf(kid), 5, '1/1 schliesst den Vater und zahlt IHN');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(tId).status, 'done');
   const s2 = db.prepare('SELECT id FROM tasks WHERE parent_task_id = ?').get(followupOf(tId).id).id;
+
   await tick(s1, 'open');
-  assert.equal(balanceOf(kid), 0);
+  assert.equal(balanceOf(kid), 0, 'der Schritt geht zurueck, die Vater-Gutschrift wird storniert');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(tId).status, 'open');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(tId).n, 1,
+    'genau eine Gegenbuchung');
+
+  // S2 schliesst ihren Vater an einem neuen Tag - die Serie zahlt wieder.
+  t.mock.timers.setTime(new Date('2031-05-06T09:00:00Z').getTime());
   await tick(s2, 'done');
-  assert.equal(balanceOf(kid), 5, 'S2 zahlt: die Gutschrift von S1 ist zurückgenommen');
+  assert.equal(balanceOf(kid), 5, 'S2 schliesst die naechste Instanz und zahlt ihren Vater');
   await tick(s1, 'done');
-  assert.equal(balanceOf(kid), 5, 'S1 zahlt nicht noch einmal: die Serie ist für heute über S2 vergütet');
+  assert.equal(balanceOf(kid), 5, 'S1 nicht noch einmal: die Serie ist fuer heute ueber S2 verguetet');
 });
+

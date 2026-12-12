@@ -123,7 +123,9 @@ const rowOf = (uid) => db.prepare(
   "SELECT * FROM tasks WHERE external_uid = ? AND external_source = 'caldav'",
 ).get(uid);
 const taskOf = (id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-const completionsOf = (id) => db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(id).n;
+// FAM-11 (Migration 297): Zuruecknehmen entwertet die Quittung, statt sie zu
+// loeschen - gezaehlt wird deshalb die AKTIVE Zeile.
+const completionsOf = (id) => db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(id).n;
 
 /** Was nach einem Haken hinausgeht, und der Abruf danach. */
 async function settle() {

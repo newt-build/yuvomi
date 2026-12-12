@@ -195,8 +195,13 @@ async function mit(antworten, lauf) {
 }
 
 const TASK_GONE = () => fehler(404, 'tasks_task_not_found');
+/** @type {Array<[any, string]>} */
 const FAELLE = [
   [TASK_GONE(), 'tasks.errorTaskGone'],
+  // FAM-11: der Tag ist geschlossen (die Seite stand ueber Mitternacht). Dieselbe
+  // Behandlung wie eine verschwundene Aufgabe - die Ansicht hat an der alten
+  // Zeile nichts mehr anzubieten, die Umgebung liest frisch (heute).
+  [fehler(409, 'daily_occurrence_closed'), 'common.errorGeneric'],
   [fehler(403, 'task_locked'), 'tasks.errorLocked'],
   [fehler(400), 'common.errorGeneric'],
   [fehler(500), 'common.errorGeneric'],
@@ -223,9 +228,10 @@ for (const [name, lauf] of [
       const label = `${err.status} ${err.data?.reason ?? ''}`;
       assert.deepEqual(messages(), [expected], label);
       assertNoServerText();
-      const gone = err.data?.reason === 'tasks_task_not_found';
-      assert.equal(env.closed, gone ? 1 : 0, `${label}: Ansicht zu`);
-      assert.equal(env.changed, gone ? 1 : 0, `${label}: Umgebung frisch`);
+      const resets = err.data?.reason === 'tasks_task_not_found'
+        || err.data?.reason === 'daily_occurrence_closed';
+      assert.equal(env.closed, resets ? 1 : 0, `${label}: Ansicht zu`);
+      assert.equal(env.changed, resets ? 1 : 0, `${label}: Umgebung frisch`);
     }
   });
 }
@@ -344,4 +350,23 @@ test('Kommentar aendern und schreiben: der Satz der App; ist der Kommentar weg, 
     assertNoServerText();
     assert.equal(changed, reload ? 1 : 0);
   }
+});
+
+test('FAM-11: ein Schritt eines GESCHLOSSENEN Tages reisst die Liste frisch, ohne den Haken stehen zu lassen', async () => {
+  const env = /** @type {any} */ (umgebung());
+  /** @type {any[]} */
+  const setDone = [];
+  await mit({ patch: async () => { throw fehler(409, 'daily_occurrence_closed'); } }, async () => {
+    await detail.completeSubtaskFor(
+      { id: 42, status: 'open', title: 'Schritt' },
+      { id: 3, display_name: 'Mia' },
+      env.ctx,
+      { setDone: (done, status) => setDone.push([done, status ?? null]) },
+    );
+  });
+  assert.deepEqual(messages(), ['common.errorGeneric'], 'der Satz der App, nicht der des Servers');
+  assertNoServerText();
+  assert.deepEqual(setDone[0], [true, null], 'der vorgezogene Haken');
+  assert.equal(setDone.at(-1)[0], false, 'und er geht wieder zurueck');
+  assert.equal(env.changed, 1, 'die Umgebung liest frisch (das Vorkommen von heute)');
 });

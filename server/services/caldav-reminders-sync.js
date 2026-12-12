@@ -18,6 +18,7 @@ import { createdHere } from './calendar-prune.js';
 import { householdTimeZone, utcToWall } from '../utils/timezone.js';
 import { setItemTags, setTags } from '../utils/task-tags.js';
 import { syncTaskCompletion, normalizeCompletionForHierarchy, withDeferredObservers } from './task-completions.js';
+import { dailyParentHead, recalculateDailyParentStatus } from './task-occurrences.js';
 import * as todoOutbound from './caldav-todo-outbound.js';
 import { isOwnUidOfRow } from '../utils/own-uid.js';
 import { createRefusalStop } from './calendar-outbound.js';
@@ -542,6 +543,30 @@ function applySyncedCompletions(d, pending, reparented = null) {
           });
         }
       }
+    }
+
+    // FAM-11: EIN KIND-WECHSEL AUS DEM SYNC RECHNET DEN VATER NACH.
+    // Der eingehende Sync ist der dritte Schreiber von Kind-Status (neben
+    // Kiosk/Mensch). Ohne diesen Schritt bliebe ein taeglicher Vater nach einer
+    // Spunta auf dem Telefon auf 1/3 stehen, obwohl 3/3 steht - oder umgekehrt.
+    // Nachgerechnet werden Status und Quittung, KEINE Punkte: der Sync vergibt
+    // keine (dieselbe Grenze wie ueberall), und ein Vater ohne Punkte bleibt
+    // ohne. Die Hierarchie zaehlt mit (reparented): ein Schritt, der unter einen
+    // taeglichen Vater rutscht oder ihn verlaesst, ist derselbe Kind-Wechsel.
+    /** @type {Set<number>} */
+    const touchedParents = new Set();
+    const rememberParent = (/** @type {any} */ id) => {
+      const row = d.prepare('SELECT parent_task_id FROM tasks WHERE id = ?').get(id);
+      if (row?.parent_task_id != null) touchedParents.add(Number(row.parent_task_id));
+    };
+    for (const { taskId } of entries) rememberParent(taskId);
+    if (reparented) for (const id of reparented.keys()) rememberParent(id);
+    for (const parentId of touchedParents) {
+      const parent = d.prepare('SELECT * FROM tasks WHERE id = ?').get(parentId);
+      if (!parent) continue;
+      const head = dailyParentHead(d, parent);
+      if (!head || Number(head.id) !== Number(parent.id)) continue;
+      recalculateDailyParentStatus(d, parent, { source: 'caldav' });
     }
   })();
 }

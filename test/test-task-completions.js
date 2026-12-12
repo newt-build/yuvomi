@@ -92,7 +92,17 @@ test('Schema: eine Aufgabe kann nur einen Eintrag tragen', () => {
 // --------------------------------------------------------
 // Aufzeichnen und Zuruecknehmen
 // --------------------------------------------------------
-test('Der Uebergang nach done schreibt einen Eintrag, das Zuruecknehmen loescht ihn', () => {
+// FAM-11 (Migration 297): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
+// Die Zeile ist die QUITTUNG, auf die eine Ledger-Poste zeigt
+// (`reward_ledger.completion_id`); ein DELETE risse den Bezug ab. `revoked_at`
+// ist die Spur der Revocation, der partielle UNIQUE-Index deckt nur die aktive
+// Zeile - eine neue Spunta ist eine neue Zeile mit neuer Kennung.
+/** @param {any} id */
+const activeRows = (id) => db.prepare(
+  'SELECT * FROM task_completions WHERE task_id = ? AND revoked_at IS NULL',
+).all(id);
+
+test('Der Uebergang nach done schreibt einen Eintrag, das Zuruecknehmen entwertet ihn', () => {
   const id = makeTask({ title: 'Muell rausbringen' });
 
   syncTaskCompletion(db, id, 'open', 'done', kid);
@@ -102,7 +112,15 @@ test('Der Uebergang nach done schreibt einen Eintrag, das Zuruecknehmen loescht 
 
   syncTaskCompletion(db, id, 'done', 'open', mom);
   rows = db.prepare('SELECT * FROM task_completions WHERE task_id = ?').all(id);
-  assert.equal(rows.length, 0, 'Zuruecknehmen loescht statt gegenzubuchen');
+  assert.equal(rows.length, 1, 'die Quittung bleibt als Spur stehen');
+  assert.notEqual(rows[0].revoked_at, null, 'und ist als entwertet markiert');
+  assert.equal(activeRows(id).length, 0, 'aktiv ist keine mehr');
+
+  // EIN NEUES ABHAKEN IST EIN NEUES EREIGNIS mit eigener Kennung.
+  syncTaskCompletion(db, id, 'open', 'done', mom);
+  const active = activeRows(id);
+  assert.equal(active.length, 1);
+  assert.notEqual(active[0].id, rows[0].id, 'neue Quittung, neue Kennung');
 });
 
 test('Ein Wechsel, der done nicht beruehrt, laesst den Verlauf in Ruhe', () => {
@@ -378,11 +396,12 @@ test('limit bleibt in seinen Grenzen', () => {
   assert.equal(completionFeed(db, { me: mom, limit: 'abc' }).entries.length <= 50, true);
 });
 
-test('revokeCompletion raeumt auch ohne Statuswechsel ab', () => {
+test('revokeCompletion entwertet auch ohne Statuswechsel', () => {
   const id = makeTask({ title: 'Manuell' });
   recordCompletion(db, id, mom);
   revokeCompletion(db, id);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM task_completions WHERE task_id = ?').get(id).n, 0);
+  assert.equal(activeRows(id).length, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM task_completions WHERE task_id = ?').get(id).n, 1);
 });
 
 // --------------------------------------------------------
@@ -511,7 +530,9 @@ test('Das Abhaken über PATCH /:id/status schreibt den Verlauf, das Zurücknehme
 
   assert.equal(await patch('open', kid), 200);
   rows = db.prepare('SELECT * FROM task_completions WHERE task_id = ?').all(id);
-  assert.equal(rows.length, 0);
+  assert.equal(rows.length, 1, 'die Quittung bleibt, entwertet');
+  assert.notEqual(rows[0].revoked_at, null);
+  assert.equal(activeRows(id).length, 0);
 });
 
 test('Auch das Status-Feld im Bearbeiten-Formular schreibt den Verlauf', async () => {
@@ -538,7 +559,9 @@ test('Auch das Status-Feld im Bearbeiten-Formular schreibt den Verlauf', async (
 
   assert.equal(await put('open'), 200);
   rows = db.prepare('SELECT * FROM task_completions WHERE task_id = ?').all(id);
-  assert.equal(rows.length, 0, 'und nimmt es genauso zurueck');
+  assert.equal(rows.length, 1, 'und entwertet es genauso');
+  assert.notEqual(rows[0].revoked_at, null);
+  assert.equal(activeRows(id).length, 0);
 });
 
 test('Ablegen ist kein Abhaken und schreibt nichts', async () => {
@@ -587,11 +610,14 @@ test('Die Benennung ist so idempotent wie der Eintrag selbst', () => {
   assert.equal(rows[0].done_by_user_id, kid);
 });
 
-test('Zuruecknehmen loescht den Eintrag samt Benennung', () => {
+test('Zuruecknehmen entwertet den Eintrag samt Benennung', () => {
   const id = makeTask({ title: 'Doch nicht erledigt' });
   syncTaskCompletion(db, id, 'open', 'done', mom, kid);
   syncTaskCompletion(db, id, 'done', 'open', mom);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM task_completions WHERE task_id = ?').get(id).n, 0);
+  assert.equal(activeRows(id).length, 0);
+  const row = db.prepare('SELECT * FROM task_completions WHERE task_id = ?').get(id);
+  assert.notEqual(row.revoked_at, null, 'die Benennung bleibt an der entwerteten Zeile lesbar');
+  assert.equal(row.done_by_user_id, kid);
 });
 
 test('Der Verlauf zeigt die erledigende Person, und faellt ohne sie auf die abhakende zurueck', () => {
@@ -688,7 +714,7 @@ test('eine Unteraufgabe schreibt ihre Spunta-Zeile mit der Person - und der Verl
   assert.equal(seriesHistory(db, { me: mom, taskId: parent }).length, 0,
     'die Serienansicht der Aufgabe bleibt leer');
 
-  // Das Zuruecknehmen raeumt die Zeile ab - kein Rest, kein zweiter Beweis.
+  // Das Zuruecknehmen entwertet die Zeile; aktiv bleibt keine (FAM-11).
   syncTaskCompletion(db, step, 'done', 'open', mom, null);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(step).n, 0);
+  assert.equal(activeRows(step).length, 0);
 });
