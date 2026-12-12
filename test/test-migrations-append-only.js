@@ -102,6 +102,19 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const VERSION_LINE = /^[ \t]*version:\s*(\d+)\s*,/gm;
 
 /**
+ * EINE DEKLARIERTE RESERVIERUNG IST KEINE LUECKE (FAM-11 / Orca #85).
+ *
+ * Die Luecken-Regel faengt zwei Zweige, die parallel angehaengt haben. Hier ist
+ * die Luecke ABGESPROCHEN: 297 gehoert Yuvomi #2 (AG-52, Logopedia) und wird in
+ * die eigene Migration nicht hineingezogen, damit jene nicht rebasen muss
+ * (Mandat zu #85). Diese PR bringt deshalb 298 mit; bis #2 landet, fehlt 297 -
+ * und genau das steht hier, statt die Nummer zu tauschen oder die Regel
+ * stillschweigend zu entschaerfen. Sobald 297 im Array steht, ist die
+ * Reservierung wirkungslos; jede andere Luecke bleibt rot.
+ */
+const RESERVED_VERSIONS = new Set([297]);
+
+/**
  * Anfang und Ende des MIGRATIONS-Rumpfs in `text`, ueber die Klammern begrenzt
  * statt per Regex. `where` nennt in der Meldung, WELCHE Fassung kaputt ist -
  * seit Frage 3 liest der Guard zwei.
@@ -197,6 +210,13 @@ function lineAround(text, offset) {
   return { start, text: text.slice(start, end === -1 ? text.length : end) };
 }
 
+test('eine Reservierung ist dokumentiert und deckt nur die naechste Nummer', () => {
+  // Der Guard oben darf nicht als Freibrief wirken: reserviert wird genau die
+  // Nummer, die eine andere, benannte Aenderung haelt.
+  assert.deepEqual([...RESERVED_VERSIONS], [297],
+    'genau eine reservierte Nummer (Yuvomi #2 / AG-52) - kommt eine dazu, gehoert sie hierher begruendet');
+});
+
 test('die Migrationen sind lueckenlos aufsteigend nummeriert', () => {
   const versions = declaredVersions();
 
@@ -219,7 +239,7 @@ test('die Migrationen sind lueckenlos aufsteigend nummeriert', () => {
         + 'eine Bestandsinstallation haelt die zweite fuer erledigt und ueberspringt sie.');
     } else if (version < previous) {
       findings.push(`Eintrag ${index} traegt version ${version} nach ${previous} - das Array ist umsortiert.`);
-    } else if (version !== previous + 1) {
+    } else if (version !== previous + 1 && !RESERVED_VERSIONS.has(previous + 1)) {
       findings.push(`Zwischen ${previous} und ${version} fehlt mindestens eine Nummer (Eintrag ${index}) - `
         + 'meist zwei Zweige, die parallel angehaengt haben.');
     }

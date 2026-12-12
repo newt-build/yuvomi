@@ -26,6 +26,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed the schema but has no frozen database. Nothing changes for an installation.
 
 ### Changed
+- **A daily task starts every day on its own, at local midnight.** Each day the server creates
+  that day's occurrence when the list or the dashboard is read, in the household's IANA time
+  zone and not as a fixed 24-hour interval, so a reboot, a skipped day or a daylight-saving
+  change still show the right day. Yesterday stays as history: an occurrence that was not
+  completed becomes "not done" for that closed day, with zero points and its ticked steps kept,
+  and today starts clean at 0/n even if yesterday was complete. Ticking a daily task without
+  steps keeps working as before.
+- **A daily task with steps pays the parent once, not every step.** The steps are a checklist:
+  none of them books points, the parent is completed by the server at n/n and credits once, and
+  undoing a step reopens the parent and reverses exactly that one credit. The series cap (one
+  credit per series, person and household day) still applies, now to the parent.
+- **A tick can be undone even when it earned points.** Every new tick and its credit now carry
+  a stable receipt id, so the wall can reverse exactly the posting that tick produced, once,
+  in one transaction with the status and the progress. Legacy postings without that link keep
+  the old refusal, a negative balance is allowed and redeemed rewards stay untouched.
 - **Unexpected errors are answered and logged in one place.** The central error handler now
   keeps the status of a client error that is marked as safe to show; until now every error
   that reached it was a 500. Its sentence and `reason` reach the client only from a

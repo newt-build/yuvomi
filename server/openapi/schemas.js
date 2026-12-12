@@ -274,6 +274,16 @@ const taskProperties = {
   rotation_last_position: { type: ['integer', 'null'], minimum: 0, description: 'The pointer: the pool position that received the last occurrence, null before the first hand-over.' },
   rotation_pool: { type: ['array', 'null'], items: { type: 'integer' }, description: 'Member ids in delivery order, deactivated members included, null when the task does not rotate.' },
   rotation_next_user: { type: ['integer', 'null'], description: 'The member the next occurrence goes to, by the same rule that hands it out; null when rotation is off or no member can take it.' },
+  // FAM-11 (Migration 298): die Identitaet eines TAEGLICHEN Vorkommens. Beide
+  // Felder sind null fuer alles, was keine taegliche, faelligkeitsverankerte
+  // Serie ist; `due_date` bleibt die (veraenderbare) Anzeige.
+  occurrence_series_id: { type: ['integer', 'null'], description: 'The series a daily occurrence belongs to. Null for everything that is not a daily, due-anchored series.' },
+  occurrence_date: isoDay('`YYYY-MM-DD`: the household calendar day this daily occurrence was created for. Immutable identity, unlike `due_date`.'),
+  occurrence_state: {
+    type: ['string', 'null'],
+    enum: ['open', 'partial', 'done', 'missed', null],
+    description: 'The canonical state of a daily occurrence: `open` at 0/n, `partial` between, `done` at n/n, `missed` when its day is over and it was not completed (a closed day, zero points, the row stays as history). Null for everything that is not a daily occurrence. Read by the kiosk and the list from the same value.',
+  },
 };
 
 const taskRequired = [

@@ -567,7 +567,8 @@ test('das Tablet nimmt eine Unteraufgabe zurueck - mit dem genannten Vorher-Stan
   const repeated = await undoSub(sub, LEA, receipt);
   assert.equal(repeated.status, 200, 'der Stand ist erreicht');
   assert.equal(repeated.body.data.status, 'open');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(sub).n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(sub).n, 0,
+    'aktiv bleibt keine Quittung - die entwertete Zeile bleibt als Spur stehen');
 
   // (b) `in_progress` ist KEIN belegbarer Vorher-Stand: der Haken eines
   // Geraets aus `in_progress` hinterlaesst keinen Beweis, und eine Ruecknahme,
@@ -827,11 +828,12 @@ test('eine private Unteraufgabe bleibt beim Zuruecknehmen 404 wie beim Abhaken',
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
 });
 
-test('ein Haken MIT Gutschrift ist am Kiosk nicht ruecknehmbar - und der Kiosk storniert nichts', async () => {
-  // REVIEW-NO-GO 2026-12-11: der Kiosk bucht auf diesem Weg NICHTS. Liegt eine
-  // offene Poste, gibt es keinen Storno - auch keinen "genau einmal". Der
-  // Haushalt nimmt die Zeile ueber seine eigene Route zurueck (dort bucht
-  // `reverseTaskEarnings`), nicht die Kuechenwand.
+test('ein Haken MIT Gutschrift ist ruecknehmbar - storniert wird NUR die kausal gebundene Poste', async () => {
+  // FAM-11 / e1508: Die #14-Guardia bleibt fuer alles, was sich NICHT kausal
+  // zuordnen laesst (Altbestand ohne `completion_id`, Bonuskorrekturen, eine
+  // CalDAV-Riapertura ohne Gegenbuchung). Was AUS GENAU DIESER Spunta stammt,
+  // ist seit Migration 298 belegt und wird beim Undo GENAU EINMAL storniert -
+  // nicht irgendeine Poste "die einzige", sondern die mit dieser Kennung.
   const parent = addTask('Ruecknahme Punkte', 'all', 0);
   const sub = addSubtask(parent, 'Punkte-Schritt', { points: 10 });
   assign(sub, LEA);
@@ -840,22 +842,32 @@ test('ein Haken MIT Gutschrift ist am Kiosk nicht ruecknehmbar - und der Kiosk s
   const receipt = await tickSub(sub, LEA);
   const earned = pointsOf(LEA);
   assert.equal(earned - before, 10, 'die Spunta hat gutgeschrieben');
+  const linked = db.prepare('SELECT completion_id FROM reward_ledger WHERE task_id = ? AND type = \'earn\'').get(sub);
+  assert.equal(Number(linked.completion_id), Number(receipt), 'die Gutschrift nennt ihre Quittung');
 
-  const refused = await undoSub(sub, LEA, receipt);
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.reason, 'display_undo_mixed');
-  assert.equal(pointsOf(LEA), earned, 'der Kredit ist unangetastet');
-  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'done');
-  assert.equal(Number(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(sub).n), 0,
-    'keine Gegenbuchung');
-  const rows = Number(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sub).n);
+  const undo = await undoSub(sub, LEA, receipt);
+  assert.equal(undo.status, 200, 'die Ruecknahme geht jetzt durch');
+  assert.equal(pointsOf(LEA), before, 'genau die eine Gutschrift ist storniert');
+  assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'open');
+  const reversals = db.prepare("SELECT delta, completion_id FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").all(sub);
+  assert.equal(reversals.length, 1, 'genau eine Gegenbuchung');
+  assert.equal(Number(reversals[0].delta), -10);
+  assert.equal(Number(reversals[0].completion_id), Number(receipt), 'und sie zeigt auf dieselbe Quittung');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(sub).n, 0,
+    'die Quittung ist entwertet, nicht geloescht');
 
-  // Die Wiederholung ist dieselbe Absage, keine zweite Buchung, kein Zustand.
+  // Die Wiederholung ist der erreichte Stand: keine zweite Gegenbuchung.
   const twice = await undoSub(sub, LEA, receipt);
-  assert.equal(twice.status, 409);
-  assert.equal(twice.body.reason, 'display_undo_mixed');
-  assert.equal(pointsOf(LEA), earned);
-  assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sub).n), rows);
+  assert.equal(twice.status, 200);
+  assert.equal(pointsOf(LEA), before);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ? AND type = 'reversal'").get(sub).n, 1);
+
+  // UND EIN NEUES ABHAKEN IST EIN NEUES EREIGNIS: neue Quittung, neue
+  // Gutschrift, korrekter Saldo - kein Duplikat.
+  const again = await tickSub(sub, LEA);
+  assert.notEqual(again, receipt);
+  assert.equal(pointsOf(LEA), earned, 'der Saldo ist wieder wie nach dem ersten Haken');
+  assert.equal(Number(db.prepare('SELECT completion_id FROM reward_ledger WHERE task_id = ? ORDER BY id DESC LIMIT 1').get(sub).completion_id), Number(again));
 });
 
 test('nur wer gespuntet hat, nimmt zurueck - auch ein anderer Zustaendiger nicht', async () => {
@@ -1159,6 +1171,6 @@ test('der schmale Weg ist idempotent: ohne Poste zweimal zuruecknehmen schreibt 
   assert.equal(again.body.data.status, 'open');
   assert.equal(db.prepare('SELECT status FROM tasks WHERE id = ?').get(sub).status, 'open');
   assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM reward_ledger WHERE task_id = ?').get(sub).n), ledgerBefore);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?').get(sub).n, 0,
-    'die Beweiszeile bleibt weg');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(sub).n, 0,
+    'aktiv bleibt keine Beweiszeile');
 });

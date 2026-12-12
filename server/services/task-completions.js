@@ -154,7 +154,7 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
   // zweieinhalb Jahren. Ohne das Erben bekäme sie ab da eine andere series_id
   // und die Serie zerfiele still in zwei.
   const inherited = task.recurrence_origin_id
-    ? d.prepare('SELECT series_id FROM task_completions WHERE task_id = ?').get(task.recurrence_origin_id)
+    ? d.prepare('SELECT series_id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').get(task.recurrence_origin_id)
     : null;
 
   // COALESCE statt zweier Statements: ohne Zeitpunkt gilt derselbe Default wie
@@ -171,6 +171,49 @@ export function recordCompletion(d, taskId, actingUserId, doneByUserId = null, {
     completedAt || null,
   );
   if (!isSubtask) notifyObserver(d, taskId, [actingUserId, doneByUserId]);
+  return activeCompletionId(d, taskId);
+}
+
+/**
+ * Die Kennung der AKTIVEN Erledigungszeile einer Aufgabe - die Quittung, auf
+ * die eine Ledger-Poste zeigt.
+ * @param {any} d
+ * @param {number|string} taskId
+ * @returns {number|null}
+ */
+function activeCompletionId(d, taskId) {
+  const row = d.prepare(`
+    SELECT id FROM task_completions
+     WHERE task_id = ? AND revoked_at IS NULL
+     ORDER BY completed_at DESC, id DESC LIMIT 1
+  `).get(taskId);
+  return row?.id == null ? null : Number(row.id);
+}
+
+/** Die aktive Quittung als ganze Zeile (oder null).
+ * @param {any} d
+ * @param {number|string} taskId
+ */
+export function activeCompletion(d, taskId) {
+  return d.prepare(`
+    SELECT * FROM task_completions
+     WHERE task_id = ? AND revoked_at IS NULL
+     ORDER BY completed_at DESC, id DESC LIMIT 1
+  `).get(taskId) ?? null;
+}
+
+/**
+ * DIE FOLGEINSTANZ, DIE DIESE SPUNTA ANGELEGT HAT (Migration 298).
+ * Ein Undo nimmt genau sie zurueck - und nie die Zeile, die der Tageswechsel
+ * erzeugt hat, denn die nennt keine Quittung.
+ * @param {any} d
+ * @param {number|null} completionId
+ * @param {number|null} followupTaskId
+ */
+export function setCompletionFollowup(d, completionId, followupTaskId) {
+  if (completionId == null || followupTaskId == null) return;
+  d.prepare('UPDATE task_completions SET followup_task_id = ? WHERE id = ?')
+    .run(followupTaskId, completionId);
 }
 
 /**
@@ -206,7 +249,7 @@ function lastCompletionRow(d, taskId) {
     SELECT tc.id, tc.user_id, tc.done_by_user_id, tc.completed_at, tc.source,
            t.parent_task_id
       FROM task_completions tc JOIN tasks t ON t.id = tc.task_id
-     WHERE tc.task_id = ?
+     WHERE tc.task_id = ? AND tc.revoked_at IS NULL
      ORDER BY tc.completed_at DESC, tc.id DESC LIMIT 1
   `).get(taskId);
 }
@@ -318,13 +361,21 @@ export function kioskUndoableTicks(d, taskIds, displayUserId) {
 export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done, wasSubtask = true, completedAt = null, source = 'caldav' }) {
   const db = /** @type {any} */ (d);
   if (!done) {
-    // Wer nicht mehr erledigt ist, hat weder Beweis noch Verlauf.
-    db.prepare('DELETE FROM task_completions WHERE task_id = ?').run(taskId);
+    // Wer nicht mehr erledigt ist, hat weder Beweis noch Verlauf - die Zeile
+    // bleibt aber als REVOCATION stehen (Migration 298): eine Poste, die auf
+    // ihre Kennung zeigt, verliert damit nie ihren Bezug.
+    //
+    // OHNE Beobachter, wie das frueher das DELETE: ein Hierarchiewechsel ist
+    // keine Erledigung und keine Ruecknahme derselben (der Sync meldet seine
+    // Uebergaenge selbst). `revokeCompletion` wuerde die Streak-Engine rufen.
+    for (const row of db.prepare('SELECT id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL').all(taskId)) {
+      revokeCompletionById(db, row.id);
+    }
     return;
   }
-  const rows = db.prepare('SELECT id FROM task_completions WHERE task_id = ? ORDER BY completed_at DESC, id DESC').all(taskId);
+  const rows = db.prepare('SELECT id FROM task_completions WHERE task_id = ? AND revoked_at IS NULL ORDER BY completed_at DESC, id DESC').all(taskId);
   // IMMER HOECHSTENS EINE (Anforderung der Review): ein Beweis, ein Eintrag.
-  for (const row of rows.slice(1)) db.prepare('DELETE FROM task_completions WHERE id = ?').run(row.id);
+  for (const row of rows.slice(1)) revokeCompletionById(db, row.id);
   const keep = rows[0];
   if (parentTaskId != null) {
     // Unteraufgabe: die Zeile BLEIBT als Beweis stehen (sie ist aus jeder
@@ -346,7 +397,7 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
   }
   if (!completedAt) {
     // Ohne COMPLETED waere der Zeitpunkt geraten: keine Verlaufszeile.
-    if (keep) db.prepare('DELETE FROM task_completions WHERE id = ?').run(keep.id);
+    if (keep) revokeCompletionById(db, keep.id);
     return;
   }
   if (keep) {
@@ -360,22 +411,48 @@ export function normalizeCompletionForHierarchy(d, taskId, { parentTaskId, done,
 }
 
 /**
- * Erledigung zurücknehmen. Löscht statt gegenzubuchen - ein Haken, der dreimal
- * hin und her geht, ist kein Verlauf, sondern Rauschen.
+ * Erledigung zurücknehmen: die Zeile wird ENTWERTET, nicht gelöscht
+ * (`revoked_at`, Migration 298).
  *
- * DER LEDGER ENTSCHEIDET SEIT #1607 ANDERS, und der Unterschied ist gewollt:
- * reverseTaskEarnings bucht gegen, weil an einer Gutschrift ein SALDO hängt,
- * den andere Buchungen (eine Einlösung) schon verbraucht haben können - dort
- * muss die Geschichte den Stand erklären. Ein Verlaufseintrag trägt keinen
- * Saldo: ist der Haken zurückgenommen, ist die Aufgabe nicht erledigt, und
- * mehr gibt es darüber nicht zu sagen.
+ * WARUM NICHT MEHR GELÖSCHT: eine Ledger-Poste trägt seit #85 die Kennung der
+ * Spunta, die sie erzeugt hat (`reward_ledger.completion_id`). Löschen hieße,
+ * diesen Bezug zu kappen - dann wüsste weder eine Gegenbuchung noch die
+ * Fehlerdiagnose, welche Zeile gemeint war. `revoked_at` ist die Spur der
+ * Revocation; die aktive Quittung ist die Zeile OHNE `revoked_at` (partieller
+ * UNIQUE-Index). Für den Verlauf und die Serie zählt nur die aktive, deshalb
+ * filtern beide Lesepfade darauf.
+ *
+ * WER ZURÜCKNIMMT, STEHT WEITER IM LEDGER (unverändert seit #1607): der Ledger
+ * bucht GEGEN, weil an einer Gutschrift ein SALDO hängt, den andere Buchungen
+ * (eine Einlösung) schon verbraucht haben können. Die Verlaufszeile selbst
+ * trägt keinen Saldo - sie wird nur entwertet.
  */
 export function revokeCompletion(d, taskId) {
-  const row = d.prepare('SELECT user_id, done_by_user_id FROM task_completions WHERE task_id = ?').get(taskId);
-  d.prepare('DELETE FROM task_completions WHERE task_id = ?').run(taskId);
+  const row = d.prepare(`
+    SELECT id, user_id, done_by_user_id FROM task_completions
+     WHERE task_id = ? AND revoked_at IS NULL
+     ORDER BY completed_at DESC, id DESC LIMIT 1
+  `).get(taskId);
+  if (!row) return null;
+  revokeCompletionById(d, row.id);
   // Dieselbe Grenze wie beim Schreiben: ein Schritt meldet keine Serie.
   const parent = d.prepare('SELECT parent_task_id FROM tasks WHERE id = ?').get(taskId);
-  if (row && parent?.parent_task_id == null) notifyObserver(d, taskId, [row.user_id, row.done_by_user_id]);
+  if (parent?.parent_task_id == null) notifyObserver(d, taskId, [row.user_id, row.done_by_user_id]);
+  return Number(row.id);
+}
+
+/**
+ * EINE Zeile zuruecknehmen, ohne sie zu loeschen: die Revocation ist die Spur,
+ * auf die sich eine kausale Gegenbuchung beruft.
+ * @param {any} d
+ * @param {number|string} id
+ * @returns {number|null}
+ */
+function revokeCompletionById(d, id) {
+  const row = d.prepare('SELECT id FROM task_completions WHERE id = ? AND revoked_at IS NULL').get(id);
+  if (!row) return null;
+  d.prepare("UPDATE task_completions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(id);
+  return Number(id);
 }
 
 /**
@@ -419,12 +496,20 @@ export function syncTaskCompletion(d, taskId, oldStatus, newStatus, actingUserId
   // `record: false` schreibt KEINEN Beweis, nimmt aber weiterhin einen zurueck:
   // ein Geraet, das aus `in_progress` abhakt, hinterlaesst keine Zeile, aus der
   // eine Ruecknahme den Vorher-Stand ableiten koennte (`displayTickKeepsProof`).
+  //
+  // RUECKGABE (Migration 298): die Kennung der Quittung, die dieser Uebergang
+  // hinterlaesst (`completionId`) bzw. zuruecknimmt (`revokedId`). Der Aufrufer
+  // bindet daran seine Ledger-Posten - ohne Kennung keine kausale Gegenbuchung.
+  /** @type {{ completionId: number|null, revokedId: number|null }} */
+  const result = { completionId: null, revokedId: null };
   if (isDone && !wasDone) {
     if (opts.record !== false) {
-      recordCompletion(d, taskId, actingUserId, doneByUserId, { source: opts.source ?? null, completedAt: opts.completedAt ?? null });
+      result.completionId = recordCompletion(d, taskId, actingUserId, doneByUserId, { source: opts.source ?? null, completedAt: opts.completedAt ?? null }) ?? null;
     }
+  } else if (wasDone && !isDone) {
+    result.revokedId = revokeCompletion(d, taskId);
   }
-  else if (wasDone && !isDone) revokeCompletion(d, taskId);
+  return result;
 }
 
 /**
@@ -492,7 +577,7 @@ const SELECT_SQL = `
  */
 export function completionFeed(d, { me, limit = 50, userId = null, beforeAt = null, beforeId = null }) {
   const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
-  const where = [VISIBLE_SQL, completionHistoryCond('t')];
+  const where = [VISIBLE_SQL, completionHistoryCond('t'), 'c.revoked_at IS NULL'];
   const params = { me, size };
 
   // DER FILTER FOLGT DER ANZEIGE, NICHT DER SPALTE. Gefiltert wird über
@@ -576,7 +661,7 @@ export function seriesHistory(d, { me, taskId, limit = 20 }) {
       c.task_id   IN (SELECT id FROM chain)
       OR c.series_id IN (SELECT id FROM chain)
       OR c.series_id IN (SELECT series_id FROM task_completions WHERE task_id IN (SELECT id FROM chain))
-    ) AND ${VISIBLE_SQL} AND ${completionHistoryCond('t')}
+    ) AND ${VISIBLE_SQL} AND ${completionHistoryCond('t')} AND c.revoked_at IS NULL
     ORDER BY c.completed_at DESC, c.id DESC
     LIMIT @size
   `).all({ me, task: taskId, size });

@@ -68,13 +68,18 @@ function vtodo(uid, { completed = null, status = 'NEEDS-ACTION', due = null } = 
 }
 
 const todoOf = (uid, opts) => parseVTODO(vtodo(uid, opts))[0];
-const completionOf = (taskId) => db.prepare('SELECT * FROM task_completions WHERE task_id = ?').get(taskId);
+// FAM-11 (Migration 298): ZURUECKNEHMEN ENT WERTET, ES LOESCHT NICHT MEHR.
+// Diese Leser fragen deshalb die AKTIVE Zeile - die entwertete bleibt als Spur
+// stehen (`revoked_at`), ist aber kein Eintrag mehr.
+const completionOf = (taskId) => db.prepare(
+  'SELECT * FROM task_completions WHERE task_id = ? AND revoked_at IS NULL',
+).get(taskId);
 // SEIT 2026-12-09 traegt auch eine Teilaufgabe eine Zeile (sie ist der Beweis,
 // wer sie abgehakt hat); DER VERLAUF bleibt beim Vater. Was "im Verlauf" heisst,
 // entscheidet `completionHistoryCond()` - hier dieselbe Bedingung.
 /** @param {number} taskId */
 const historyOf = (taskId) => db.prepare(`SELECT c.* FROM task_completions c JOIN tasks t ON t.id = c.task_id
-  WHERE c.task_id = ? AND t.parent_task_id IS NULL`).get(taskId);
+  WHERE c.task_id = ? AND t.parent_task_id IS NULL AND c.revoked_at IS NULL`).get(taskId);
 const taskOf = (taskId) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
 
 // --------------------------------------------------------
@@ -434,7 +439,14 @@ const WINDOW = 50;
 // Wer den Aufruf buendelt, zaehlt mit - solange er selbst syncTaskCompletion
 // ruft (letzter Test). applySyncedCompletions schiebt die Uebergaenge des Syncs
 // hinter die Hierarchie (Review zu #1836).
-const WRAPPERS = { applySyncedCompletions: 'server/services/caldav-reminders-sync.js' };
+const WRAPPERS = {
+  applySyncedCompletions: 'server/services/caldav-reminders-sync.js',
+  // FAM-11: der Statuswechsel der Aufgaben-Routen steht seit dem Tagesvorkommen
+  // EINMAL in `applyStatusSideEffects` (PATCH, PUT und POST rufen ihn). Der
+  // Waechter zaehlt den Buendler mit - und der Test darunter beweist, dass er
+  // selbst `syncTaskCompletion` ruft.
+  applyStatusSideEffects: 'server/routes/tasks.js',
+};
 const COMPLETION_CALL = new RegExp(`\\b(?:syncTaskCompletion|${Object.keys(WRAPPERS).join('|')})\\s*\\(`);
 
 test('Waechter: der Detektor erkennt Schreiber und laesst Leser in Ruhe', () => {
